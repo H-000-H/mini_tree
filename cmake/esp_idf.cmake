@@ -418,7 +418,8 @@ add_dependencies(${COMPONENT_LIB}
 
 set_source_files_properties(${GEN_SRCS} PROPERTIES GENERATED TRUE)
 
-target_compile_definitions(${COMPONENT_LIB} PUBLIC ${MINI_OS_DEFINE} ETL_NO_STL)
+# 不再定义 ETL_NO_STL: 允许 ETL 与标准库共存 (ETL_USING_STL = 1)
+target_compile_definitions(${COMPONENT_LIB} PUBLIC ${MINI_OS_DEFINE})
 # 系统层唯一的 C++ 模块是 SystemCmd (命令分发器); 编入时对其施加 no-rtti/no-exceptions
 if(MINI_TREE_SYSTEM_CMD)
     target_compile_options(${COMPONENT_LIB} PRIVATE
