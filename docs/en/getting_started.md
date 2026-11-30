@@ -31,10 +31,23 @@
 | :--- | :--- | :--- |
 | CMake ≥ 3.16 | Build the static library | Ninja / Make either works |
 | Python 3 | genconfig, dtc-lite, gen_compile_db | — |
-| `lark` | dtc-lite parsing | `pip install lark` |
+| ~~`lark`~~ | ~~dtc-lite parsing~~ | **Removed**: dtc-lite now uses a hand-written recursive-descent parser and only needs the Python stdlib |
 | Built-in kconfiglib (`tools/_vendor/`) | menuconfig / guiconfig | Bundled in the repo, **no install needed**; both UIs in [tools_guide.md](../tools_guide.md) |
 | clang-format ≥ 15 / clang-tidy (optional) | Code style and naming checks | see [coding_style.md](coding_style.md) |
 | Platform toolchain + SDK | Real hardware | **Only** linked into the platform project, never into middleware public headers |
+| ETL (optional, fetched on demand) | `etl::vector` / `etl::stack` and friends | **No longer vendored**: fetched by FetchContent at configure time using `MINI_TREE_ETL_VERSION`; for offline builds pass
+`-DMINI_TREE_ETL_LOCAL=ON -DMINI_TREE_ETL_LOCAL_DIR=<local checkout>` |
+
+> **Why ETL is no longer vendored**
+>
+> 1. **Size**: the vendored copy is 8MB+ while only a handful of headers (`vector` / `stack` / a little `algorithm`) are used.
+> 2. **Diminishing value**: recent libstdc++/libc++ cover most containers and algorithms under
+>    `-fno-exceptions -fno-rtti`; what STL still cannot offer is mostly fixed-capacity, heap-free
+>    containers such as `etl::vector` and `etl::stack`.
+> 3. **Staleness**: a vendored copy tends to drift; on-demand fetching makes the version explicit
+>    through `MINI_TREE_ETL_VERSION` — one variable to bump.
+> 4. **Offline still works**: `dep_fetch` keeps the local-first branch, so an intranet/offline checkout
+>    works exactly as before via `MINI_TREE_ETL_LOCAL=ON`."
 
 ---
 
@@ -125,7 +138,7 @@ set(VENDOR_INC_DIRS "${CUBE_INC};${HAL_INC}" CACHE STRING "" FORCE)
 | `BOARD_DTSI_DIR` | `PATH` | dtsi search directory |
 | `VENDOR_INC_DIRS` | `STRING` | vendor-header `-I` for dtc/cpp macro expansion |
 | `VENDOR_DEFINES` | `STRING` | extra `-D` (rarely used) |
-| ETL (`cmake/etl.cmake`) | — | **vendored in `lib/etl`** (include + cmake only); always linked by the root CMake (Fetch fallback if missing) |
+| ETL (`cmake/etl.cmake`) | — | **fetched on demand** at configure time (`MINI_TREE_ETL_VERSION`, default 20.48.1); always linked by the root CMake. Offline: `MINI_TREE_ETL_LOCAL=ON` + `MINI_TREE_ETL_LOCAL_DIR` |
 | Other open-source bricks | — | TinyUSB / lwIP are **config-time** FetchContent (root CMake directly `include`s their `cmake/*.cmake`); the rest (LVGL, u8g2, littlefs, FatFs, SFUD, coreMQTT, MCUBoot, MultiButton, EasyFlash, EasyLogger, FlashDB) use link-time FetchContent, enabled via `mini_tree_link_*`, fetching over the network on first use, see [ecosystem.md](ecosystem.md) |
 | `mini_tree_add_rust_crate` | — | optional; see `cmake/rust.cmake` |
 | `CONFIG_BUILD_DISASM` | Kconfig | adds a disassembly post-build step when enabled (`cmake/disasm.cmake`) |
@@ -183,27 +196,26 @@ int main(void)
 {
     /* platform: clocks, heap, console … */
 
-    mini_tree_pre_os_init();
-    /* optional: static init of business services */
+    mini_tree_init();          /* pre-init -> driver probe -> framework tasks; scheduler not started yet */
 
-    mini_tree_start_tasks();   /* probe + framework tasks */
-    /* optional: create business tasks via mini_task_create */
+    /* create your objects here (same order as FreeRTOS: objects first, scheduler last) */
 
-    system_init_complete();
+    mini_tree_start();         /* unmask IRQs + start the backend scheduler */
 
 #if defined(CONFIG_OS_BARE)
+    /* bare metal default: mini_tree_start() already returned, the loop is yours */
     for (;;)
         mini_tree_system_loop();
-#elif defined(CONFIG_OS_MINI_OS)
-    mini_os_schedule_start();
-#elif defined(CONFIG_OS_FREERTOS)
-    vTaskStartScheduler();
-#elif defined(CONFIG_OS_RTTHREAD)
-    rt_system_scheduler_start();
 #endif
     return 0;
 }
 ```
+
+> `mini_tree_start()` is `system_init_complete()` plus the backend entry: `mini_scheduler_start()`
+> (**not** `mini_os_schedule_start()` — the former also does the port setup: PendSV/SysTick
+> priorities, PSP priming), `vTaskStartScheduler()`, or `rt_system_scheduler_start()`. On bare
+> metal it returns after unmasking IRQs by default; enable `CONFIG_SYSTEM_START_OWNS_LOOP=y`
+> to let the framework own the main loop.
 
 > The system layer is pure C; the ignition functions above are all `extern "C"`, so C++ projects call the same C API directly (except the command infra `SystemCmd`, which stays C++).
 
@@ -222,7 +234,7 @@ Phase meanings are in [architecture.md §3](architecture.md#3-startup-sequence-t
 
 1. Open the **mini_tree repository root** in your editor (not just a subfolder).
 2. Make sure the root `compile_flags.txt` exists, and **delete** any `compile_flags.txt` inside subdirectories.
-3. ETL headers: already under `lib/etl`; clangd can use the root `compile_flags.txt` (which contains `-Ilib/etl/include`).
+3. ETL headers: after one configure they live under `${CMAKE_BINARY_DIR}/_deps/`; regenerate `compile_commands.json` for clangd (offline: point `MINI_TREE_ETL_LOCAL_DIR` at a local checkout).
 4. If you need `compile_commands.json`, generate it by running `python3 tools/gen_compile_db.py` at the mini_tree root (covers `.c/.cpp` sources and `.h/.hpp` header entries; a parent-project configure will not clobber it).
 5. Command palette: `Clangd: Restart language server`.
 

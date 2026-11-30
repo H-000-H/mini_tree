@@ -1,5 +1,7 @@
 # 设备树移植手册（集中版）
 
+> 启动代码请用 `mini_tree_init()` → 建对象 → `mini_tree_start()`；本文的分步流程是其内部实现，完整示例见 [getting_started.md §6.1](getting_started.md#61-csystem_inith)。
+
 > 把 mini_tree 中间件接到新 SoC / 新板级时，**设备树（DTS/DTSI）相关的全部步骤都收在这篇**，不再分散到 architecture / porting_guide / getting_started 各处。HAL 后端、OS 后端、CMake 总流程见文末"相关文档"。
 >
 > 本文所有示例均对照当前仓库真实机制（`tools/dtc-lite.py`、`board/dtsi/*`、`drivers/bmp280` 等）与当前 API 编写。
@@ -350,6 +352,7 @@ set(BOARD_DTS              ${MINI_TREE_BOARD_PORT}/board.dts)
 set(BOARD_DTSI_DIR         ${MINI_TREE_BOARD_PORT}/dtsi)   # 含 my_soc.dtsi
 # 若需厂商宏：
 # set(VENDOR_INC_DIRS      ${MINI_TREE_BOARD_PORT}/vendor_inc)
+
 ```
 
 | 变量 | 作用 |

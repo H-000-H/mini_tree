@@ -24,8 +24,8 @@ Key terms kept verbatim: `Device Tree (DTS/DTSI)`, `DRIVER_REGISTER`, `dtc-lite`
 | Document | English Title / Key Points | Priority | Links |
 | :--- | :--- | :---: | :--- |
 | `usage.md` | Terminology + reading paths | P2 | [en](usage.md) |
-| `getting_started.md` | Dependencies (CMake ≥ 3.16, `lark`, `kconfiglib`), Kconfig dual-track, CMake integration, two-phase boot, clangd | **P0** | [en](getting_started.md) |
-| `faq.md` | FAQ (regenerate artifacts, install `lark`, …) | P2 | [en](faq.md) |
+| `getting_started.md` | Dependencies (CMake ≥ 3.16, Python stdlib, bundled `kconfiglib`), Kconfig dual-track, CMake integration, two-phase boot, clangd | **P0** | [en](getting_started.md) |
+| `faq.md` | FAQ (regenerate artifacts, ETL fetching, …) | P2 | [en](faq.md) |
 | `architecture.md` | Layering `app→board→vfs→bus→hal(weak)→vendor`, data flow, boot sequence | **P0** | [en](architecture.md) |
 | `patterns.md` | Key mechanisms anatomy: mini_pre_execution chain / two-phase boot / compile-time probe table / xtask scheduling / VIRQ top-bottom halves / SPSC lock-free channel / dev_lifecycle / non-blocking state machines | P1 | [en](patterns.md) |
 | `ecosystem.md` | Brick-style linking: `lib/` vendors only; TinyUSB/lwIP are **config-time** FetchContent, rest link-time; OSS libs with versions | **P0** | [en](ecosystem.md) |
@@ -39,7 +39,7 @@ Key terms kept verbatim: `Device Tree (DTS/DTSI)`, `DRIVER_REGISTER`, `dtc-lite`
 | `peripherals.md` | Peripheral compatible / ioctl overview | P1 | [en](peripherals.md) |
 | `usb_tusb_port.md` | TinyUSB board-level contract (`usb_tusb_port`) | P1 (USB) | [en](usb_tusb_port.md) |
 | `amp.md` | Dual-core heterogeneous AMP | P2 | [en](amp.md) |
-| `mini-os.md` | In-tree mini-os kernel: scheduler/time wheels/PI/heap/port/three-tier config/integration wiring/memory figures | P1 | [en](mini-os.md) |
+| `lib/mini-os/docs/mini-os.md` | In-tree mini-os kernel: scheduler/time wheels/PI/heap/port/three-tier config/integration wiring/memory figures | P1 | [en](../../lib/mini-os/docs/mini-os.md) |
 | `backend_switching.md` | OS backend switching (CONFIG_OS_BARE / CONFIG_OS_MINI_OS / CONFIG_OS_FREERTOS / CONFIG_OS_RTTHREAD; priority semantics vary by backend) | P1 | [en](backend_switching.md) |
 | `net.md` | Network protocol stack glue: coreMQTT v5 thin wrapper / TCP / transport adapter / PPP·USB NIC / `NET_*` error codes | P1 (network) | [en](net.md) |
 
@@ -81,7 +81,7 @@ Key terms kept verbatim: `Device Tree (DTS/DTSI)`, `DRIVER_REGISTER`, `dtc-lite`
 ## 2. Quick Index by Priority
 
 - **P0 (Must-read)**: `getting_started.md` · `architecture.md` · `ecosystem.md` · `device_tree_porting.md` · `driver_guide.md` · `service_spec.md` · `coding_style.md` · `fast_path.md` · `tools_guide.md`
-- **P1 (As-needed)**: `patterns.md` · `peripherals.md` · `usb_tusb_port.md` · `mini-os.md` · `backend_switching.md` · `app_cpp_guide.md` · `runtime_services.md` · `debug_monitor.md` · `design_decisions.md` · `file_index.md`
+- **P1 (As-needed)**: `patterns.md` · `peripherals.md` · `usb_tusb_port.md` · `lib/mini-os/docs/mini-os.md` · `backend_switching.md` · `app_cpp_guide.md` · `runtime_services.md` · `debug_monitor.md` · `design_decisions.md` · `file_index.md`
 - **P2 (Deep-dive)**: `usage.md` · `faq.md` · `amp.md` · `can_hook.md` · `memory_footprint.md` · `api_compatibility.md` · `keil_integration.md` · `references.md` · `problem_summary.md` · `roadmap.md` · `todolist.md` · `board_linux_vs_device_model.md`
 
 ---
@@ -95,7 +95,7 @@ Key terms kept verbatim: `Device Tree (DTS/DTSI)`, `DRIVER_REGISTER`, `dtc-lite`
 | Targets | Cortex-M0/M0+/M3/M4F/M7 · RISC-V 32-bit · dual-core AMP |
 | Peripheral coverage | Bus-based 6 (SPI/I2C/I2S/UART/CAN/USB) · Bus-less 7 (GPIO/ADC/DAC/TIM/RTC/IWDG/WWDG) · HAL-Only: AMP/Storage/Platform Safety/**SDIO (reserved)** |
 | Error codes | `MINI_OK=0`; `MINI_ERR_*` (full name, see `status.h`); `device_find` failure returns `ERR_PTR` not `NULL` |
-| Build | CMake ≥ 3.16; `lark` (dtc-lite); vendored `kconfiglib` 14.1.0; `ETL` vendored and linked by default |
+| Build | CMake ≥ 3.16; dtc-lite has no third-party deps; bundled `kconfiglib` 14.1.0; **`ETL` is fetched on demand** (`MINI_TREE_ETL_LOCAL=ON` for a local checkout) |
 
 ---
 

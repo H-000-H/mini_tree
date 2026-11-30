@@ -17,9 +17,8 @@ python3 tools/dtc-lite.py <board.dts> <output_dir> [driver_source_dirs...] [-I <
 
 ### Dependency
 
-```bash
-pip install lark
-```
+**No third-party dependencies**: `dtc_lite` ships a hand-written recursive-descent parser and only
+uses the Python stdlib (`re` / `typing` / `pathlib`). The historical `lark` requirement is gone.
 
 ### 包结构（`tools/dtc_lite/`）/ Package Layout (`tools/dtc_lite/`)
 

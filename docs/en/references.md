@@ -35,7 +35,7 @@
 | :--- | :--- |
 | TinyUSB | USB device/host stack (`lib/tinyusb`, Fetch) |
 | lwIP | networking stack (Fetch) |
-| ETL | embedded template library (`lib/etl`, vendored) |
+| ETL | embedded template library (fetched on demand, `MINI_TREE_ETL_VERSION`) |
 | FreeRTOS / RT-Thread | vendored (see [ecosystem.md](ecosystem.md)) |
 
 ---

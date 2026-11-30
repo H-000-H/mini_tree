@@ -454,7 +454,7 @@ void mini_queue_delete(mini_queue_t *queue)
 #endif
 }
 
-/* SPSC 安全: 消费者只释放空间不缩减, 故容量检查通过后写入必然完整 */
+/* 关中断保护多生产者 (主循环/xtask + ISR) 并发入队, 防止 fifo_spsc 写指针竞争撕裂 */
 static bool mini_queue_send_internal(mini_queue_t *queue, const void *item)
 {
 #if MINI_BARE_QUEUE_POOL_SIZE > 0
@@ -467,13 +467,16 @@ static bool mini_queue_send_internal(mini_queue_t *queue, const void *item)
 	uint16_t	   count   = 0;
 	uint16_t	   written = 0;
 
+	mini_irq_state_t irq = mini_critical_enter();
 	MINI_IGNORE_RESULT(fifo_get_count(&obj->fifo, &count));
-	if ((uint16_t)(obj->fifo.size - count) < epi)
+	if ((uint16_t)(obj->fifo.size - count) < epi) {
+		mini_critical_exit(irq);
 		return false;
+	}
 
-	if (fifo_write_block(&obj->fifo, (const fifo_data_type *)item, epi, &written) != BUFF_OK)
-		return false;
-	return written == epi;
+	int rc = fifo_write_block(&obj->fifo, (const fifo_data_type *)item, epi, &written);
+	mini_critical_exit(irq);
+	return rc == BUFF_OK && written == epi;
 #else
 	MINI_UNUSED_PARAM(queue);
 	MINI_UNUSED_PARAM(item);
@@ -496,6 +499,24 @@ bool mini_queue_send_from_isr(mini_queue_t *queue, const void *item, bool *px_yi
 	return mini_queue_send_internal(queue, item);
 }
 
+static bool mini_queue_try_pop(struct mini_queue *obj, void *item)
+{
+	uint16_t epi   = (uint16_t)obj->elements_per_item;
+	uint16_t count = 0;
+	uint16_t rd    = 0;
+
+	mini_irq_state_t irq = mini_critical_enter();
+	MINI_IGNORE_RESULT(fifo_get_count(&obj->fifo, &count));
+	if (count < epi) {
+		mini_critical_exit(irq);
+		return false;
+	}
+
+	int rc = fifo_read_block(&obj->fifo, (fifo_data_type *)item, epi, &rd);
+	mini_critical_exit(irq);
+	return rc == BUFF_OK && rd == epi;
+}
+
 bool mini_queue_receive(mini_queue_t *queue, void *item, uint32_t timeout_ms)
 {
 #if MINI_BARE_QUEUE_POOL_SIZE > 0
@@ -506,39 +527,33 @@ bool mini_queue_receive(mini_queue_t *queue, void *item, uint32_t timeout_ms)
 	if (idx < 0 || !item)
 		return false;
 
-	struct mini_queue *obj	 = &queues[idx];
-	uint16_t	   epi	 = (uint16_t)obj->elements_per_item;
-	uint16_t	   count = 0;
-	uint16_t	   rd	 = 0;
+	struct mini_queue *obj = &queues[idx];
+
+	if (mini_queue_try_pop(obj, item))
+		return true;
+
+	if (timeout_ms == 0U)
+		return false;
 
 	if (timeout_ms == MINI_WAIT_FOREVER) {
-		MINI_IGNORE_RESULT(fifo_get_count(&obj->fifo, &count));
-		while (count < epi) {
+		for (;;) {
+			if (mini_queue_try_pop(obj, item))
+				return true;
 #ifdef CONFIG_OS_BARE_WFI
 			mini_wfi();
 #endif
-			MINI_IGNORE_RESULT(fifo_get_count(&obj->fifo, &count));
-		}
-	} else if (timeout_ms > 0) {
-		uint32_t start = mini_time_ms();
-		MINI_IGNORE_RESULT(fifo_get_count(&obj->fifo, &count));
-		while (count < epi) {
-			if ((mini_time_ms() - start) >= timeout_ms)
-				return false;
-#ifdef CONFIG_OS_BARE_WFI
-			mini_wfi();
-#endif
-			MINI_IGNORE_RESULT(fifo_get_count(&obj->fifo, &count));
 		}
 	}
 
-	MINI_IGNORE_RESULT(fifo_get_count(&obj->fifo, &count));
-	if (count < epi)
-		return false;
-
-	if (fifo_read_block(&obj->fifo, (fifo_data_type *)item, epi, &rd) != BUFF_OK)
-		return false;
-	return rd == epi;
+	uint32_t start = mini_time_ms();
+	while ((mini_time_ms() - start) < timeout_ms) {
+		if (mini_queue_try_pop(obj, item))
+			return true;
+#ifdef CONFIG_OS_BARE_WFI
+		mini_wfi();
+#endif
+	}
+	return mini_queue_try_pop(obj, item);
 #else
 	MINI_UNUSED_PARAM(queue);
 	MINI_UNUSED_PARAM(item);
@@ -556,18 +571,7 @@ bool mini_queue_receive_from_isr(mini_queue_t *queue, void *item, bool *px_yield
 	if (idx < 0 || !item)
 		return false;
 
-	struct mini_queue *obj	 = &queues[idx];
-	uint16_t	   epi	 = (uint16_t)obj->elements_per_item;
-	uint16_t	   count = 0;
-	uint16_t	   rd	 = 0;
-
-	MINI_IGNORE_RESULT(fifo_get_count(&obj->fifo, &count));
-	if (count < epi)
-		return false;
-
-	if (fifo_read_block(&obj->fifo, (fifo_data_type *)item, epi, &rd) != BUFF_OK)
-		return false;
-	return rd == epi;
+	return mini_queue_try_pop(&queues[idx], item);
 #else
 	MINI_UNUSED_PARAM(queue);
 	MINI_UNUSED_PARAM(item);

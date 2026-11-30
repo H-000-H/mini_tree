@@ -21,12 +21,12 @@ mini_tree is a platform-agnostic embedded middleware using a Linux-style Device 
 - **设备树**：DTS/DTSI 经 `dtc-lite` 编译为静态探测表；零运行时字符串匹配，零解析开销。
 - **硬件参数直注**：厂商宏直接展开到配置结构体；无中间枚举映射。
 - **分层隔离**：`app → board → vfs → bus → hal(weak) → vendor SDK`；严格分层，所有公共头文件对 `hal_*` 设有毒化保护。
-- **两阶段启动**：标准化启动流程 `pre_os_init` → `start_tasks` → `system_init_complete` → 调度器或协作式主循环。
+- **两阶段启动**：内部仍是 `pre_os_init` → `start_tasks` → `system_init_complete`，对外收成两个调用：`mini_tree_init()`（框架就绪，可继续建线程）→ `mini_tree_start()`（开中断并启动调度器；裸机默认返回，主循环归用户）。
 
 - **Device Tree**: DTS/DTSI compiled via `dtc-lite` into static probe tables; zero runtime string matching, zero parsing overhead.
 - **Hardware Direct-Inject**: Vendor macros expand directly into config structs; no intermediate enum mapping.
 - **Layer Isolation**: `app → board → vfs → bus → hal(weak) → vendor SDK`; strict layering with poison guard on `hal_*` in all public headers.
-- **Two-Phase Boot**: Standardized boot pipeline `pre_os_init` → `start_tasks` → `system_init_complete` → scheduler or cooperative main loop.
+- **Two-Phase Boot**: Internally `pre_os_init` → `start_tasks` → `system_init_complete`, exposed as two calls: `mini_tree_init()` (framework ready, create your threads next) → `mini_tree_start()` (unmask IRQs and start the scheduler; on bare metal it returns by default and the main loop stays yours).
 
 ---
 
@@ -86,9 +86,9 @@ The bare-metal backend (`CONFIG_OS_BARE`) picks one scheduler from the `Kconfig.
 
 - **CMake ≥ 3.16** — `add_subdirectory(mini_tree)` + `mini_tree_link_*` 按需链接；通用芯片无关路径。/ on-demand linking; generic chip-agnostic path.
 - **Kconfig** — `.config` → `genconfig.py` → `config.h`；通过 `menuconfig.py` 交互式配置。官方 kconfiglib（作者 Ulf Magnusson，ISC 许可证）已内置于 `tools/_vendor/` —— 无需 `pip install`；由 `tools/_vendor_loader.py` 前置到 `sys.path`。三个 `.py` 文件与上游保持同步，未做修改。/ interactive configuration via `menuconfig.py`. Official kconfiglib (by Ulf Magnusson, ISC license) is vendored under `tools/_vendor/` — no `pip install` needed; prepended to `sys.path` by `tools/_vendor_loader.py`. The three `.py` files stay in sync with upstream, unmodified.
-- **dtc-lite** — 轻量级 DTS 编译器（`pip install lark`），自动生成探测表与板级头文件。/ Lightweight DTS compiler (`pip install lark`), auto-generating probe tables & board headers.
+- **dtc-lite** — 轻量级 DTS 编译器（**零第三方依赖**，手写递归下降解析），自动生成探测表与板级头文件。/ Lightweight DTS compiler (**no third-party deps**, hand-written recursive-descent parser), auto-generating probe tables & board headers.
 - **代码风格 / Coding style** — Linux 内核风（`.clang-format` = 内核官方配置：Tab=8、100 列、`BreakBeforeBraces: Linux`、指针靠右）+ `.clang-tidy`（命名）；`app/` 中推荐，其下层级强制。/ (Linux kernel style via `.clang-format`: tab = 8, 100 columns, `BreakBeforeBraces: Linux`, pointer attached to the name) + layered `.clang-tidy` (naming); recommended in `app/`, mandatory below.
-- **目标平台 / Targets** — ARM Cortex-M0 / M0+ / M3 / M4F / M7、RISC-V 32 位；支持双核异构 AMP —— 裸机 / FreeRTOS / RT-Thread 后端全平台可覆盖，mini-os 后端覆盖 Cortex-M（详见 [docs/cn/mini-os.md](docs/cn/mini-os.md)）。/ ARM Cortex-M0 / M0+ / M3 / M4F / M7, RISC-V 32-bit; dual-core heterogeneous AMP supported — Bare-Metal / FreeRTOS / RT-Thread cover every target, while the mini-os backend covers Cortex-M (see [docs/en/mini-os.md](docs/en/mini-os.md)).
+- **目标平台 / Targets** — ARM Cortex-M0 / M0+ / M3 / M4F / M7、RISC-V 32 位；支持双核异构 AMP —— 裸机 / FreeRTOS / RT-Thread 后端全平台可覆盖，mini-os 后端覆盖 Cortex-M（详见 [lib/mini-os/docs/mini-os.md](lib/mini-os/docs/mini-os.md)，英文）。/ ARM Cortex-M0 / M0+ / M3 / M4F / M7, RISC-V 32-bit; dual-core heterogeneous AMP supported — Bare-Metal / FreeRTOS / RT-Thread cover every target, while the mini-os backend covers Cortex-M (see [lib/mini-os/docs/mini-os.md](lib/mini-os/docs/mini-os.md)).
 
 ---
 
@@ -100,7 +100,7 @@ The bare-metal backend (`CONFIG_OS_BARE`) picks one scheduler from the `Kconfig.
 > TinyUSB · lwIP · cJSON · LVGL · u8g2 · littlefs · FatFs · SFUD · Mbed TLS · coreMQTT · coreHTTP · nanopb · miniz · MCUBoot · FreeModbus · libmodbus · CMSIS-DSP · MultiButton · EasyFlash · EasyLogger · FlashDB
 
 > **内置于仓内 / Vendored in-tree：**
-> **mini-os**（`lib/mini-os`，自研最小 RTOS 内核 / in-tree minimal RTOS kernel）· FreeRTOS（`lib/freeRTOS`）· RT-Thread（`lib/rtthread`）· **ETL**（`lib/etl`，无堆 C++ 容器，始终链接 / heap-free C++ containers, always linked）· **mini-log**（`mini-log/`，SPSC 环形缓冲 + 可选 flash 落盘的日志引擎 / SPSC ring-buffer logging engine with an optional flash sink）
+> **mini-os**（`lib/mini-os`，自研最小 RTOS 内核 / in-tree minimal RTOS kernel）· FreeRTOS（`lib/freeRTOS`）· RT-Thread（`lib/rtthread`）· **ETL**（无堆 C++ 容器，**按需拉取** / heap-free C++ containers, **fetched on demand**）· **mini-log**（`mini-log/`，SPSC 环形缓冲 + 可选 flash 落盘的日志引擎 / SPSC ring-buffer logging engine with an optional flash sink）
 
 ---
 

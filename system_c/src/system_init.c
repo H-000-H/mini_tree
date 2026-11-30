@@ -17,6 +17,7 @@
 #include "event_bus.h"
 #include "hal_amp.h"
 #include "interrupt.h"
+#include "mini_backend.h"
 #include "safe_state.h"
 #include "status.h"
 #include "system_cfg.h"
@@ -24,8 +25,13 @@
 #include "system_wdt.h"
 
 #include "compiler_compat_poison.h"
-#ifdef CONFIG_OS_BARE
+#if defined(CONFIG_OS_BARE)
 #include "xtask.h"
+#elif defined(CONFIG_OS_FREERTOS)
+#include "FreeRTOS.h"
+#include "task.h"
+#elif defined(CONFIG_OS_RTTHREAD)
+#include <rtthread.h>
 #endif
 #ifdef CONFIG_USB
 void usb_bus_task(void); /* TinyUSB 事件轮询 (声明见 bus/usb/usb_bus.h) */
@@ -55,6 +61,22 @@ static const char *tag = "SysInit";
 /*禁止全局构造函数偷跑 */
 volatile bool system_os_initialized = false;
 
+#ifndef SYSTEM_IWDG_TIMEOUT_MS
+#ifdef CONFIG_SYSTEM_IWDG_TIMEOUT_MS
+#define SYSTEM_IWDG_TIMEOUT_MS CONFIG_SYSTEM_IWDG_TIMEOUT_MS
+#else
+#define SYSTEM_IWDG_TIMEOUT_MS 8000U
+#endif
+#endif
+
+#ifndef SYSTEM_TWDT_TIMEOUT_MS
+#ifdef CONFIG_SYSTEM_TWDT_TIMEOUT_MS
+#define SYSTEM_TWDT_TIMEOUT_MS CONFIG_SYSTEM_TWDT_TIMEOUT_MS
+#else
+#define SYSTEM_TWDT_TIMEOUT_MS 3000U
+#endif
+#endif
+
 /**
  * @brief Phase1 Pre-OS 初始化
  */
@@ -69,7 +91,7 @@ void mini_tree_pre_os_init(void)
 	}
 
 #ifdef CONFIG_SYSTEM_WDT
-	MINI_IGNORE_RESULT(system_wdt_init_iwdg(8000));
+	MINI_IGNORE_RESULT(system_wdt_init_iwdg(SYSTEM_IWDG_TIMEOUT_MS));
 #endif
 
 	if (device_tree_init() != MINI_OK)
@@ -81,9 +103,12 @@ void mini_tree_pre_os_init(void)
 		enter_safe_state("EventBus init failed");
 		return;
 	}
-	MINI_IGNORE_RESULT(event_bus_post(EVENT_SYS_BOOT, 0));
 #endif
 	system_os_initialized = true;
+
+#ifdef CONFIG_EVENT_BUS
+	MINI_IGNORE_RESULT(event_bus_post(EVENT_SYS_BOOT, 0));
+#endif
 
 	MT_LOG_INFO(tag, "=== mini_tree Phase 1 complete ===");
 }
@@ -95,16 +120,16 @@ void mini_tree_start_tasks(void)
 {
 	MT_LOG_INFO(tag, "=== mini_tree Phase 2: Start Tasks ===");
 
-#ifdef CONFIG_EVENT_BUS
-	event_bus_start();
-#endif
-
 	int probe_fail = board_driver_probe_all();
 	if (probe_fail != 0)
 		MT_LOG_WARN(tag, "board_driver_probe_all: %d device(s) failed", probe_fail);
 
 #ifdef CONFIG_SYSTEM_WDT
-	MINI_IGNORE_RESULT(system_wdt_init(3000));
+	MINI_IGNORE_RESULT(system_wdt_init(SYSTEM_TWDT_TIMEOUT_MS));
+#endif
+
+#ifdef CONFIG_EVENT_BUS
+	event_bus_start();
 #endif
 
 #ifdef CONFIG_SYSTEM_SCRUBBER
@@ -116,7 +141,7 @@ void mini_tree_start_tasks(void)
 #ifdef CONFIG_EVENT_BUS
 	MINI_IGNORE_RESULT(event_bus_post(EVENT_SYS_READY, 0));
 
-	/* 封表: 此后 subscribe() 全部失败, ISR 中 post() 遍历只读静态表 */
+	/* 封表: 此后 subscribe() 全部失败, 分派侧无锁遍历只读表 */
 	event_bus_seal();
 #endif
 
@@ -129,7 +154,7 @@ void mini_tree_start_tasks(void)
 }
 
 /**
- * @brief 裸机主循环喂狗
+ * @brief 裸机主循环喂狗与事件推进
  */
 void mini_tree_system_loop(void)
 {
@@ -139,6 +164,9 @@ void mini_tree_system_loop(void)
 #endif
 #ifdef CONFIG_VIRQ
 	interrupt_bottom_half_poll(); /**< 执行下半部队列 (裸机 + OS 后端均需轮询) */
+#endif
+#if defined(CONFIG_EVENT_BUS) && defined(CONFIG_OS_BARE)
+	MINI_IGNORE_RESULT(event_bus_poll()); /**< 裸机排空并分发 EventBus 队列 */
 #endif
 #ifdef CONFIG_USB
 	usb_bus_task(); /**< TinyUSB 事件轮询 (枚举 / CDC 收发推进) */
@@ -154,4 +182,47 @@ void mini_tree_system_loop(void)
 void system_init_complete(void)
 {
 	IRQ_ENABLE();
+}
+
+/**
+ * @brief 一步完成框架初始化 (调度器仍未启动)
+ * @details 三段固定顺序: 板级前置 -> 设备树驱动注册 -> 框架任务,
+ *          各工程不必再抄一遍这串调用
+ */
+void mini_tree_init(void)
+{
+	mini_tree_pre_os_init();
+	board_register_all_drivers();
+	mini_tree_start_tasks();
+}
+
+/**
+ * @brief 释放全局中断并启动后端调度器 (正常不返回)
+ * @details 后端入口按编译配置选择; 若某个后端意外返回, 退化到裸机
+ *          super-loop 继续跑框架任务, 而不是让 CPU 跑飞
+ */
+void mini_tree_start(void)
+{
+	system_init_complete();
+
+#if defined(CONFIG_OS_MINI_OS)
+	(void)mini_scheduler_start();
+#elif defined(CONFIG_OS_FREERTOS)
+	vTaskStartScheduler();
+#elif defined(CONFIG_OS_RTTHREAD)
+	rt_system_scheduler_start();
+#elif defined(CONFIG_OS_BARE)
+#if defined(CONFIG_SYSTEM_START_OWNS_LOOP) && CONFIG_SYSTEM_START_OWNS_LOOP
+	xscheduler_start(); /* 明确要求框架接管主循环: 启动 xtask 调度, 不返回 */
+#else
+	/* 纯裸机默认行为: 主循环归用户, 这里只把中断放开就交还控制权,
+	 * 用户自己 while (1) { ... } , 需要框架任务时调 mini_tree_system_loop() */
+	return;
+#endif
+#endif
+
+	for (;;)
+	{
+		mini_tree_system_loop();
+	}
 }

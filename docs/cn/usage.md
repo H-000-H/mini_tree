@@ -1,5 +1,7 @@
 # mini_tree 使用手册
 
+> 启动代码请用 `mini_tree_init()` → 建对象 → `mini_tree_start()`；本文的分步流程是其内部实现，完整示例见 [getting_started.md §6.1](getting_started.md#61-csystem_inith)。
+
 > 总手册入口：术语、阅读路线、文档地图。操作步骤见同目录专题；架构细节见 [architecture.md](architecture.md)。
 
 | 项 | 内容 |

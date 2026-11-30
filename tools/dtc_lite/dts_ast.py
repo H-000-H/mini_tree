@@ -1,12 +1,20 @@
-"""DTS 抽象语法树节点."""
+"""DTS 抽象语法树定义.
+
+功能:
+  * DtsProperty: 保存属性名及解析后的 strings / ints / phandles 值列表。
+  * DtsNode: 保存节点层级、主/副 label、属性列表及待合并的删除指令。
+注意:
+  * deleted_props / deleted_nodes 用于记录节点或 overlay 块内的 /delete-*/ 操作，
+    在后续与基底树合并时先执行删除再覆盖新增项。
+"""
 
 from __future__ import annotations
 
-from typing import List, Optional
+from typing import Any, List, Optional, Tuple
 
 
 class DtsProperty:
-    """DTS 属性 (key = value)."""
+    """DTS 属性节点."""
 
     __slots__ = ('name', 'strings', 'ints', 'phandles', 'line')
 
@@ -23,7 +31,7 @@ class DtsProperty:
     def __repr__(self) -> str:
         parts: List[str] = []
         if self.strings:
-            parts.append(f'"{self.strings[0]}"')
+            parts.append(', '.join(f'"{s}"' for s in self.strings))
         if self.ints:
             parts.append(f'<{" ".join(str(i) for i in self.ints)}>')
         if self.phandles:
@@ -32,9 +40,12 @@ class DtsProperty:
 
 
 class DtsNode:
-    """DTS 节点."""
+    """DTS 设备节点."""
 
-    __slots__ = ('name', 'label', 'parent', 'children', 'props', 'line')
+    __slots__ = (
+        'name', 'label', 'extra_labels', 'parent',
+        'children', 'props', 'deleted_props', 'deleted_nodes', 'line',
+    )
 
     def __init__(
         self,
@@ -45,9 +56,12 @@ class DtsNode:
     ) -> None:
         self.name: str = name
         self.label: Optional[str] = label
+        self.extra_labels: List[str] = []
         self.parent: Optional[DtsNode] = parent
         self.children: List[DtsNode] = []
         self.props: List[DtsProperty] = []
+        self.deleted_props: List[str] = []
+        self.deleted_nodes: List[Tuple[str, Any]] = []
         self.line: int = line
 
     @property
@@ -78,7 +92,7 @@ class DtsNode:
                 node = node.find_child(part)
             return node
 
-        parts = path.split('/')
+        parts = [p for p in path.split('/') if p]
         node = self
         for part in parts:
             if node is None:

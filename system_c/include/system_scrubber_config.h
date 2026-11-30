@@ -11,8 +11,16 @@
 #ifndef SYSTEM_SCRUBBER_CONFIG_H
 #define SYSTEM_SCRUBBER_CONFIG_H
 
+#include "compiler_compat.h"
+
 /** 两次完整巡检之间的间隔 (毫秒); 单次巡检的分块大小由 mini-ota 的 IMAGE_VERIFY_CHUNK 决定 */
+#ifndef SYSTEM_SCRUBBER_INTERVAL_MS
+#ifdef CONFIG_SYSTEM_SCRUBBER_INTERVAL_MS
+#define SYSTEM_SCRUBBER_INTERVAL_MS CONFIG_SYSTEM_SCRUBBER_INTERVAL_MS
+#else
 #define SYSTEM_SCRUBBER_INTERVAL_MS 200
+#endif
+#endif
 
 #if defined __has_include
 #if __has_include("system_scrubber_crc_gen.h")

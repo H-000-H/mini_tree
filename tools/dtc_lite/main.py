@@ -1,4 +1,4 @@
-"""dtc-lite 命令行入口."""
+"""dtc-lite 命令行入口 — 纯标准库 DTS → C 编译期代码生成."""
 
 from __future__ import annotations
 
@@ -7,14 +7,13 @@ import sys
 from pathlib import Path
 from typing import List, Optional
 
-from .dts_ast import DtsProperty
 from .compiler import DTSCompiler
 from .generator import CGenerator
 
 
 def main(argv: Optional[List[str]] = None) -> None:
     parser = argparse.ArgumentParser(
-        description='MCU 编译期 DeviceTree 编译器 — DTS → C 代码生成 (Lark + Transformer)',
+        description='MCU 编译期 DeviceTree 编译器 — DTS → C 代码生成 (零外部依赖)',
     )
     parser.add_argument('dts_path', type=str, help='输入的 .dts 文件路径')
     parser.add_argument('output_dir', type=str, help='生成文件的输出目录')
@@ -24,48 +23,39 @@ def main(argv: Optional[List[str]] = None) -> None:
     )
     parser.add_argument(
         '-I', '--include', action='append', default=[], metavar='DIR',
-        help='额外头文件搜索路径 (可多个): 让 dtsi 里 #include <厂商头.h> '
-             '能找到, 命中后用 cpp -E -P -dM 提取该头全部 #define',
+        help='额外头文件搜索路径 (可多个, 命中时用 cpp 提取 #define 与 enum)',
     )
     parser.add_argument(
         '-D', '--define', action='append', default=[], metavar='NAME[=VAL]',
-        help='预定义宏 (可多个): 传给 cpp, 如 -DSTM32F407xx -DUSE_FULL_LL_DRIVER',
+        help='预定义宏 (可多个, 同时对内置预处理与 cpp 生效)',
     )
     args = parser.parse_intermixed_args(argv)
 
-    dts_path: str = args.dts_path
-    output_dir: str = args.output_dir
-    driver_dirs: List[str] = args.driver_dirs
-    extra_inc_dirs: List[str] = args.include
-    extra_defines: List[str] = args.define
-
-    if not Path(dts_path).is_file():
-        print(f'ERROR: DTS file not found: {dts_path}', file=sys.stderr)
+    if not Path(args.dts_path).is_file():
+        print(f'ERROR: DTS file not found: {args.dts_path}', file=sys.stderr)
         sys.exit(1)
 
-    print(f'dtc-lite: {dts_path}')
-    print(f'  output: {output_dir}')
-    if driver_dirs:
-        print(f'  driver scan: {", ".join(driver_dirs)}')
-    if extra_inc_dirs:
-        print(f'  extra -I: {", ".join(extra_inc_dirs)}')
-    if extra_defines:
-        print(f'  extra -D: {", ".join(extra_defines)}')
+    print(f'dtc-lite: {args.dts_path}')
+    print(f'  output: {args.output_dir}')
+    if args.driver_dirs:
+        print(f'  driver scan: {", ".join(args.driver_dirs)}')
+    if args.include:
+        print(f'  extra -I: {", ".join(args.include)}')
+    if args.define:
+        print(f'  extra -D: {", ".join(args.define)}')
 
-    compiler = DTSCompiler(dts_path, driver_dirs,
-                            extra_inc_dirs=extra_inc_dirs,
-                            extra_defines=extra_defines,
-                            out_dir=Path(output_dir))
+    compiler = DTSCompiler(
+        args.dts_path,
+        args.driver_dirs,
+        extra_inc_dirs=args.include,
+        extra_defines=args.define,
+        out_dir=Path(args.output_dir),
+    )
     compiler.compile()
 
     print(f'  devices: {len(compiler.device_list)}')
     for dev in compiler.device_list:
-        compat_prop: Optional[DtsProperty] = dev.get_prop('compatible')
-        compat = (
-            compat_prop.strings[0]
-            if compat_prop and compat_prop.strings
-            else '(no compatible)'
-        )
+        compat = compiler.resolve_compatible(dev) or '(no compatible)'
         deps = compiler.get_device_deps(dev)
         dep_labels = ', '.join(deps) if deps else '(none)'
         print(f'    {dev.path:40s} compat={compat:25s} deps=[{dep_labels}]')
@@ -74,9 +64,7 @@ def main(argv: Optional[List[str]] = None) -> None:
     for compat, fn in sorted(compiler.driver_map.items()):
         print(f'    {compat:40s} → {fn}')
 
-    generator = CGenerator(compiler, Path(output_dir))
-    generator.gen_all()
-
+    CGenerator(compiler, Path(args.output_dir)).gen_all()
     print('dtc-lite: done')
 
 

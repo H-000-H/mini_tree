@@ -153,13 +153,21 @@ void hal_i2s_dma_bottom_half_handler(void *arg);
 #endif
 #endif
 
-/**< bottom_half_task 专用任务默认参数 (可在工程侧覆盖) */
+/**< bottom_half_task 专用任务默认参数 (Kconfig 或工程侧可覆盖) */
 #ifndef BOTTOM_HALF_TASK_STACK_SIZE
+#ifdef CONFIG_BOTTOM_HALF_TASK_STACK_SIZE
+#define BOTTOM_HALF_TASK_STACK_SIZE ((uint32_t)CONFIG_BOTTOM_HALF_TASK_STACK_SIZE)
+#else
 #define BOTTOM_HALF_TASK_STACK_SIZE 2048U
+#endif
 #endif
 
 #ifndef BOTTOM_HALF_TASK_PRIORITY
+#ifdef CONFIG_BOTTOM_HALF_TASK_PRIO
+#define BOTTOM_HALF_TASK_PRIORITY ((uint32_t)CONFIG_BOTTOM_HALF_TASK_PRIO)
+#else
 #define BOTTOM_HALF_TASK_PRIORITY 5U
+#endif
 #endif
 
 #ifndef BOTTOM_HALF_TASK_NAME

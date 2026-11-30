@@ -1,5 +1,7 @@
 # mini_tree 架构总览
 
+> 启动代码请用 `mini_tree_init()` → 建对象 → `mini_tree_start()`；本文的分步流程是其内部实现，完整示例见 [getting_started.md §6.1](getting_started.md#61-csystem_inith)。
+
 > 当前中间件 shelf 的分层、启动、数据流与安全模型。不绑定厂商 SDK。
 
 | 项 | 内容 |
@@ -53,6 +55,7 @@
 ┌────────────────────────────▼────────────────────────────────┐
 │ 厂商 SDK / LL / 标准外设库 / ESP-IDF …（不在本仓库）           │
 └─────────────────────────────────────────────────────────────┘
+
 ```
 
 横向: core · interrupt · system_c|cpp · time_slice · can_hook · net · ui · tools

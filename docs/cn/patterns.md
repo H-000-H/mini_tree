@@ -1,5 +1,7 @@
 # mini_tree 关键机制解剖
 
+> 启动代码请用 `mini_tree_init()` → 建对象 → `mini_tree_start()`；本文的分步流程是其内部实现，完整示例见 [getting_started.md §6.1](getting_started.md#61-csystem_inith)。
+
 > 八个贯穿全框架的关键机制：它们**怎么工作、为什么这样设计、怎么用、常见坑**。本文只讲机制本身，不涉及具体外设与板级细节。
 
 | 项 | 内容 |
@@ -31,6 +33,7 @@
 
 ```c
 #define mini_pre_execution(x) __attribute__((constructor((x) + 100)))
+
 ```
 
 `mini_pre_execution(N)` 生成一个 **GCC/Clang 的 constructor 函数**，在 `main()` 之前按优先级自动执行。数字 `N` 越大执行越早。全框架的静态初始化都走这条链，**没有手写的 init 调用表，也没有运行时扫描**：

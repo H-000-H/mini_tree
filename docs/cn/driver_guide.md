@@ -121,12 +121,12 @@ dtc-lite 把它们收进静态表；**运行期不再 `strcmp` 匹配驱动名**
 
 | 区域 | 示例 compatible / 注册名 |
 | :--- | :--- |
-| `vfs/spi` | `spi-master` / `spi-slave` / `heterogeneous,spi-*-client` |
-| `vfs/uart` | host + client 一对 |
-| `vfs/i2c` · `vfs/i2s` | master/slave + heterogeneous client |
-| `vfs/can` | host + client |
-| `vfs/usb` | `usb-otg-host`、`heterogeneous,usb-cdc-acm/ecm`、`heterogeneous,usb-hid` |
-| `vfs/gpio` · `adc` · `dac` · `tim` · `rtc` · `iwdg` · `wwdg` | 各外设 compatible |
+| `vfs/spi` | `mt-spi-master` / `mt-spi-slave` / `mt-spi-{master,slave}-client` |
+| `vfs/uart` | `mt-uart` / `mt-uart-client` |
+| `vfs/i2c` · `vfs/i2s` | `mt-i2c-{master,slave}` / `mt-i2s-{master,slave}` + `*-client` |
+| `vfs/can` | `mt-can-host` / `mt-can-client` |
+| `vfs/usb` | `mt-usb-otg-host` / `mt-usb-cdc-acm` / `mt-usb-cdc-ecm` / `mt-usb-hid` |
+| `vfs/gpio` · `adc` · `dac` · `tim` · `rtc` · `iwdg` · `wwdg` | `mt-gpios` / `mt-adc` / `mt-dac` / `mt-tim` / `mt-rtc` / `mt-iwdg` / `mt-wwdg` |
 | `drivers/<chip>/` | 产品驱动 39 个（GLOB 扫描）；例：`winbond,w25qxx`、`sitronix,st7789`、`solomon,ssd1306`、`modbus,rtu-rs485` … |
 | `board` | `board,safety-hw` |
 

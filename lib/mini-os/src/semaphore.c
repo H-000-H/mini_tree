@@ -61,8 +61,8 @@ static mini_os_bool_t mini_os_semaphore_wake_one(mini_os_semaphore_t* semaphore)
  */
 static mini_os_bool_t mini_os_semaphore_kill_waiters(mini_os_semaphore_t* semaphore)
 {
-    /* DEAD is re-checked by the caller, so its park must return OK for that to
-     * happen; a TIMEOUT is reported by the park itself, so its park must fail */
+    /* A DEAD wake is re-checked by the caller, so its park must return OK for
+     * that to happen; a TIMEOUT wake comes from the park itself and must fail */
     return mini_os_sync_wake_all(&semaphore->wait_list, (mini_os_obj_kill_error(&semaphore->obj) == MINI_OS_ERR_DEAD) ? MINI_OS_TRUE : MINI_OS_FALSE);
 }
 
@@ -208,7 +208,9 @@ mini_os_err_t mini_os_semaphore_to_counting(mini_os_semaphore_t* semaphore, mini
  *          the last in-flight user that leaves, so it outlives every in-flight
  *          call (heap storage freed, caller storage cleared)
  * @note with kill enabled the parked takers are unlinked and their
- *       mini_os_semaphore_take() reports MINI_OS_ERR_TIMEOUT
+ *       mini_os_semaphore_take() reports MINI_OS_ERR_DEAD (same as queue and
+ *       event groups), so a caller can distinguish "object deleted" from a
+ *       plain wait timeout
  */
 static mini_os_err_t mini_os_semaphore_delete_common(mini_os_semaphore_t* semaphore, mini_os_bool_t is_static)
 {
@@ -263,7 +265,11 @@ mini_os_err_t mini_os_semaphore_enable_kill(mini_os_semaphore_t* semaphore)
         return MINI_OS_ERR_INVAL;
     /* the take path re-checks nothing after the park, so the killed taker has to
      * be told by the park itself: arm the timeout flavour of the kill policy */
-    mini_os_obj_enable_kill_reports_timeout(&semaphore->obj);
+    /* Unify with queue/event: a killed semaphore reports DEAD to its parked
+     * takers instead of TIMEOUT, so the caller can tell "object gone" from
+     * "waited too long". mini_os_obj_enable_kill_reports_timeout() remains
+     * available for objects that deliberately want the timeout flavour. */
+    mini_os_obj_enable_kill(&semaphore->obj);
     return MINI_OS_OK;
 }
 
@@ -317,7 +323,18 @@ mini_os_err_t mini_os_semaphore_take(mini_os_semaphore_t* semaphore, mini_os_tic
          * handed the unit to this thread directly, so the count is not touched
          * again here  */
         parked = mini_os_sync_wait_park(&semaphore->wait_list, 0u, timeout_tick, irq, &semaphore->obj, semaphore, sizeof(mini_os_semaphore_t));
-        err = (parked == MINI_OS_OK) ? MINI_OS_OK : ((parked == MINI_OS_ERR_TIMEOUT) ? MINI_OS_ERR_TIMEOUT : parked);
+        /* A destroy wakes the parked takers with OK (the park must succeed for the
+         * caller to re-check), so re-check the object here exactly like
+         * mini_os_queue_receive() does: reporting OK to a taker that never got a
+         * unit is worse than reporting the wait timeout it replaces. */
+        if (parked == MINI_OS_OK && mini_os_obj_is_destroyed(&semaphore->obj) != MINI_OS_FALSE)
+        {
+            err = MINI_OS_ERR_DEAD; /* woken by a destroy: no unit was handed over */
+        }
+        else
+        {
+            err = parked;
+        }
     }
     /* the reference is held across the whole call, so a destroy request cannot
      * reclaim the descriptor under a parked taker */

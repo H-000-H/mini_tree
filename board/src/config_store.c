@@ -38,9 +38,20 @@ void config_store_bind_source(const char *buffer, size_t size)
 }
 
 #ifndef MAX_ENTRIES
+#ifdef CONFIG_BOARD_CONFIG_STORE_MAX_ENTRIES
+#define MAX_ENTRIES CONFIG_BOARD_CONFIG_STORE_MAX_ENTRIES
+#else
 #define MAX_ENTRIES 8
 #endif
+#endif
+
+#ifndef BLOB_MAX
+#ifdef CONFIG_BOARD_CONFIG_STORE_BLOB_MAX
+#define BLOB_MAX CONFIG_BOARD_CONFIG_STORE_BLOB_MAX
+#else
 #define BLOB_MAX 4096
+#endif
+#endif
 
 #define FLAG_A_VALID 0xA0
 #define FLAG_B_VALID 0x0B

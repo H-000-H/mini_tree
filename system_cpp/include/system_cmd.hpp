@@ -17,11 +17,19 @@
 #include <etl/utility.h>
 
 #ifndef SYS_CMD_MAX_NAME_LEN
+#ifdef CONFIG_SYS_CMD_MAX_NAME_LEN
+#define SYS_CMD_MAX_NAME_LEN CONFIG_SYS_CMD_MAX_NAME_LEN
+#else
 #define SYS_CMD_MAX_NAME_LEN 16 /**< 命令字符串最大长度限制 (包含末尾 '\0' 截断符) */
+#endif
 #endif
 
 #ifndef SYS_CMD_MAX_COUNT
+#ifdef CONFIG_SYS_CMD_MAX_COUNT
+#define SYS_CMD_MAX_COUNT CONFIG_SYS_CMD_MAX_COUNT
+#else
 #define SYS_CMD_MAX_COUNT 8 /**< 静态命令查找表最大容量限制 */
+#endif
 #endif
 
 /**
@@ -32,7 +40,11 @@
  *       此时按需调大此宏即可。
  */
 #ifndef SYS_CMD_WRAPPER_FN_SZ
+#ifdef CONFIG_SYS_CMD_WRAPPER_FN_SZ
+#define SYS_CMD_WRAPPER_FN_SZ CONFIG_SYS_CMD_WRAPPER_FN_SZ
+#else
 #define SYS_CMD_WRAPPER_FN_SZ 32
+#endif
 #endif
 
 /**

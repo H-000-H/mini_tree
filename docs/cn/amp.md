@@ -1,5 +1,7 @@
 # 多核 AMP
 
+> 启动代码请用 `mini_tree_init()` → 建对象 → `mini_tree_start()`；本文的分步流程是其内部实现，完整示例见 [getting_started.md §6.1](getting_started.md#61-csystem_inith)。
+
 > **AMP 是可选积木的一部分，按需自行使用**：默认单核即可完整开发；需要双核/异构时再启用，从核镜像与共享内存布局由你自行拼接。
 >
 > `CPU_CORES` 与 `hal_cpu_*`（目录 `hal/amp`）如何配合。

@@ -20,7 +20,7 @@
 | **Vendor (in git)** | Sources in `lib/`, committed with the repo | **mini-os**, **FreeRTOS**, **RT-Thread**, **ETL** |
 | **Config-time Fetch** | Root CMake directly `include`s `cmake/*.cmake`, local-or-fetch | **TinyUSB**, **lwIP** |
 | **Link-time Fetch** | Pulled only when `mini_tree_link_*` is called; clone to `lib/<Name>` for offline | littlefs, FatFs, MultiButton, MCUBoot, coreMQTT, LVGL, u8g2, FlashDB, SFUD, EasyFlash, EasyLogger… |
-| **C++ base (in by default)** | ETL in `lib/etl`; root CMake always `mini_tree_link_etl(mini_tree)` | Upper-layer C++ / `SystemCmd` base |
+| **C++ base (fetched on demand)** | ETL is fetched by `cmake/etl.cmake` at configure time (`MINI_TREE_ETL_VERSION`); root CMake still always `mini_tree_link_etl(mini_tree)` | Upper-layer C++ / `SystemCmd` base |
 
 Implementation: `mini_tree_dep_get()` in `cmake/dep_fetch.cmake` (uses the local copy when its marker file exists, otherwise `FetchContent`).
 
@@ -38,7 +38,7 @@ Optional block paths are listed in the root [`.gitignore`](../.gitignore).
 | **Vendors for infrastructure, Fetch for the rest** | Keeps the tree small; OS/ETL are resident; every block needs network or a local copy at first link |
 | **Core stays lean** | The middleware never binds a vendor SDK, nor forces GUI / filesystems in |
 | **Link on demand** | Optional blocks are not built into firmware by default; they enter the image only when `mini_tree_link_*` (or the OS Kconfig) is used |
-| **ETL ships by default** | **Not an optional block**: it is the C++ foundation for upper layers, source lives in `lib/etl`, and the root CMake links it into `mini_tree` by default |
+| **ETL fetched on demand** | **Not an optional block**: it is the C++ foundation for upper layers; the source is fetched at configure time (no longer vendored) and the root CMake links it into `mini_tree` by default. Offline: `MINI_TREE_ETL_LOCAL=ON` + `MINI_TREE_ETL_LOCAL_DIR` |
 | **One CMake entry per block** | Most libraries have a `cmake/<name>.cmake` exposing `mini_tree_link_<name>(target …)` |
 | **Board supplies the port** | Config headers (e.g. `lv_conf.h`, `lwipopts.h`) and diskio/SPI/display-flush glue come from the platform |
 
@@ -100,7 +100,7 @@ A `lib/...` path is the conventional location; **fetched blocks may exist only i
 
 | Library | Path | Version | Role | Integration |
 | :--- | :--- | :--- | :--- | :--- |
-| ETL | `lib/etl` | 20.48.1 | **C++ foundation for upper layers** | **ships by default** |
+| ETL | FetchContent at configure time | 20.48.1 | **C++ foundation for upper layers** | **fetched on demand** |
 | EasyLogger | Fetch / `lib/EasyLogger` | 2.2.0 | Logging | `mini_tree_link_easylogger` |
 
 ### 2.5 OTA / Bootloader

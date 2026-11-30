@@ -73,6 +73,22 @@ else()
     message(STATUS "mini-os: software timer OFF (src/timer.c not compiled)")
 endif()
 
+set(MINI_OS_BUILD_NOTIFY OFF)
+if(EXISTS "${MINI_TREE_CONFIG}")
+    # Reserved task-notification switch (CONFIG_MINI_OS_NOTIFY, default off).
+    # Automatically pulls in src/notify.c once implemented.
+    file(STRINGS "${MINI_TREE_CONFIG}" _mini_os_notify REGEX "^CONFIG_MINI_OS_NOTIFY=y$")
+    if(_mini_os_notify)
+        set(MINI_OS_BUILD_NOTIFY ON)
+    endif()
+endif()
+if(MINI_OS_BUILD_NOTIFY)
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/src/notify.c")
+        list(APPEND MINI_OS_SRC ${CMAKE_CURRENT_SOURCE_DIR}/src/notify.c)
+    endif()
+    message(STATUS "mini-os: task notify ON (CONFIG_MINI_OS_NOTIFY)")
+endif()
+
 add_library(${CMAKE_PROJECT_NAME}
     STATIC ${MINI_OS_SRC}
 )

@@ -1010,6 +1010,7 @@ mini_os_err_t mini_os_thread_join(mini_os_thread_t* thread, void** thread_return
 {
     mini_os_semaphore_t* fresh;
     mini_os_semaphore_t* wait_sem;
+    mini_os_bool_t       owned_sem; /* TRUE: wait_sem was created here, not pre-installed */
     mini_os_bool_t       was_detach;
     mini_os_bool_t       terminated;
     mini_os_err_t        ret;
@@ -1051,6 +1052,7 @@ mini_os_err_t mini_os_thread_join(mini_os_thread_t* thread, void** thread_return
     thread->is_detach = MINI_OS_FALSE;
     thread->is_joining = MINI_OS_TRUE;
     wait_sem = thread->join_wait_sem;
+    owned_sem = MINI_OS_FALSE;
     mini_os_irq_restore(irq);
 
     if (wait_sem == MINI_OS_NULL)
@@ -1067,6 +1069,7 @@ mini_os_err_t mini_os_thread_join(mini_os_thread_t* thread, void** thread_return
         irq = mini_os_irq_save();
         thread->join_wait_sem = fresh;
         wait_sem = fresh;
+        owned_sem = MINI_OS_TRUE;
         terminated = thread->is_terminated;
         mini_os_irq_restore(irq);
     }
@@ -1097,6 +1100,23 @@ mini_os_err_t mini_os_thread_join(mini_os_thread_t* thread, void** thread_return
 
     if (ret != MINI_OS_OK && !terminated)
         return ret; /* take failed and the target is still alive */
+
+#if MINI_OS_THREAD_DETACH
+    /* Release the join semaphore this call created as soon as the corpse is
+     * collected: the dying thread already gave it, so nothing references it
+     * anymore. Leaving it to the idle reaper also works but keeps the block
+     * resident until idle runs again, which shows up as apparent heap growth
+     * when threads are created and joined back to back. */
+    if (owned_sem != MINI_OS_FALSE)
+    {
+        irq = mini_os_irq_save();
+        if (thread->join_wait_sem == wait_sem)
+            thread->join_wait_sem = MINI_OS_NULL;
+        mini_os_irq_restore(irq);
+        (void)mini_os_semaphore_delete(wait_sem);
+    }
+#endif
+
     if (thread_return != MINI_OS_NULL)
         *thread_return = retval;
     return MINI_OS_OK;

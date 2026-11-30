@@ -1,5 +1,7 @@
 # 运行时服务
 
+> 启动代码请用 `mini_tree_init()` → 建对象 → `mini_tree_start()`；本文的分步流程是其内部实现，完整示例见 [getting_started.md §6.1](getting_started.md#61-csystem_inith)。
+
 > 启动后常用的横向能力：事件总线、VIRQ、系统运行时后端，以及可选的看门狗 / CRC 巡检 / 安全停机模块。分层总览见 [architecture.md](architecture.md)。
 
 | 项 | 内容 |
@@ -67,6 +69,7 @@
   → 自动 submit 下半部
   → interrupt_bottom_half_poll() 或 bottom_half 任务
   → bottom_half 回调（可 device_ioctl / EventBus / 协议）
+
 ```
 
 | 概念 | 说明 |

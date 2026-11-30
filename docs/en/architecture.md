@@ -1,5 +1,7 @@
 # mini_tree Architecture Overview
 
+> Boot with `mini_tree_init()` → create objects → `mini_tree_start()`; the step-by-step flow in this document is the implementation behind those calls. Full example: [getting_started.md §6.1](getting_started.md#61-csystem_inith).
+
 > Layering, startup, data flow, and safety model of the current middleware shelf. Not bound to any vendor SDK.
 
 | Item | Content |
@@ -53,6 +55,7 @@ Layer topology (top-down calls; horizontal bands are base capabilities):
 ┌────────────────────────────▼────────────────────────────────┐
 │ 厂商 SDK / LL / 标准外设库 / ESP-IDF …（不在本仓库）           │
 └─────────────────────────────────────────────────────────────┘
+
 ```
 
 Horizontal: core · interrupt · system_c|cpp · time_slice · can_hook · net · ui · tools

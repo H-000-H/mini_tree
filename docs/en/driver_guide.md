@@ -121,11 +121,11 @@ Identifiers are uniformly lowercase `snake_case` with **no `s_`/`g_`/`k_` prefix
 
 | Area | Example compatible / registration |
 | :--- | :--- |
-| `vfs/spi` | `spi-master` / `spi-slave` / `heterogeneous,spi-*-client` |
-| `vfs/uart` | host + client pair |
-| `vfs/i2c` · `vfs/i2s` | master/slave + heterogeneous client |
-| `vfs/can` | host + client |
-| `vfs/usb` | `usb-otg-host`, `heterogeneous,usb-cdc-acm/ecm`, `heterogeneous,usb-hid` |
+| `vfs/spi` | `mt-spi-master` / `mt-spi-slave` / `mt-spi-{master,slave}-client` |
+| `vfs/uart` | `mt-uart` / `mt-uart-client` |
+| `vfs/i2c` · `vfs/i2s` | `mt-i2c-{master,slave}` / `mt-i2s-{master,slave}` + `*-client` |
+| `vfs/can` | `mt-can-host` / `mt-can-client` |
+| `vfs/usb` | `mt-usb-otg-host` / `mt-usb-cdc-acm` / `mt-usb-cdc-ecm` / `mt-usb-hid` |
 | `vfs/gpio` · `adc` · `dac` · `tim` · `rtc` · `iwdg` · `wwdg` | Per-peripheral compatibles |
 | `drivers/<chip>/` | 39 product drivers (GLOB-scanned); e.g. `winbond,w25qxx`, `sitronix,st7789`, `solomon,ssd1306`, `modbus,rtu-rs485`, … |
 | `board` | `board,safety-hw` |

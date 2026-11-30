@@ -30,9 +30,8 @@ python3 tools/dtc-lite.py <board.dts> <output_dir> [driver_source_dirs...] [-I <
 
 ### 依赖
 
-```bash
-pip install lark
-```
+**无第三方依赖**：`dtc_lite` 自带手写递归下降解析器，只用 Python 标准库（`re` / `typing` / `pathlib`）。
+历史上依赖的 `lark` 已移除，无需 `pip install`。
 
 ### 包结构（`tools/dtc_lite/`）/ Package Layout (`tools/dtc_lite/`)
 

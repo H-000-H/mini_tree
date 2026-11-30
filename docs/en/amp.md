@@ -1,5 +1,7 @@
 # Heterogeneous Multi-Core AMP
 
+> Boot with `mini_tree_init()` → create objects → `mini_tree_start()`; the step-by-step flow in this document is the implementation behind those calls. Full example: [getting_started.md §6.1](getting_started.md#61-csystem_inith).
+
 > **AMP is part of the optional bricks — use it on demand**: single-core is a complete baseline for development; enable dual-core/hetero only when needed, and assemble the secondary-core image & shared-memory layout yourself.
 >
 > How `CPU_CORES` and `hal_cpu_*` (in `hal/amp`) fit together.

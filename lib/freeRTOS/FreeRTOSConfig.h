@@ -89,7 +89,7 @@
  */
 #if defined(CONFIG_FREERTOS_USE_TIMERS) || defined(MINI_TREE_FREERTOS_USE_TIMERS)
 #define configUSE_TIMERS                        1
-#define configTIMER_TASK_PRIORITY               29  /* 低于 EventBus (30), 避免同级优先级抢占 */
+#define configTIMER_TASK_PRIORITY               29  /* 软件定时器守护任务优先级 (0..configMAX_PRIORITIES-1) */
 #define configTIMER_QUEUE_LENGTH                10
 #define configTIMER_TASK_STACK_DEPTH            configMINIMAL_STACK_SIZE
 #else

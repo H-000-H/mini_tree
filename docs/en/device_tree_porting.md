@@ -1,5 +1,7 @@
 # Device-Tree Porting Guide (Consolidated)
 
+> Boot with `mini_tree_init()` → create objects → `mini_tree_start()`; the step-by-step flow in this document is the implementation behind those calls. Full example: [getting_started.md §6.1](getting_started.md#61-csystem_inith).
+
 > All device-tree (DTS/DTSI) porting steps for wiring mini_tree to a new SoC / new board are consolidated here — no longer scattered across architecture / porting_guide / getting_started. For HAL backends, OS backends and the overall CMake flow, see "Related Docs" at the end.
 >
 > Every example below is written against the current repo mechanisms (`tools/dtc-lite.py`, `board/dtsi/*`, `drivers/bmp280`, etc.) and current APIs.
@@ -350,6 +352,7 @@ set(BOARD_DTS              ${MINI_TREE_BOARD_PORT}/board.dts)
 set(BOARD_DTSI_DIR         ${MINI_TREE_BOARD_PORT}/dtsi)   # contains my_soc.dtsi
 # vendor macros if needed:
 # set(VENDOR_INC_DIRS      ${MINI_TREE_BOARD_PORT}/vendor_inc)
+
 ```
 
 | Variable | Effect |

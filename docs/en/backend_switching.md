@@ -27,7 +27,7 @@
 | Macro | Implementation | Link deps | Task model |
 | :--- | :--- | :--- | :--- |
 | `CONFIG_OS_BARE` | `core/src/mini_backend_bare.c` | `time_slice/task` (`xtask_coop.c` or `xtask_preempt.c`, picked by the `Kconfig.mini_tree` bare-metal scheduler choice `XTASK_NONE`/`XTASK_COOP`/`XTASK_PREEMPT`; shares `xtask.h` API) | No scheduler (`XTASK_NONE`, hand-written `while(1)`) <br>**or** cooperative round-robin (default, `XTASK_COOP`)<br>**or** N+1 preemptive multi-priority (`XTASK_PREEMPT`) |
-| `CONFIG_OS_MINI_OS` | `core/src/mini_backend_mini_os.c` | `lib/mini-os` (in-tree kernel, Cortex-M only; see [mini-os.md](mini-os.md)) | Preemptive (32-level ready bitmap, O(1)) |
+| `CONFIG_OS_MINI_OS` | `core/src/mini_backend_mini_os.c` | `lib/mini-os` (in-tree kernel, Cortex-M only; see [mini-os.md](../../lib/mini-os/docs/mini-os.md)) | Preemptive (32-level ready bitmap, O(1)) |
 | `CONFIG_OS_FREERTOS` | `core/src/mini_backend_freertos.c` | `lib/freeRTOS` (v11.3.0) | Preemptive |
 | `CONFIG_OS_RTTHREAD` | `core/src/mini_backend_rtthread.c` | `lib/rtthread` (v5.3.0) | Preemptive |
 
@@ -121,5 +121,5 @@ Don't link or call RTOS scheduler entry points under a NULL configuration.
 ## Related Docs
 
 - [getting_started.md](getting_started.md) · [service_spec.md](service_spec.md)
-- [mini-os.md](mini-os.md) (mini-os kernel deep-dive) · [memory_footprint.md](memory_footprint.md) (four-backend memory benchmark)
+- [mini-os.md](../../lib/mini-os/docs/mini-os.md) (mini-os kernel deep-dive) · [memory_footprint.md](memory_footprint.md) (four-backend memory benchmark)
 - [design_decisions.md](design_decisions.md)

@@ -28,7 +28,11 @@ extern "C" {
 #define MINI_WAIT_FOREVER UINT32_MAX
 
 #ifndef MINI_LOCK_TIMEOUT_DEFAULT_MS
-#define MINI_LOCK_TIMEOUT_DEFAULT_MS 100U /**< 默认锁超时 (毫秒), 板级可覆盖 */
+#ifdef CONFIG_OS_LOCK_TIMEOUT_DEFAULT_MS
+#define MINI_LOCK_TIMEOUT_DEFAULT_MS ((uint32_t)CONFIG_OS_LOCK_TIMEOUT_DEFAULT_MS)
+#else
+#define MINI_LOCK_TIMEOUT_DEFAULT_MS 100U /**< 默认锁超时 (毫秒), Kconfig / 板级可覆盖 */
+#endif
 #endif
 
 #ifndef MINI_MUTEX_STORAGE_SIZE

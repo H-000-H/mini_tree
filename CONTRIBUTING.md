@@ -34,12 +34,11 @@
 | 组件 / Component | 说明 / Notes |
 | :--- | :--- |
 | CMake + Ninja/Make | 构建 / Build |
-| Python3 + `lark` | dtc-lite |
+| Python3（无第三方依赖）| dtc-lite（手写递归下降解析）|
 | 内置 kconfiglib（`tools/_vendor/`） | menuconfig / guiconfig，**无需安装** |
 | clangd | 打开仓库根；用根 `compile_flags.txt` / Open the repo root; use the root `compile_flags.txt` |
 
 ```bash
-pip install lark
 # menuconfig/guiconfig 用仓库内置的 kconfiglib, 无需 pip 安装
 ```
 

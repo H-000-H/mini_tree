@@ -1,5 +1,7 @@
 # mini_tree Key Mechanisms Anatomy
 
+> Boot with `mini_tree_init()` → create objects → `mini_tree_start()`; the step-by-step flow in this document is the implementation behind those calls. Full example: [getting_started.md §6.1](getting_started.md#61-csystem_inith).
+
 > Eight mechanisms that run through the whole framework: **how they work, why they are designed this way, how to use them, and common pitfalls**. This document covers mechanisms only; it does not cover specific peripherals or board details.
 
 | Item | Content |
@@ -31,6 +33,7 @@
 
 ```c
 #define mini_pre_execution(x) __attribute__((constructor((x) + 100)))
+
 ```
 
 `mini_pre_execution(N)` emits a **GCC/Clang constructor function** that runs automatically before `main()`, ordered by priority. The larger `N`, the earlier it runs. All static initialization in the framework goes through this chain: **no hand-written init table, no runtime scanning**:

@@ -23,12 +23,19 @@
 
 static const char    *tag = "Scrubber";
 static const uint32_t scrubber_prio =
-#if defined(CONFIG_OS_FREERTOS)
+#ifdef CONFIG_SYSTEM_SCRUBBER_PRIO
+	CONFIG_SYSTEM_SCRUBBER_PRIO;
+#elif defined(CONFIG_OS_FREERTOS)
 	1; /* FreeRTOS: 0=最低, 31=最高 — 后台巡检, 最低优先级 */
 #else
-	30; /* RT-Thread: 0=最高, 31=最低 — 后台巡检, 最低优先级 */
+	30; /* mini-os / RT-Thread: 0=最高, 31=最低 — 后台巡检, 最低优先级 */
 #endif
-static const uint32_t scrubber_stack = 2048;
+static const uint32_t scrubber_stack =
+#ifdef CONFIG_SYSTEM_SCRUBBER_STACK
+	CONFIG_SYSTEM_SCRUBBER_STACK;
+#else
+	2048;
+#endif
 
 static mini_task_handle_t handle  = NULL;
 static volatile bool	  running = false;

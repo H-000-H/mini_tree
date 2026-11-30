@@ -19,7 +19,13 @@
 #include "compiler_compat_poison.h"
 
 /* Bootloop 退避阈值: 连续 Panic/软件复位 ≥ BOOTLOOP_THRESHOLD 次 → 永久安全锁死 */
+#ifndef BOOTLOOP_THRESHOLD
+#ifdef CONFIG_SYSTEM_BOOTLOOP_THRESHOLD
+#define BOOTLOOP_THRESHOLD CONFIG_SYSTEM_BOOTLOOP_THRESHOLD
+#else
 #define BOOTLOOP_THRESHOLD 5
+#endif
+#endif
 
 /*
  * Bootloop 退避计数器.

@@ -18,9 +18,22 @@
 
 static const char *const tag = "mqtt_client";
 
-#define MQTT_CONNACK_TIMEOUT_MS 10000	  /**< CONNECT 发出后等待 CONNACK 的超时时间 */
+#ifndef MQTT_CONNACK_TIMEOUT_MS
+#ifdef CONFIG_MQTT_CONNACK_TIMEOUT_MS
+#define MQTT_CONNACK_TIMEOUT_MS CONFIG_MQTT_CONNACK_TIMEOUT_MS
+#else
+#define MQTT_CONNACK_TIMEOUT_MS 10000 /**< CONNECT 发出后等待 CONNACK 的超时时间 */
+#endif
+#endif
+
+#ifndef MQTT_TCP_CONNECT_TIMEOUT_MS
+#ifdef CONFIG_MQTT_TCP_CONNECT_TIMEOUT_MS
+#define MQTT_TCP_CONNECT_TIMEOUT_MS CONFIG_MQTT_TCP_CONNECT_TIMEOUT_MS
+#else
 #define MQTT_TCP_CONNECT_TIMEOUT_MS 15000 /**< TCP 三次握手等待上限 */
-#define MQTT_TRANSPORT_RECV_WAIT_MS 1	  /**< 传输层 recv 单次等待 (让出调度给收包泵) */
+#endif
+#endif
+#define MQTT_TRANSPORT_RECV_WAIT_MS 1 /**< 传输层 recv 单次等待 (让出调度给收包泵) */
 
 /**
  * @brief QoS 数值转 coreMQTT 枚举 (越界截断到 QoS2)

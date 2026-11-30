@@ -5,7 +5,7 @@
 | Item | Content |
 | :--- | :--- |
 | **Readers** | Developers who need to understand/debug kernel behavior, do board wiring, or trim the kernel |
-| **Prerequisites** | [architecture.md](architecture.md) (layering), [backend_switching.md](backend_switching.md) (backend switching), [getting_started.md](getting_started.md) (dual-track Kconfig) |
+| **Prerequisites** | [architecture.md](../../../docs/en/architecture.md) (layering), [backend_switching.md](../../../docs/en/backend_switching.md) (backend switching), [getting_started.md](../../../docs/en/getting_started.md) (dual-track Kconfig) |
 | **Source** | `lib/mini-os/` (`src/` kernel · `inc/` headers · `arch/arm/cortex-m/port/` port layer) |
 | **License** | Apache-2.0 (design informed by FreeRTOS / RT-Thread / Zephyr / Linux) |
 
@@ -30,7 +30,7 @@
 
 mini-os is the in-tree minimal RTOS kernel. Design goals:
 
-- **Smallest footprint**: lowest text/bss among the four OS backends (see [memory_footprint.md](memory_footprint.md) §4);
+- **Smallest footprint**: lowest text/bss among the four OS backends (see [memory_footprint.md](../../../docs/en/memory_footprint.md) §4);
 - **Freestanding**: no libc dependency (only self-contained headers like `stddef.h`), heap implemented in-tree;
 - **Cortex-M only**: the port covers M0/M0+/M3/M4/M7 (the RISC-V port is an empty stub; ESP32 is Xtensa and unsupported);
 - **GCC/Clang toolchains**: the kernel uses GNU extensions (`__attribute__((constructor))` etc.); Keil ARMCC cannot build it directly.
@@ -75,7 +75,7 @@ Thread delays / sync timeouts use a layered time wheel (`s_wheel[MINI_OS_TICK_WH
 
 - ISR-side wake-ups **never switch context by themselves**: `mini_os_schedule_yield_isr()` inspects the ready bitmap and pends PendSV only when a higher-priority thread is ready;
 - **The waking side must call it explicitly**: both the tick path (`mini_os_systick_handler`) and the timer path (`timer.c`) invoke it at their tail. Any new "make a thread ready inside an ISR" path must do the same, otherwise the thread merely joins the ready list and never gets the CPU;
-- All `*_isr` API variants (`mini_os_semaphore_post_isr` etc.) follow this convention; the unified interface's `mini_yield_from_isr()` forwards to it;
+- All `*_isr` API variants (`mini_os_semaphore_give_isr` etc.) follow this convention; the unified interface's `mini_yield_from_isr()` forwards to it;
 - **The move to PSP is declared by the exception return**: `mini_os_schedule_start()` does not write `CONTROL` (it stays on MSP), so the first PendSV stacks its frame on a valid MSP; before returning, `pendsv_handler` sets `EXC_RETURN` bit2 to declare "return to Thread mode on PSP", and the hardware restores `CONTROL.SPSEL` accordingly. This removes the window where PSP is still the "no thread to restore" marker `0` while SPSEL has already switched.
 
 ### 2.4 Key threads and constructor priorities
@@ -134,7 +134,8 @@ mini-os has two independent deadline-scheduling facilities, each behind its own 
 
 ### 3.1 Semaphore (semaphore.c)
 
-- Counting / binary semaphores, mutually convertible; `mini_os_semaphore_post_isr()` is the ISR-safe variant.
+- Counting / binary semaphores, mutually convertible; `mini_os_semaphore_give_isr()` is the ISR-safe variant.
+- A parked `take` wakes with `MINI_OS_ERR_DEAD` when the semaphore is force-deleted (same as queues / event groups), so callers can tell "object gone" from "wait timed out".
 
 ### 3.2 Mutex (mutex.c) — priority / deadline inheritance (PI)
 
@@ -166,7 +167,7 @@ Implementation in `lib/mini-os/src/timer.c` (~450 lines). The core design is an 
 
 | Type | Callback context | Notes |
 | :--- | :--- | :--- |
-| HARD timer | Runs directly in tick/ISR context | Callbacks must be very short (respect the [fast_path.md](fast_path.md) red lines) |
+| HARD timer | Runs directly in tick/ISR context | Callbacks must be very short (respect the [fast_path.md](../../../docs/en/fast_path.md) red lines) |
 | SOFT timer | Runs in the dedicated service thread | Callbacks are queued on `s_soft_pending` |
 
 Service-thread details:
@@ -185,7 +186,7 @@ Implementation in `lib/mini-os/src/memory.c` (~840 lines) + `inc/mem_heap.h`:
 - **Allocation model**: `malloc/free` style — first-fit search + split (only when the remainder ≥ header + 16 bytes) + **adjacent free-block coalescing** (free scans the whole list, O(n), but yields lower fragmentation);
 - **Double-free detection**: dual-value header magic — `0xA5A5A5A5` (ALLOC state) / `0x5A5A5A5A` (FREE state); double free / overrun corruption is immediately detectable;
 - **O(1) free-size query**: `free_size` is maintained incrementally;
-- **Heap source**: the linker script `lib/mini-os/mini-os-heap.ld` provides `__mini_os_heap_start` / `__mini_os_heap_end`; the heap sits between bss and the MSP stack and **does not count into bss** (important for the bss accounting in [memory_footprint.md](memory_footprint.md) §4);
+- **Heap source**: the linker script `lib/mini-os/mini-os-heap.ld` provides `__mini_os_heap_start` / `__mini_os_heap_end`; the heap sits between bss and the MSP stack and **does not count into bss** (important for the bss accounting in [memory_footprint.md](../../../docs/en/memory_footprint.md) §4);
 - **Optional slab**: fixed-size classes 16/32/64/128/256 (plus 512 with `MINI_OS_SLAB_LONG`), page size 2 KiB (power of two ≤ 64 KiB); pages are carved from the heap by `1/MINI_OS_SLAB_PROPORTION` (default 1/4), or served from an independent static region via `MINI_OS_SLAB_STATIC`; requests above the largest class fall through to the free list.
 
 > Unlike the other mini_tree backends: `mini_calloc/mini_free` (mini-os backend) use the mini-os own heap instead of libc, so the `rtt_heap`/`ucHeap`-style large bss arrays seen with RT-Thread/FreeRTOS do not exist here.
@@ -310,7 +311,7 @@ The root build `add_subdirectory(lib/mini-os)` in `lib/CMakeLists.txt` when `OS_
 
 ## 9. Measured Memory Footprint
 
-Full methodology and the four-backend comparison: [memory_footprint.md](memory_footprint.md) §4 (arm-none-eabi-gcc 13.3.1, minimal firmware + `--gc-sections`). mini-os rows (text/data/bss, bytes):
+Full methodology and the four-backend comparison: [memory_footprint.md](../../../docs/en/memory_footprint.md) §4 (arm-none-eabi-gcc 13.3.1, minimal firmware + `--gc-sections`). mini-os rows (text/data/bss, bytes):
 
 | Configuration | newlib-nano | full newlib |
 | :--- | :--- | :--- |
@@ -339,8 +340,8 @@ The output is the static library `libmini-os.a`. Standalone builds have no `.con
 
 ## Related Documents
 
-- [memory_footprint.md](memory_footprint.md) — four-backend memory benchmark (§4)
-- [backend_switching.md](backend_switching.md) — OS backend switching and semantic differences
-- [fast_path.md](fast_path.md) — HARD-timer / ISR callback red lines
-- [patterns.md](patterns.md) — mini_tree key mechanisms (xtask/time-slice bare-metal counterparts)
+- [memory_footprint.md](../../../docs/en/memory_footprint.md) — four-backend memory benchmark (§4)
+- [backend_switching.md](../../../docs/en/backend_switching.md) — OS backend switching and semantic differences
+- [fast_path.md](../../../docs/en/fast_path.md) — HARD-timer / ISR callback red lines
+- [patterns.md](../../../docs/en/patterns.md) — mini_tree key mechanisms (xtask/time-slice bare-metal counterparts)
 - `lib/mini-os/README.md` — official kernel feature list and three-tier configuration notes

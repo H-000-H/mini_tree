@@ -56,6 +56,27 @@ void mini_tree_system_loop(void);
  */
 void system_init_complete(void);
 
+/**
+ * @brief 一步完成框架初始化 (调度器仍未启动)
+ * @details 等价于依次调用:
+ *          mini_tree_pre_os_init() -> board_register_all_drivers() -> mini_tree_start_tasks()
+ * @note 返回后即可创建业务线程 / 信号量 / 定时器等对象,
+ *       全部建好之后再调用 mini_tree_start() 打开调度
+ */
+void mini_tree_init(void);
+
+/**
+ * @brief 释放全局中断并启动 OS 调度器 — 正常不返回
+ * @details 等价于 system_init_complete() + 后端调度器启动:
+ *          mini-os / FreeRTOS / RT-Thread 分别走各自入口, 均不返回;
+ *          裸机后端默认**只开中断后返回**, 主循环由用户自己写
+ *          (需要框架任务时在循环里调 mini_tree_system_loop());
+ *          若 Kconfig 打开 SYSTEM_START_OWNS_LOOP=y, 则改为启动 xtask
+ *          调度并接管主循环
+ * @note 必须在 mini_tree_init() 之后、业务线程创建完成后调用
+ */
+void mini_tree_start(void);
+
 #ifdef __cplusplus
 }
 #endif

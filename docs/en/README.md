@@ -49,7 +49,7 @@
 | [peripherals.md](peripherals.md) | Peripheral compatible / ioctl overview |
 | [usb_tusb_port.md](usb_tusb_port.md) | TinyUSB board-level contract |
 | [amp.md](amp.md) | Dual-core AMP |
-| [mini-os.md](mini-os.md) | In-tree mini-os kernel (scheduler/time wheels/PI/heap/port/integration) |
+| [mini-os.md](../../lib/mini-os/docs/mini-os.md) | In-tree mini-os kernel (scheduler/time wheels/PI/heap/port/integration) |
 | [backend_switching.md](backend_switching.md) | OS backend switching |
 | [net.md](net.md) | Network protocol stack glue (MQTT / TCP / PPP / USB NIC) |
 

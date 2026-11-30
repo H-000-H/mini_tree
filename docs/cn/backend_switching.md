@@ -27,7 +27,7 @@
 | 宏 | 实现文件 | 链接依赖 | 任务模型 |
 | :--- | :--- | :--- | :--- |
 | `CONFIG_OS_BARE` | `core/src/mini_backend_bare.c` | `time_slice/task`（`xtask_coop.c` 或 `xtask_preempt.c`, 由 `Kconfig.mini_tree` 裸机调度器 choice 三选一 `XTASK_NONE`/`XTASK_COOP`/`XTASK_PREEMPT`; 共用 `xtask.h` API） | 无调度（`XTASK_NONE`, 自写 while）<br>**或** 协作式时间片（裸机, 默认 `XTASK_COOP`）<br>**或** N+1 抢占式（多优先级, `XTASK_PREEMPT`） |
-| `CONFIG_OS_MINI_OS` | `core/src/mini_backend_mini_os.c` | `lib/mini-os`（自研内核，仅 Cortex-M；详见 [mini-os.md](mini-os.md)） | 抢占（32 级就绪位图 O(1)） |
+| `CONFIG_OS_MINI_OS` | `core/src/mini_backend_mini_os.c` | `lib/mini-os`（自研内核，仅 Cortex-M；详见 [mini-os.md](../../lib/mini-os/docs/mini-os.md)） | 抢占（32 级就绪位图 O(1)） |
 | `CONFIG_OS_FREERTOS` | `core/src/mini_backend_freertos.c` | `lib/freeRTOS`（v11.3.0） | 抢占 |
 | `CONFIG_OS_RTTHREAD` | `core/src/mini_backend_rtthread.c` | `lib/rtthread`（v5.3.0） | 抢占 |
 
@@ -146,5 +146,5 @@ __weak void PendSV_Handler(void) { }
 ## 相关文档
 
 - [getting_started.md](getting_started.md) · [service_spec.md](service_spec.md)
-- [mini-os.md](mini-os.md)（mini-os 内核专题） · [memory_footprint.md](memory_footprint.md)（四后端内存基准）
+- [mini-os.md](../../lib/mini-os/docs/mini-os.md)（mini-os 内核专题） · [memory_footprint.md](memory_footprint.md)（四后端内存基准）
 - [design_decisions.md](design_decisions.md)

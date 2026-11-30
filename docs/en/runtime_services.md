@@ -1,5 +1,7 @@
 # Runtime Services
 
+> Boot with `mini_tree_init()` → create objects → `mini_tree_start()`; the step-by-step flow in this document is the implementation behind those calls. Full example: [getting_started.md §6.1](getting_started.md#61-csystem_inith).
+
 > Horizontal capabilities used after boot: event bus, VIRQ, the system runtime backend, plus optional watchdog / CRC scrubber / safe-state modules. Layer overview: [architecture.md](architecture.md).
 
 | Item | Content |
@@ -67,6 +69,7 @@ HW IRQ
   → auto-submit bottom half
   → interrupt_bottom_half_poll() or a bottom-half task
   → bottom-half callback (device_ioctl / EventBus / protocol)
+
 ```
 
 | Concept | Notes |

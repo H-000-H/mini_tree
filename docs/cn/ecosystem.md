@@ -20,7 +20,7 @@
 | **vendor（进 git）** | 源码在 `lib/`，随仓库提交 | **mini-os**、**FreeRTOS**、**RT-Thread**、**ETL** |
 | **配置期 Fetch** | 根 CMake 直接 `include(cmake/*.cmake)`，local-or-fetch | **TinyUSB**、**lwIP** |
 | **链接期 Fetch** | 调用 `mini_tree_link_*` 时才拉取；可手动 clone 到 `lib/<Name>` 离线 | littlefs、FatFs、MultiButton、MCUBoot、coreMQTT、LVGL、u8g2、FlashDB、SFUD、EasyFlash、EasyLogger… |
-| **C++ 基础（默认进库）** | ETL 在 `lib/etl`；根 CMake **始终** `mini_tree_link_etl(mini_tree)` | 上层 C++ / `SystemCmd` 基座 |
+| **C++ 基础（按需拉取）** | ETL 由 `cmake/etl.cmake` 在配置期 FetchContent 拉取（`MINI_TREE_ETL_VERSION`）；根 CMake 仍**始终** `mini_tree_link_etl(mini_tree)` | 上层 C++ / `SystemCmd` 基座 |
 
 实现：`cmake/dep_fetch.cmake` 的 `mini_tree_dep_get()`（本地标记文件存在则用本地，否则 `FetchContent`）。
 
@@ -38,7 +38,7 @@
 | **基础设施 vendor，其余 Fetch** | 控体积；OS/ETL 常驻，全部积木首次链接需联网或预置本地 |
 | **核心保持瘦** | 中间件不绑定厂商 SDK，也不强制带齐 GUI / 文件系统 |
 | **按需链接** | 可选积木默认不编进固件；调用 `mini_tree_link_*`（或 OS Kconfig）时才进入镜像 |
-| **ETL 默认进库** | **不是可选积木**：上层 C++ 基础，源码在 `lib/etl`，根 CMake 默认链入 `mini_tree` |
+| **ETL 按需拉取** | **不是可选积木**：上层 C++ 基础，源码在配置期拉取（不再随仓 vendor），根 CMake 默认链入 `mini_tree`；离线用 `MINI_TREE_ETL_LOCAL=ON` + `MINI_TREE_ETL_LOCAL_DIR` |
 | **CMake 一块积木一个入口** | 多数库有 `cmake/<name>.cmake`，提供 `mini_tree_link_<name>(target …)` |
 | **板级补 port** | 配置头（如 `lv_conf.h`、`lwipopts.h`）与 diskio/SPI/显示 flush 等由平台提供 |
 
@@ -100,7 +100,7 @@
 
 | 库 | 路径 | 版本 | 作用 | 接入方式 |
 | :--- | :--- | :--- | :--- | :--- |
-| ETL | `lib/etl` | 20.48.1 | **上层 C++ 基础** | **默认进库** |
+| ETL | 配置期 FetchContent | 20.48.1 | **上层 C++ 基础** | **按需拉取** |
 | EasyLogger | Fetch / `lib/EasyLogger` | 2.2.0 | 日志 | `mini_tree_link_easylogger` |
 
 ### 2.5 OTA / 引导

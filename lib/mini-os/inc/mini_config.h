@@ -32,6 +32,8 @@
  */
 #ifdef CONFIG_MINI_OS_NULL_TO_STANDARD
 #define MINI_OS_NULL_TO_STANDARD CONFIG_MINI_OS_NULL_TO_STANDARD
+#elif defined(KCONFIG_CONFIG_H) && defined(CONFIG_OS_MINI_OS)
+#define MINI_OS_NULL_TO_STANDARD 0
 #elif defined(MINI_OS_NULL_TO_STANDARD)
 /* MINI_OS_NULL_TO_STANDARD pre-defined externally , keep it */
 #else
@@ -39,9 +41,11 @@
 #endif
 
 /**
- * @brief Define CONFIG_THREADS_NAME_MAX to set the maximum length of thread names
+ * @brief Define CONFIG_MINI_OS_THREADS_NAME_LEN to set the maximum length of thread/timer names
  */
-#ifdef CONFIG_THREADS_NAME_LEN
+#if defined(CONFIG_MINI_OS_THREADS_NAME_LEN)
+#define MINI_OS_THREADS_NAME_LEN CONFIG_MINI_OS_THREADS_NAME_LEN /**< max thread name length (incl. NUL) */
+#elif defined(CONFIG_THREADS_NAME_LEN)
 #define MINI_OS_THREADS_NAME_LEN CONFIG_THREADS_NAME_LEN /**< max thread name length (incl. NUL) */
 #elif defined(MINI_OS_THREADS_NAME_LEN)
 /* MINI_OS_THREADS_NAME_LEN pre-defined externally , keep it */
@@ -49,7 +53,9 @@
 #define MINI_OS_THREADS_NAME_LEN 32 /**< max thread name length (incl. NUL) */
 #endif
 
-#ifdef CONFIG_QUEUE_NAME_LEN
+#if defined(CONFIG_MINI_OS_QUEUE_NAME_LEN)
+#define MINI_OS_QUEUE_NAME_LEN CONFIG_MINI_OS_QUEUE_NAME_LEN /**< max queue name length (incl. NUL) */
+#elif defined(CONFIG_QUEUE_NAME_LEN)
 #define MINI_OS_QUEUE_NAME_LEN CONFIG_QUEUE_NAME_LEN /**< max queue name length (incl. NUL) */
 #elif defined(MINI_OS_QUEUE_NAME_LEN)
 /* MINI_OS_QUEUE_NAME_LEN pre-defined externally , keep it */
@@ -57,7 +63,9 @@
 #define MINI_OS_QUEUE_NAME_LEN 32 /**< max queue name length (incl. NUL) */
 #endif
 
-#ifdef CONFIG_SEMAPHORE_NAME_LEN
+#if defined(CONFIG_MINI_OS_SEMAPHORE_NAME_LEN)
+#define MINI_OS_SEMAPHORE_NAME_LEN CONFIG_MINI_OS_SEMAPHORE_NAME_LEN /**< max semaphore/mutex name length (incl. NUL) */
+#elif defined(CONFIG_SEMAPHORE_NAME_LEN)
 #define MINI_OS_SEMAPHORE_NAME_LEN CONFIG_SEMAPHORE_NAME_LEN /**< max semaphore name length (incl. NUL) */
 #elif defined(MINI_OS_SEMAPHORE_NAME_LEN)
 /* MINI_OS_SEMAPHORE_NAME_LEN pre-defined externally , keep it */
@@ -88,8 +96,14 @@
  *       MINI_OS_TIMER_THREAD_STACK_SIZE must be >= MINI_OS_THREAD_MIN_STACK_SIZE
  *       and a multiple of 8.
  */
-#define MINI_OS_TIMER_THREAD_NAME "timer_thread"             /**< soft-timer service thread name */
+#define MINI_OS_TIMER_THREAD_NAME "timer_thread" /**< soft-timer service thread name */
+#ifdef CONFIG_MINI_OS_TIMER_THREAD_PRIORITY
+#define MINI_OS_TIMER_THREAD_PRIORITY CONFIG_MINI_OS_TIMER_THREAD_PRIORITY /**< soft-timer service thread priority */
+#elif defined(MINI_OS_TIMER_THREAD_PRIORITY)
+/* MINI_OS_TIMER_THREAD_PRIORITY pre-defined externally , keep it */
+#else
 #define MINI_OS_TIMER_THREAD_PRIORITY (MINI_OS_PRIORITY - 2) /**< one step above idle: never shares the lowest level */
+#endif
 #ifdef CONFIG_MINI_OS_TIMER_THREAD_STACK_SIZE
 #define MINI_OS_TIMER_THREAD_STACK_SIZE CONFIG_MINI_OS_TIMER_THREAD_STACK_SIZE /**< service thread stack bytes */
 #elif defined(MINI_OS_TIMER_THREAD_STACK_SIZE)
@@ -129,9 +143,17 @@
 #define MINI_OS_STACK_OVERFLOW_CHECK 0
 #endif
 
-#define MINI_OS_STACK_MAGIC 0x060815u /**< stack/ overflow sentinel word */
+#ifdef CONFIG_MINI_OS_STACK_MAGIC
+#define MINI_OS_STACK_MAGIC CONFIG_MINI_OS_STACK_MAGIC /**< stack overflow sentinel word */
+#elif defined(MINI_OS_STACK_MAGIC)
+/* MINI_OS_STACK_MAGIC pre-defined externally , keep it */
+#else
+#define MINI_OS_STACK_MAGIC 0x060815u /**< stack overflow sentinel word */
+#endif
 
-#ifdef CONFIG_MINI_EXECUTION_SLAB_CHECK_SIZE
+#if defined(CONFIG_MINI_OS_SLAB_CHECK_SIZE)
+#define MINI_OS_SLAB_CHECK_SIZE CONFIG_MINI_OS_SLAB_CHECK_SIZE /**< slab check size for execution (0 = disabled) */
+#elif defined(CONFIG_MINI_EXECUTION_SLAB_CHECK_SIZE)
 #define MINI_OS_SLAB_CHECK_SIZE CONFIG_MINI_EXECUTION_SLAB_CHECK_SIZE /**< slab check size for execution (0 = disabled) */
 #elif defined(MINI_OS_SLAB_CHECK_SIZE)
 /* MINI_OS_SLAB_CHECK_SIZE pre-defined externally , keep it */
@@ -436,17 +458,38 @@
 #define MINI_OS_SPINLOCK_YIELD 0
 #endif
 
-#if CONFIG_MINI_OS_THREAD_EDF
+#ifdef CONFIG_MINI_OS_THREAD_EDF
 #define MINI_OS_THREAD_EDF CONFIG_MINI_OS_THREAD_EDF
 #elif defined(MINI_OS_THREAD_EDF)
 #else
 #define MINI_OS_THREAD_EDF 0
 #endif
 
-#if CONFIG_MINI_OS_THREAD_DEADLINE
+#ifdef CONFIG_MINI_OS_THREAD_DEADLINE
 #define MINI_OS_THREAD_DEADLINE CONFIG_MINI_OS_THREAD_DEADLINE
 #elif defined(MINI_OS_THREAD_DEADLINE)
 #else
 #define MINI_OS_THREAD_DEADLINE 0
+#endif
+
+/**
+ * @brief Direct-to-thread task notification support (placeholder)
+ * @note Off by default; set CONFIG_MINI_OS_NOTIFY=1 in config.h when implementing
+ *       per-TCB lightweight notification (counting / bitmask / overwrite value).
+ */
+#ifdef CONFIG_MINI_OS_NOTIFY
+#define MINI_OS_NOTIFY CONFIG_MINI_OS_NOTIFY
+#elif defined(MINI_OS_NOTIFY)
+/* MINI_OS_NOTIFY pre-defined externally , keep it */
+#else
+#define MINI_OS_NOTIFY 0
+#endif
+
+#ifdef CONFIG_MINI_OS_NOTIFY_ARRAY_ENTRIES
+#define MINI_OS_NOTIFY_ARRAY_ENTRIES CONFIG_MINI_OS_NOTIFY_ARRAY_ENTRIES /**< notification slots per TCB */
+#elif defined(MINI_OS_NOTIFY_ARRAY_ENTRIES)
+/* MINI_OS_NOTIFY_ARRAY_ENTRIES pre-defined externally , keep it */
+#else
+#define MINI_OS_NOTIFY_ARRAY_ENTRIES 1u /**< notification slots per TCB */
 #endif
 #endif /* MINI_CONFIG_H */

@@ -1,5 +1,7 @@
 # mini_tree Usage Manual
 
+> Boot with `mini_tree_init()` → create objects → `mini_tree_start()`; the step-by-step flow in this document is the implementation behind those calls. Full example: [getting_started.md §6.1](getting_started.md#61-csystem_inith).
+
 > Master entry point: terminology, reading paths, and the document map. For step-by-step tasks, see the topic docs in this folder; for architecture details, see [architecture.md](architecture.md).
 
 | Item | Content |

@@ -31,10 +31,22 @@
 | :--- | :--- | :--- |
 | CMake ≥ 3.16 | 构建静态库 | Ninja / Make 均可 |
 | Python 3 | genconfig、dtc-lite、gen_compile_db | — |
-| `lark` | dtc-lite 解析 | `pip install lark` |
+| ~~`lark`~~ | ~~dtc-lite 解析~~ | **已移除**：dtc-lite 改为手写递归下降解析器，只依赖 Python 标准库 |
 | 内置 kconfiglib（`tools/_vendor/`） | menuconfig / guiconfig | 仓库自带，**无需安装**；两种界面见 [tools_guide.md](../tools_guide.md) |
 | clang-format ≥ 15 / clang-tidy（可选） | 代码风格与命名检查 | 见 [coding_style.md](coding_style.md) |
 | 平台工具链 + SDK | 真机 | **只**链在平台工程，不进中间件公共头 |
+| ETL（可选，按需拉取）| `etl::vector` / `etl::stack` 等嵌入式容器 | **不再随仓 vendor**：配置期由 FetchContent 拉 `MINI_TREE_ETL_VERSION`；离线构建时用
+`-DMINI_TREE_ETL_LOCAL=ON -DMINI_TREE_ETL_LOCAL_DIR=<本地 checkout>` |
+
+> **为什么 ETL 不再随仓自带**
+>
+> 1. **体积**：vendored 副本 8MB+，而实际只用到很少几个头文件（`vector` / `stack` / 少量 `algorithm`）。
+> 2. **收益已下降**：近几版 libstdc++/libc++ 在 `-fno-exceptions -fno-rtti` 下已能覆盖大部分容器与算法，
+>    真正"STL 给不了"的场景基本只剩 `etl::vector`（定容、无堆）和 `etl::stack` 这类嵌入式容器。
+> 3. **版本陈旧风险**：随仓副本容易长期不更新；改为按需拉取后，版本由 `MINI_TREE_ETL_VERSION` 显式控制，
+>    需要升级改一个变量即可。
+> 4. **离线可用**：`dep_fetch` 保留本地优先分支，内网/无网环境把 checkout 放本地并用
+>    `MINI_TREE_ETL_LOCAL=ON` 指过去即可，行为与原来一致。
 
 ---
 
@@ -125,7 +137,7 @@ set(VENDOR_INC_DIRS "${CUBE_INC};${HAL_INC}" CACHE STRING "" FORCE)
 | `BOARD_DTSI_DIR` | `PATH` | dtsi 搜索目录 |
 | `VENDOR_INC_DIRS` | `STRING` | 厂商头 `-I`，供 dtc/cpp 展开宏 |
 | `VENDOR_DEFINES` | `STRING` | 额外 `-D`（少用） |
-| ETL（`cmake/etl.cmake`） | — | **vendor 于 `lib/etl`**（仅 include + cmake）；根 CMake 始终 link（缺失时 Fetch 兜底） |
+| ETL（`cmake/etl.cmake`） | — | **按需拉取**：配置期 FetchContent 拉 `MINI_TREE_ETL_VERSION`（默认 20.48.1），根 CMake 始终 link；离线用 `MINI_TREE_ETL_LOCAL=ON` + `MINI_TREE_ETL_LOCAL_DIR` |
 | 其它开源积木 | — | TinyUSB / lwIP 为**配置期** FetchContent（根 CMake 直接 include 对应 `cmake/*.cmake`），其余（LVGL、u8g2、littlefs、FatFs、SFUD、coreMQTT、MCUBoot、MultiButton、EasyFlash、EasyLogger、FlashDB）均为链接期 FetchContent，由 `mini_tree_link_*` 点亮，首次联网 Fetch，见 [ecosystem.md](ecosystem.md) |
 | `mini_tree_add_rust_crate` | — | 可选；见 `cmake/rust.cmake` |
 | `CONFIG_BUILD_DISASM` | Kconfig | 启用后可对目标加反汇编 post-build（`cmake/disasm.cmake`） |
@@ -183,27 +195,25 @@ int main(void)
 {
     /* 平台：时钟、堆、控制台 … */
 
-    mini_tree_pre_os_init();
-    /* 可选：业务服务静态 init */
+    mini_tree_init();          /* 前置 -> 驱动注册(probe) -> 框架任务；调度器还没启动 */
 
-    mini_tree_start_tasks();   /* probe + 框架任务 */
-    /* 可选：mini_task_create 业务任务 */
+    /* 业务对象在这里创建（和 FreeRTOS 一样：先建对象再开调度） */
 
-    system_init_complete();
+    mini_tree_start();         /* 开中断 + 启动后端调度器 */
 
 #if defined(CONFIG_OS_BARE)
+    /* 裸机默认: mini_tree_start() 已经返回, 主循环归你 */
     for (;;)
         mini_tree_system_loop();
-#elif defined(CONFIG_OS_MINI_OS)
-    mini_os_schedule_start();
-#elif defined(CONFIG_OS_FREERTOS)
-    vTaskStartScheduler();
-#elif defined(CONFIG_OS_RTTHREAD)
-    rt_system_scheduler_start();
 #endif
     return 0;
 }
 ```
+
+> `mini_tree_start()` 内部等价于 `system_init_complete()` + 后端启动，并按配置选择
+> `mini_scheduler_start()`（**不是** `mini_os_schedule_start()`：前者还会做端口初始化——
+> PendSV/SysTick 优先级、priming PSP）、`vTaskStartScheduler()`、`rt_system_scheduler_start()`；
+> 裸机后端默认只开中断就返回，`while` 归用户；想让框架接管主循环则开 `CONFIG_SYSTEM_START_OWNS_LOOP=y`。
 
 > 系统层为纯 C；上述点火函数均为 `extern "C"`，C++ 工程也直接调用同一套 C API（命令基础设施 `SystemCmd` 除外，仍为 C++）。
 
@@ -222,7 +232,7 @@ int main(void)
 
 1. 用编辑器打开 **mini_tree 仓库根**（不要只开子文件夹）。
 2. 确认存在根目录 `compile_flags.txt`，**删除**任何子目录里的 `compile_flags.txt`。
-3. ETL 头：已在 `lib/etl`；clangd 用根 `compile_flags.txt`（含 `-Ilib/etl/include`）即可。
+3. ETL 头：配置一次后落在 `${CMAKE_BINARY_DIR}/_deps/`；clangd 重新生成 `compile_commands.json` 即可（离线把 `MINI_TREE_ETL_LOCAL_DIR` 指到本地 checkout）。
 4. 需要 `compile_commands.json` 时，在 mini_tree 根运行 `python3 tools/gen_compile_db.py` 生成（覆盖 `.c/.cpp` 与 `.h/.hpp` 头文件条目，父项目 configure 也不会覆盖）。
 5. 命令面板：`Clangd: Restart language server`。
 
