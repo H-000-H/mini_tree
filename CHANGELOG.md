@@ -190,6 +190,100 @@
 
 ---
 
+## [v1.4.6.5] / 2026-12-01 / 对照 v1.4.6.0 / vs v1.4.6.0
+
+> **相对 GitHub 最新发布 v1.4.6.0 的定位**：内核语义纠偏 + 启动体验收敛 + 依赖减重。本版**不含 API 破坏性重命名**，
+> 但有两处**行为变更**（kill 错误码、DTS `compatible` 命名）需要按迁移一节处理。
+> Positioned against v1.4.6.0 (latest GitHub release): kernel semantics corrected, boot experience simplified, dependency weight
+> reduced. No breaking API renames, but two **behaviour changes** (kill error code, DTS `compatible`
+> naming) need the migration steps below.
+>
+> 本版同时收进此前 `[Unreleased]` 段已落地的错误码配额调整（通用段 + 每片 32 码的子体系配额）。
+> This release also packages the error-code quota work that had been sitting under `[Unreleased]`.
+
+### 对照表 / At a glance
+
+| 维度 / Area | v1.4.6.0 | v1.4.6.5 |
+| :--- | :--- | :--- |
+| 启动写法 / Boot | 6 行固定序列（`pre_os_init` → `start_tasks` → `complete` → 后端启动） | 2 个调用：`mini_tree_init()` → 建对象 → `mini_tree_start()` |
+| 裸机主循环 / Bare loop | 框架固定接管 super-loop | 默认**交还用户**，`CONFIG_SYSTEM_START_OWNS_LOOP=y` 可恢复接管 |
+| kill 语义 / kill semantics | 信号量唤醒者得 `TIMEOUT`，队列/事件组得 `DEAD` | 三者统一 `MINI_OS_ERR_DEAD` |
+| ETL | 随仓 vendor（8.1MB）并默认链入 | 配置期按需拉取，仓库不再携带 |
+| dtc-lite 依赖 | 需 `pip install lark` | 零第三方依赖（手写递归下降） |
+| mini-os 文档 | `docs/{cn,en}/mini-os.md`，与代码脱节 | 下沉到 `lib/mini-os/docs/mini-os.md`，仅英文，随内核演进 |
+| F103 / Cortex-M3 实机路径 | 无验证结论 | Renode 实测：后端可跑，186 项自检通过 |
+
+### 修复 / Fixed
+
+- **`mini_os_semaphore_take()` 在对象被强删后误报成功**：销毁唤醒时 `mini_os_sync_wait_park()` 按设计返回 OK，
+  但信号量缺少队列那样的 `mini_os_obj_is_destroyed()` 复查，直接把 OK 传给调用方——等待者以为拿到了信号量。
+  已按 `mini_os_queue_receive()` 的写法补上复查，返回 `MINI_OS_ERR_DEAD`。
+  **`mini_os_semaphore_take()` reported success after a killed object**: the destroy wake returns OK by design
+  (so the caller can re-check), but the semaphore lacked the `mini_os_obj_is_destroyed()` re-check the queue has,
+  so the waiter believed it had acquired a unit. Fixed by mirroring `mini_os_queue_receive()`, returning `DEAD`.
+- **kill 错误码统一**：`semaphore_enable_kill()` 原走 `mini_os_obj_enable_kill_reports_timeout()`（唤醒者得 `-8`），
+  现与队列 / 事件组一致走 `mini_os_obj_enable_kill()`（`-256 DEAD`）。
+  **Kill error code unified**: `enable_kill` on semaphores now uses the plain object-kill path, so all three
+  primitives report `-256 DEAD` instead of the semaphore-specific `-8 TIMEOUT`.
+- **`mini_os_thread_join()` 自建的等待信号量改为收尸后当场释放**：原依赖 idle reaper 清除，
+  高频 create/join 时会出现"堆暂时不回落"的表象（实测 join 后立即测量每线程差 64B）。
+  **join() now releases its own wait semaphore immediately** on collection instead of leaving it to the idle reaper,
+  which used to look like transient heap growth in tight create/join loops.
+- 线程优先级提升 / 生命周期相关缺陷（`18da847`、`5bc52ac`、`f185567`）：优先级恢复、pin/join 与 delete 竞态、
+  持锁线程被删时的交接语义。
+  Thread priority-boost rollback and lifecycle defects (`18da847`, `5bc52ac`, `f185567`).
+
+### 新增 / Added
+
+- **`mini_tree_init()` + `mini_tree_start()`**：把 6 行样板收敛为 2 个调用，顺序与 FreeRTOS 一致
+  （先建对象、再开调度）；`mini_tree_start()` 内部按后端选择 `mini_scheduler_start()` /
+  `vTaskStartScheduler()` / `rt_system_scheduler_start()`，并兜底防止后端意外返回后跑飞。
+  Two-call boot (`mini_tree_init()` → create objects → `mini_tree_start()`), same order as FreeRTOS; the latter
+  dispatches to the right backend entry and cannot fall through if a backend returns.
+- **`CONFIG_SYSTEM_START_OWNS_LOOP`**（Kconfig，`depends on SYSTEM && OS_BARE`）：裸机下是否由框架接管主循环。
+  New Kconfig option deciding whether the framework owns the bare-metal main loop.
+
+### 变更 / Changed
+
+- **DTS `compatible` 命名统一为 `mt-*`**（`mt-spi-master`、`mt-gpio`… 见 `docs/*/driver_guide.md`）。
+  文档此前仍写旧名（`spi-master`、`heterogeneous,spi-*-client`），照写会 probe 失败。
+  `compatible` strings are `mt-*`; the docs previously listed pre-rename values that no longer match.
+- **ETL 改为按需拉取**：删除随仓 `lib/etl`（8.1MB / 459 个文件），`cmake/etl.cmake` 新增
+  `MINI_TREE_ETL_LOCAL` + `MINI_TREE_ETL_LOCAL_DIR`，离线构建指本地 checkout 即可。
+  ETL is fetched on demand now; the vendored copy is gone and offline builds point `MINI_TREE_ETL_LOCAL_DIR`
+  at a local checkout.
+- **mini-os 文档下沉并统一英文**：`docs/{cn,en}/mini-os.md` → `lib/mini-os/docs/mini-os.md`；
+  索引与交叉链接同步，中文索引标注"文档为英文"。
+  mini-os deep-dive moved into the kernel and is English-only.
+
+### 移除 / Removed
+
+- `lib/etl/`（随仓副本）、dtc-lite 的 `lark` 依赖、`docs/{cn,en}/mini-os.md`。
+  Vendored ETL, the `lark` dependency, and the two old mini-os docs.
+
+### 迁移 / Migration
+
+1. **启动代码**：`mini_tree_pre_os_init(); board_register_all_drivers(); mini_tree_start_tasks();
+   system_init_complete(); <后端启动>;` → `mini_tree_init(); /*…建对象…*/ mini_tree_start();`
+2. **裸机**：若原先依赖框架跑 super-loop，加 `CONFIG_SYSTEM_START_OWNS_LOOP=y`；否则自己写
+   `while (1) { mini_tree_system_loop(); }`。
+3. **kill 错误码**：把等待 `-8 TIMEOUT` 的判断改为 `MINI_OS_ERR_DEAD`（三者一致）。
+4. **DTS**：按 `docs/*/driver_guide.md` 的 `mt-*` 表核对 `compatible`。
+5. **构建**：首次配置会拉 ETL；内网/离线用 `-DMINI_TREE_ETL_LOCAL=ON -DMINI_TREE_ETL_LOCAL_DIR=<checkout>`。
+
+### 验证 / Verification
+
+F103C8T6（Cortex-M3）+ Renode：后端接线（`SysTick_Handler` → `mini_os_systick_handler()`、
+`PendSV_Handler` → `pendsv_handler()`、`SVC_Handler` → `svc_handler()`）后，固件启动完整、
+4 个设备 `4 ok, 0 fail`，自检 **186 项全过**；边界实测堆 **448KB** / 线程 **934 个** 耗尽；
+占用 `text 33,888 / bss 14,096`（Flash 34.2KB）。
+
+F103C8T6 (Cortex-M3) on Renode: with the three exception entries wired, the image boots, all four devices
+probe OK and **186 self-tests pass**; boundary runs exhaust the heap at 448KB and threads at 934;
+footprint `text 33,888 / bss 14,096`.
+
+---
+
 ## [v1.0.0] / 正式版 / Official Release
 
 > **正式版 / Official Release**：平台无关的稳定基线——风格统一、构建可验证、文档双语、生态按需。
