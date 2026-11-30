@@ -91,6 +91,7 @@ struct mini_os_thread
     mini_os_uint8_t wheel_slot;                                  /**< wheel slot while BLOCKED in the wheel; MINI_OS_TICK_WHEEL = not in wheel */
     mini_os_user_data_t user_data;                               /**< User data for the thread */
     void (*thread_cleanup)(void*);                               /**< Cleanup function for the thread */
+    void*               thread_cleanup_arg;                      /**< Argument passed to thread_cleanup */
 #if MINI_OS_EVENT
     mini_os_uint32_t wait_mask;                                 /**< Expected event mask while parked on an event-group wait list */
 #endif
@@ -119,7 +120,8 @@ struct mini_os_thread
     mini_os_tick_t remain_tick;                                 /**< Remaining tick for time-slice */
 #endif
 #if MINI_OS_THREAD_DETACH
-    mini_os_bool_t            is_detach;                        /**< enabled detached */
+    mini_os_bool_t            is_detach;                        /**< detached flag (MINI_OS_TRUE = idle reaps corpse) */
+    mini_os_bool_t            is_joining;                       /**< active joiner in flight */
     mini_os_bool_t            is_terminated;                    /**< enabled terminated */
     void*                     exit_retval;                      /**< exit return value */
     struct mini_os_semaphore* join_wait_sem;                    /**< join wait semaphore (incomplete type pointer) */
@@ -196,13 +198,14 @@ MINI_OS_STATIC_INLINE mini_os_uint32_t* mini_os_stack_create(mini_os_size_t size
 
 /**
  * @brief Create a thread
- * @param[in] name Name of the thread
- * @param[in] stack_size Stack size for the thread
+ * @param[in] name Name of the thread (MINI_OS_NULL = empty name)
+ * @param[in] stack_size Stack size for the thread (padded up to 8-byte alignment)
  * @param[in] priority Priority of the thread
  * @param[in] entry Entry function for the thread
  * @param[in] param Parameter for the entry function
  * @return mini_os_thread_t* on success, MINI_OS_NULL on failure
- * @note the thread is made ready immediately (INIT -> READY)
+ * @note the thread is made ready immediately (INIT -> READY) and preempts the
+ *       caller when it outranks it
  */
 mini_os_thread_t* mini_os_thread_create(const char* name, mini_os_uint32_t stack_size, mini_os_uint8_t priority, void (*entry)(void*), void* param);
 
@@ -224,36 +227,40 @@ mini_os_err_t mini_os_thread_delete(mini_os_thread_t* thread);
  * @brief Terminate the current thread (never returns)
  * @param[in] retval exit value, retrievable by a joiner
  * @note called automatically when a thread entry returns (via the wrapper);
- *       every mutex still owned is force-released (see mini_os_thread_delete),
- *       a joiner parked on this thread is woken, and the TCB is queued for
+ *       runs any registered cleanup function with its registered argument,
+ *       force-releases every mutex still owned (see mini_os_thread_delete),
+ *       wakes a joiner parked on this thread, and queues the TCB for
  *       reclamation by the idle thread
  */
 MINI_OS_NO_RETURN void mini_os_thread_exit(void* retval);
 
 /**
  * @brief Create a thread statically
- * @param[in] name Name of the thread
- * @param[in] stack_size Stack size for the thread
+ * @param[in] name Name of the thread (MINI_OS_NULL = empty name)
+ * @param[in] stack_size Capacity of stack_buffer in bytes (rounded down to 8-byte alignment)
  * @param[in] priority Priority of the thread
  * @param[in] entry Entry function for the thread
  * @param[in] param Parameter for the entry function
- * @param[in] stack_buffer Stack buffer for the thread
+ * @param[in] stack_buffer 8-byte aligned stack buffer for the thread
  * @param[in] task_buffer Thread control block storage (mini_os_thread_t)
  * @return mini_os_thread_t* on success, MINI_OS_NULL on failure
- * @note the thread is made ready immediately (INIT -> READY)
+ * @note the thread is made ready immediately (INIT -> READY); before reusing
+ *       stack_buffer/task_buffer after the thread exits, call
+ *       mini_os_thread_delete_static() to unlink and scrub the storage
  */
 mini_os_thread_t* mini_os_thread_create_static(const char* name, mini_os_uint32_t stack_size, mini_os_uint8_t priority, void (*entry)(void*), void* param, mini_os_uint32_t* stack_buffer, mini_os_thread_t* task_buffer);
 
 /**
- * @brief Delete a thread statically
- * @param[in] thread Thread to delete
- * @param[in] stack_buffer Stack buffer for the thread
- * @param[in] task_buffer Task buffer for the thread
- * @return MINI_OS_OK on success, MINI_OS_ERR_INVAL for a NULL argument, the running
- *         thread or an already terminated one, MINI_OS_ERR_BUSY while a joiner has
- *         the corpse pinned
- * @note same teardown as mini_os_thread_delete() (held mutexes are force-released),
- *       only the caller-provided storage is cleared instead of freed
+ * @brief Delete a thread statically and scrub its caller storage
+ * @param[in] thread Thread to delete (must match task_buffer)
+ * @param[in] stack_buffer Stack buffer originally passed to mini_os_thread_create_static()
+ * @param[in] task_buffer Task buffer originally passed to mini_os_thread_create_static()
+ * @return MINI_OS_OK on success, MINI_OS_ERR_INVAL for a NULL/mismatched argument,
+ *         the running thread or an already deleted TCB, MINI_OS_ERR_BUSY while a
+ *         joiner has the corpse pinned
+ * @note accepts both live static threads and terminated static corpses (whether
+ *       still queued in the defunct list or already unlinked by idle), so the
+ *       caller can safely reuse stack_buffer/task_buffer right after this call
  */
 mini_os_err_t mini_os_thread_delete_static(mini_os_thread_t* thread, mini_os_uint32_t* stack_buffer, mini_os_thread_t* task_buffer);
 
@@ -275,12 +282,12 @@ mini_os_err_t mini_os_thread_yield(void);
 /**
  * @brief Suspend a thread
  * @param[in] thread Thread to suspend
- * @return mini_os_err_t on success, 0 on failure
+ * @return MINI_OS_OK on success, error code on failure
  * @note
  *  - a READY/RUNNING thread is unlinked from the ready/running list
- *  - a BLOCKED thread is unlinked from its wait list; a wheel-parked one
- *    keeps the remaining delay in resume_time (frozen), a sync-object wait
- *    is canceled
+ *  - a BLOCKED thread on a plain delay keeps the remaining delay in resume_time
+ *    (frozen); a sync-object wait (forever or timed) is canceled immediately so
+ *    resume returns MINI_OS_ERR_TIMEOUT without waiting out the left-over ticks
  *  - suspending the current thread triggers a context switch
  */
 mini_os_err_t mini_os_thread_suspend(mini_os_thread_t* thread);
@@ -288,11 +295,12 @@ mini_os_err_t mini_os_thread_suspend(mini_os_thread_t* thread);
 /**
  * @brief Resume a suspended thread
  * @param[in] thread Thread to resume
- * @return mini_os_err_t on success, 0 on failure
+ * @return MINI_OS_OK on success, error code on failure
  * @note
  *  - with a captured resume_time: re-parked in the time wheel (BLOCKED),
- *    the frozen delay continues exactly
- *  - otherwise: put back into the ready/running list
+ *    the frozen delay continues
+ *  - otherwise: put back into the ready/running list, preempting immediately
+ *    when the resumed thread outranks the caller
  */
 mini_os_err_t mini_os_thread_resume(mini_os_thread_t* thread);
 
@@ -337,9 +345,10 @@ mini_os_err_t mini_os_thread_set_name(mini_os_thread_t* thread, const char* name
 /**
  * @brief Get the name of a thread
  * @param[in] thread Thread to get the name for
- * @param[out] name Buffer to store the name in
- * @param[in] name_len Length of the name buffer
- * @return mini_os_err_t on success, 0 on failure
+ * @param[out] name Buffer to store the NUL-terminated name in
+ * @param[in,out] name_len Capacity of name buffer in bytes on entry (> 0);
+ *                length of the copied name (without NUL) on return
+ * @return MINI_OS_OK on success, MINI_OS_ERR_INVAL on NULL argument or 0 capacity
  */
 mini_os_err_t mini_os_thread_get_name(mini_os_thread_t* thread, char* name, mini_os_uint32_t* name_len);
 
@@ -438,19 +447,31 @@ mini_os_err_t mini_os_thread_get_user_data(mini_os_thread_t* thread, mini_os_use
 /**
  * @brief Set the cleanup function of a thread
  * @param[in] thread Thread to set the cleanup function for
- * @param[in] cleanup Cleanup function to set
- * @param[in] arg Argument to pass to the cleanup function
- * @return mini_os_err_t on success, 0 on failure
+ * @param[in] cleanup Cleanup function run inside mini_os_thread_exit() (MINI_OS_NULL = clear)
+ * @param[in] arg Argument passed to cleanup
+ * @return MINI_OS_OK on success, MINI_OS_ERR_INVAL when thread is MINI_OS_NULL
  */
 mini_os_err_t mini_os_thread_set_cleanup(mini_os_thread_t* thread, void (*cleanup)(void*), void* arg);
 
 #if MINI_OS_THREAD_DETACH
 /**
+ * @brief Pin a thread so its corpse is kept until mini_os_thread_join() or
+ *        mini_os_thread_detach()
+ * @param[in] thread Thread to mark joinable
+ * @return MINI_OS_OK on success, MINI_OS_ERR_INVAL when thread is MINI_OS_NULL
+ *         or already reclaimed
+ * @note threads start detached by default; call this upfront when the target
+ *       may terminate and be reaped by idle before mini_os_thread_join() runs
+ */
+mini_os_err_t mini_os_thread_set_joinable(mini_os_thread_t* thread);
+
+/**
  * @brief Detach a thread (hand its corpse back to the idle reaper)
  * @param[in] thread Thread to detach
  * @return MINI_OS_OK on success, MINI_OS_ERR_INVAL when thread is MINI_OS_NULL
- * @note threads are created detached, so this is only needed to cancel the pin a
- *       join installed or to release a corpse a joiner abandoned
+ *         or already reclaimed, MINI_OS_ERR_BUSY while a joiner is actively waiting
+ * @note threads are created detached, so this is only needed to cancel
+ *       mini_os_thread_set_joinable() or to release a corpse a joiner abandoned
  */
 mini_os_err_t mini_os_thread_detach(mini_os_thread_t* thread);
 
@@ -461,16 +482,15 @@ mini_os_err_t mini_os_thread_detach(mini_os_thread_t* thread);
  * @param[in] timeout_tick 0 = poll, MINI_OS_WAIT_FOREVER = wait forever, otherwise
  *            the maximum number of ticks to wait
  * @return MINI_OS_OK when the thread terminated and the value was collected,
- *         MINI_OS_ERR_INVAL on a NULL target, a self-join or no thread context,
+ *         MINI_OS_ERR_INVAL on a NULL/reclaimed target, a self-join or no thread context,
+ *         MINI_OS_ERR_BUSY when another joiner is already waiting on the target,
  *         MINI_OS_ERR_NOMEM when the join semaphore could not be created,
  *         MINI_OS_ERR_AGAIN when timeout_tick is 0 and the target still runs,
  *         MINI_OS_ERR_TIMEOUT when a timed wait expired
- * @note the join pins the corpse so the idle reaper cannot free the TCB while the
- *       return value is still needed; a successful join releases it again, a
- *       timed-out one restores the previous detach state. A poll (timeout_tick 0)
- *       and an already terminated target need neither the pin nor a semaphore.
- *       Only one joiner at a time is supported, and deleting a pinned thread fails
- *       with MINI_OS_ERR_BUSY.
+ * @note threads start detached by default: if the target may terminate before
+ *       this call, mark it upfront with mini_os_thread_set_joinable(). Only one
+ *       concurrent joiner is supported, and deleting a pinned thread fails with
+ *       MINI_OS_ERR_BUSY.
  */
 mini_os_err_t mini_os_thread_join(mini_os_thread_t* thread, void** thread_return, mini_os_tick_t timeout_tick);
 #endif /* MINI_OS_THREAD_DETACH */
