@@ -195,25 +195,26 @@ int main(void)
 {
     /* 平台：时钟、堆、控制台 … */
 
-    mini_tree_init();          /* 前置 -> 驱动注册(probe) -> 框架任务；调度器还没启动 */
+    mini_tree_init();          /* 前置 -> 驱动注册(probe) -> 框架任务；EventBus 未封表、调度器未启动 */
 
-    /* 业务对象在这里创建（和 FreeRTOS 一样：先建对象再开调度） */
+    /* 业务对象与 event_bus_subscribe() 在这里完成（与 FreeRTOS 一样：先建对象再开调度） */
 
-    mini_tree_start();         /* 开中断 + 启动后端调度器 */
+    /* 二选一:
+     * 1) 框架帮你启动后端调度器 / 裸机主循环（正常不返回）: */
+    mini_tree_start_with_schedule();
 
-#if defined(CONFIG_OS_BARE)
-    /* 裸机默认: mini_tree_start() 已经返回, 主循环归你 */
-    for (;;)
-        mini_tree_system_loop();
-#endif
+    /* 2) 或者只收尾开中断后返回, 自己启动调度 / 自己写 while(1):
+     * mini_tree_start();
+     * vTaskStartScheduler(); // 或 mini_scheduler_start() / 裸机 while(1) { mini_tree_system_loop(); }
+     */
     return 0;
 }
 ```
 
-> `mini_tree_start()` 内部等价于 `system_init_complete()` + 后端启动，并按配置选择
-> `mini_scheduler_start()`（**不是** `mini_os_schedule_start()`：前者还会做端口初始化——
-> PendSV/SysTick 优先级、priming PSP）、`vTaskStartScheduler()`、`rt_system_scheduler_start()`；
-> 裸机后端默认只开中断就返回，`while` 归用户；想让框架接管主循环则开 `CONFIG_SYSTEM_START_OWNS_LOOP=y`。
+> - `mini_tree_start_with_schedule()`：广播 `EVENT_SYS_READY` 并封禁 `EventBus` 后，在 OS 后端自动调
+>   `mini_scheduler_start()` 切入首线程并原子开中断（ESP-IDF `app_main` 已在任务中运行则开中断返回）；
+>   在裸机后端自动启动 `xtask` 时基（非 `XTASK_NONE` 时）、开中断并进入 `mini_tree_system_loop()` 主循环。
+> - `mini_tree_start()`：仅完成 `EventBus` 封表并释放全局中断后返回，把调度器启动或 `while(1)` 主循环完全交给用户。
 
 > 系统层为纯 C；上述点火函数均为 `extern "C"`，C++ 工程也直接调用同一套 C API（命令基础设施 `SystemCmd` 除外，仍为 C++）。
 

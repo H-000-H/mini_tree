@@ -27,7 +27,9 @@
 #include "rtthread.h"
 #elif defined(CONFIG_OS_BARE)
 #include "compiler_inline.h"
+#if !defined(CONFIG_XTASK_NONE)
 #include "xtask.h"
+#endif
 #endif
 
 /* -------------------------------------------------------------------------- */
@@ -58,8 +60,12 @@ uint32_t mini_time_ms(void)
 #elif defined(CONFIG_OS_RTTHREAD)
 	return rt_tick_get() * 1000 / RT_TICK_PER_SECOND;
 #else
+#if !defined(CONFIG_XTASK_NONE)
 	/* 裸机: 复用 xtask 调度器 tick (tick 与 ms 1:1) */
 	return MINI_ATOMIC_LOAD(&scheduler.tick_count, MINI_RELAXED);
+#else
+	return 0U;
+#endif
 #endif
 }
 

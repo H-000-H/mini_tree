@@ -81,8 +81,13 @@ include("${CMAKE_CURRENT_LIST_DIR}/cmake/miniz.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/cmake/freemodbus.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/hal/paths.cmake")
 
-set(KCONFIG_DOT "${CMAKE_CURRENT_LIST_DIR}/.config")
+# overridable so a test/ or product tree can point at its own Kconfig result
+set(KCONFIG_DOT "${CMAKE_CURRENT_LIST_DIR}/.config" CACHE FILEPATH "Kconfig .config used for this build")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${KCONFIG_DOT}")
+
+# 子目录 (board/core/lib/net/system_cpp) 统一读这个：默认与 KCONFIG_DOT 相同，
+# 项目用 -DKCONFIG_DOT 指定自己的配置时，整棵树（含 OS 后端选择）跟着走。
+set(MINI_TREE_DOTCONFIG "${KCONFIG_DOT}")
 
 # config.h 输出目录 (定义提前到此处, 供下方配置期 Kconfig 同步使用)
 set(KCONFIG_GEN_DIR "${CMAKE_BINARY_DIR}/generated/kconfig/mini_tree")
@@ -582,6 +587,7 @@ target_include_directories(mini_tree
         "${CMAKE_CURRENT_LIST_DIR}/vfs/gpio"
         "${CMAKE_CURRENT_LIST_DIR}/vfs/uart"
         "${CMAKE_CURRENT_LIST_DIR}/vfs/adc"
+        "${CMAKE_CURRENT_LIST_DIR}/vfs/dac"
         "${CMAKE_CURRENT_LIST_DIR}/vfs/tim"
         "${KCONFIG_GEN_DIR}"
         "${GENERATED_BOARD_DIR}"
@@ -622,6 +628,28 @@ if(MINI_TREE_SYSTEM_CMD)
     endif()
 endif()
 
+# ── 使用要求导出 (mini_tree_usage) ────────────────────────────────────────
+# mini_tree 的 PUBLIC include/宏是"谁用谁得"的东西：mini-os / FreeRTOS / RT-Thread
+# 这些被 mini_tree 反向链接进来的后端、以及 test/ 这种外部工程，都需要同一份。
+# 以前的做法是各自手抄 -I 或各自猜 KCONFIG 目录 —— 一旦抄漏就直接变成"上电没输出"
+# (mini-os 拿不到 config.h → 静默退回 M4 → cpu_probe 死等)。
+# 这里把 mini_tree 现成的 INTERFACE 属性镜像成一个 INTERFACE target，所有消费者
+# 只要 target_link_libraries(... mini_tree_usage) 就自动拿到，不再手写路径。
+add_library(mini_tree_usage INTERFACE)
+
+get_target_property(_mt_pub_incs mini_tree INTERFACE_INCLUDE_DIRECTORIES)
+if(_mt_pub_incs)
+    target_include_directories(mini_tree_usage INTERFACE ${_mt_pub_incs})
+endif()
+get_target_property(_mt_pub_defs mini_tree INTERFACE_COMPILE_DEFINITIONS)
+if(_mt_pub_defs)
+    target_compile_definitions(mini_tree_usage INTERFACE ${_mt_pub_defs})
+endif()
+get_target_property(_mt_pub_opts mini_tree INTERFACE_COMPILE_OPTIONS)
+if(_mt_pub_opts)
+    target_compile_options(mini_tree_usage INTERFACE ${_mt_pub_opts})
+endif()
+
 # 第三方库：FreeRTOS / RT-Thread（按 .config）
 add_subdirectory(lib)
 target_link_libraries(mini_tree PUBLIC lib)
@@ -633,8 +661,61 @@ else()
 endif()
 # 上层 C++ 基础：ETL 默认进 mini_tree（SYSTEM_CPP / event_bus 等依赖）
 mini_tree_link_etl(mini_tree)
+
+# ── 给"外部工程"用的 usage 文件 ──────────────────────────────────────────
+# test/ 这类独立工程只消费"构建好的静态库 + 生成的 config.h"，不 add_subdirectory
+# 整个仓。这里把编译期需要的东西落成一份 cmake 片段，外部工程：
+#     include("${MT_BUILD}/mini_tree-usage.cmake")
+# 然后直接用 ${MINI_TREE_INCLUDE_DIRS} / ${MINI_TREE_LIBRARY}，不必手抄路径。
+set(_mt_usage_incs "${_mt_pub_incs}")
+if(TARGET etl::etl)
+    get_target_property(_etl_incs etl::etl INTERFACE_INCLUDE_DIRECTORIES)
+    if(_etl_incs)
+        list(APPEND _mt_usage_incs ${_etl_incs})
+    endif()
+endif()
+# 选中的 OS 内核头也导出：外部工程写"原生 API"用例（xTaskCreate / rt_thread_create /
+# mini_os_thread_create）时要有对应头文件，否则只能退回内部可移植层。
+foreach(_mt_kern freertos_kernel rtthread_kernel mini_os_kernel)
+    if(TARGET ${_mt_kern})
+        get_target_property(_mt_kinc ${_mt_kern} INTERFACE_INCLUDE_DIRECTORIES)
+        if(_mt_kinc)
+            list(APPEND _mt_usage_incs ${_mt_kinc})
+        endif()
+    endif()
+endforeach()
+list(REMOVE_DUPLICATES _mt_usage_incs)
+# get_target_property 失败时得到的是 "<var>-NOTFOUND"，别把它写进文件
+if(_mt_pub_defs AND NOT _mt_pub_defs STREQUAL "_mt_pub_defs-NOTFOUND")
+    string(JOIN ";" _mt_usage_defs_str ${_mt_pub_defs})
+else()
+    set(_mt_usage_defs_str "")
+endif()
+if(_mt_pub_opts AND NOT _mt_pub_opts STREQUAL "_mt_pub_opts-NOTFOUND")
+    string(JOIN ";" _mt_usage_opts_str ${_mt_pub_opts})
+else()
+    set(_mt_usage_opts_str "")
+endif()
+file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/mini_tree-usage.cmake" CONTENT
+"# 由 mini-tree 的 CMake 生成，勿手改。
+# 用法: include(\"${CMAKE_BINARY_DIR}/mini_tree-usage.cmake\")
+set(MINI_TREE_LIBRARY \"${CMAKE_BINARY_DIR}/libmini_tree.a\")
+set(MINI_TREE_INCLUDE_DIRS \"${_mt_usage_incs}\")
+set(MINI_TREE_COMPILE_DEFINITIONS \"${_mt_usage_defs_str}\")
+set(MINI_TREE_COMPILE_OPTIONS \"${_mt_usage_opts_str}\")
+# 旧名字兼容: 新工程请用上面的 MINI_TREE_*
+set(MT_INCLUDE_DIRS \${MINI_TREE_INCLUDE_DIRS})
+set(MT_LIB \"\${MINI_TREE_LIBRARY}\")
+")
 add_custom_target(mini_tree_gen DEPENDS "${KCONFIG_OUT}" ${GEN_SRCS} ${GEN_HDRS} "${SCRUBBER_CRC_HDR}")
 add_dependencies(mini_tree mini_tree_gen)
+# lib/ 下的兼容别名（供 freeRTOS / rtthread / mini-os 子构建依赖）统一挂到真正的生成目标上
+if(TARGET kconfig_generate)
+    add_dependencies(kconfig_generate mini_tree_gen)
+endif()
+if(TARGET board_dts_generate)
+    add_dependencies(board_dts_generate mini_tree_gen)
+endif()
 
 # TinyUSB: 仅 USB 使能时链接。usb_net_cb.c / usb_bus.c 需要 tusb.h 的
 # include 路径 (lib/tinyusb/src), 且 TINYUSB_OS 与 OS 后端联动 (Kconfig select)。

@@ -1,7 +1,7 @@
 ﻿/**
  * @file mem_heap.h
  * @author H-000-H
- * @brief Memory heap definition and link lds script only control heap size
+ * @brief Linker-provided global heap symbols and slab size-class configuration
  * @copyright SPDX-License-Identifier: Apache-2.0
  */
 #ifndef MEM_HEAP_H
@@ -16,12 +16,11 @@ extern char __mini_os_heap_start[];
 extern char __mini_os_heap_end[];
 #define MINI_OS_HEAP_SIZE ((mini_os_size_t)(__mini_os_heap_end - __mini_os_heap_start))
 /**
- * @brief Slab page size
- * @note
- *  - Slab page size must be a power of 2 and not exceed 64KB (default 2KB)
- *  - Slab zone is carved out of the pool once at init: pages = min(MINI_OS_SLAB_PAGE_MAX,
- * heap/MINI_OS_SLAB_PROPORTION / page size)
- *  - normal it's take up 1/4 or 1/5 of the heap and peer slab buffer in page mini default 16
+ * @brief Slab geometry parameters.
+ * @note `MINI_OS_SLAB_PAGE_SIZE` must be a power of 2 <= 64 KB (default 2 KB).
+ *       With `CONFIG_OPEN_SLAB`, init carves
+ *       `min(MINI_OS_SLAB_PAGE_MAX, (pool_len / MINI_OS_SLAB_PROPORTION) / MINI_OS_SLAB_PAGE_SIZE)`
+ *       pages from the pool head.
  */
 #ifdef CONFIG_MINI_OS_SLAB_PAGE_SIZE
 #define MINI_OS_SLAB_PAGE_SIZE CONFIG_MINI_OS_SLAB_PAGE_SIZE
@@ -53,12 +52,9 @@ extern char __mini_os_heap_end[];
 #endif
 
 /**
- * @brief Slab size classes: one page (MINI_OS_SLAB_PAGE_SIZE) per class
- * @note
- *  - class sizes: 16, 32, 64, 128, 256 [, 512 with CONFIG_MINI_OS_SLAB_512]
- *  - page i serves class (i %% class count), so the class sequence repeats
- *    every count pages (1 page -> only 16B, 2 pages -> 16B+32B, ...)
- *  - requests larger than the max class go straight to the free list
+ * @brief Slab size classes: 16, 32, 64, 128, 256 [, 512 with CONFIG_MINI_OS_SLAB_512].
+ * @note Page `i` serves class `i % MINI_OS_SLAB_CLASS_COUNT`; requests above
+ *       `MINI_OS_SLAB_MAX_BYTES` go directly to the freelist.
  */
 #ifdef CONFIG_MINI_OS_SLAB_512
 #define MINI_OS_SLAB_CLASS_COUNT 6
@@ -76,12 +72,8 @@ MINI_OS_ASSERT((MINI_OS_SLAB_PAGE_MAX) >= (MINI_OS_SLAB_CLASS_COUNT), "CONFIG_MI
 #endif
 
 /**
- * @brief Static slab zone size (CONFIG_MINI_OS_SLAB_STATIC only)
- * @note
- *  - the slab zone is an independent static array, NOT carved out of the heap;
- *    the heap keeps 100% of its RAM for the free list
- *  - must be a multiple of MINI_OS_SLAB_MINI_BYTES and not exceed 64KB
- *  - PAGE_SIZE / PAGE_MAX / PROPORTION do not apply to the static zone
+ * @brief Dedicated static slab buffer size (`CONFIG_MINI_OS_SLAB_STATIC` only).
+ * @note Separate from the linker heap; must be a multiple of `MINI_OS_SLAB_PAGE_SIZE` <= 64 KB.
  */
 #ifdef CONFIG_MINI_OS_SLAB_STATIC
 #ifdef CONFIG_MINI_OS_SLAB_STATIC_SIZE
@@ -98,9 +90,8 @@ MINI_OS_ASSERT((MINI_OS_SLAB_STATIC_SIZE) >= (MINI_OS_SLAB_CLASS_COUNT * MINI_OS
 #endif /* CONFIG_MINI_OS_SLAB_STATIC */
 
 /**
- * @brief check slab total take up much memory
- * @note  if slab has taken up 1/MINI_OS_SLAB_PROPORTION of the heap, return MINI_OS_ERR_NOMEM
- * @return MINI_OS_OK if slab total take up much memory, MINI_OS_ERR_NOMEM otherwise
+ * @brief Verify that the global heap can fit at least one slab page within `1 / MINI_OS_SLAB_PROPORTION`.
+ * @return MINI_OS_OK if valid, MINI_OS_ERR_NOMEM otherwise.
  */
 #ifdef CONFIG_OPEN_SLAB
 mini_os_err_t mini_os_heap_validate(void);

@@ -228,9 +228,9 @@ public:
      * @param[in] expected_args_id 预期的入参类型令牌 (为 nullptr 时跳过参数类型校验)
      * @param[in] expected_ctx_id  预期的上下文类型令牌 (为 nullptr 时跳过上下文类型校验)
      * @retval MINI_OK           命令执行成功且闭包返回 true
-     * @retval MINI_ERR_INVAL    入参指针非法
-     * @retval MINI_ERR_NOTSUPP  命令未找到, 或类型令牌校验失败 (类型不匹配)
-     * @retval MINI_ERR_FAULT    命令处理逻辑返回失败 (用户回调返回 false)
+     * @retval MINI_ERR_INVAL    入参指针非法, 或用户回调返回 false
+     * @retval MINI_ERR_NODEV    命令未在表中
+     * @retval MINI_ERR_NOTSUPP  类型令牌校验失败 (参数/上下文类型不匹配)
      */
     int dispatch(const char* name, const void* arg, size_t arg_len, void* ctx = nullptr,
                  TypeIdToken expected_args_id = nullptr,
@@ -269,7 +269,7 @@ public:
      * @param[in] name 待注销的命令名称
      * @retval MINI_OK           注销成功
      * @retval MINI_ERR_INVAL    命令名指针为空
-     * @retval MINI_ERR_NOTSUPP  该命令未在表中, 无需注销
+     * @retval MINI_ERR_NODEV    该命令未在表中, 无需注销
      */
     int unregister_cmd(const char* name);
 

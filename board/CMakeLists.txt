@@ -14,7 +14,12 @@ find_package(Python3 REQUIRED COMPONENTS Interpreter)
 
 # USB 软编码：对齐 Kconfig 语义 — .config 显式 "CONFIG_USB=y" 才编入；
 # 未置位或 "# CONFIG_USB is not set" 时不编入（对齐 Kconfig default n）
-file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/../.config" CONFIG_USB_ON REGEX "^CONFIG_USB=y$")
+if(DEFINED MINI_TREE_DOTCONFIG)
+    set(_BOARD_DOTCONFIG "${MINI_TREE_DOTCONFIG}")
+else()
+    set(_BOARD_DOTCONFIG "${CMAKE_CURRENT_SOURCE_DIR}/../.config")
+endif()
+file(STRINGS "${_BOARD_DOTCONFIG}" CONFIG_USB_ON REGEX "^CONFIG_USB=y$")
 if(CONFIG_USB_ON)
     set(USB_DTC_SCAN_DIRS
         "${CMAKE_CURRENT_SOURCE_DIR}/../bus/usb"

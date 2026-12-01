@@ -38,7 +38,7 @@
 
 两套实现共用 `xtask.h` 对外 API (`xscheduler_task_create` / `x_scheduler_poll` / `xscheduler_start` 等), 调用方代码无需任何改动. 裸机任务直接用这套 xtask API 创建: 统一接口的 C 式 `mini_task_create_handle` 在裸机后端是 `MINI_ERR_NOTSUPP` 桩（裸机的"任务"是周期回调, 与线程入口语义不同, 刻意不转发）。
 
-公共表面：`core/include/mini_backend.h`。业务与 VFS 应只依赖该头。
+内部可移植层：`core/include/mini_backend.h`。它只为仓内代码（board / VFS / bus / core / system / net）在四后端间做编译期分发，**不是对外 API**；业务层推荐直接使用后端原生接口（xtask / mini-os / FreeRTOS / RT-Thread），语义更全，也不会在薄抽象里二次失真。
 
 `lib/` 现状：随仓 vendor 仅 **mini-os（自研）、FreeRTOS（v11.3.0）、RT-Thread（v5.3.0）、ETL**；TinyUSB / lwIP 为配置期 FetchContent，其余（littlefs、FatFs、MultiButton、MCUBoot、coreMQTT、LVGL、u8g2、FlashDB、SFUD、EasyFlash、EasyLogger）为链接期 FetchContent（`mini_tree_link_*`）。
 

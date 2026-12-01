@@ -1,9 +1,15 @@
 /**
  * @file mini_backend.h
  * @author H-000-H
- * @brief 统一 OSAL 后端接口: IPC + 任务 + 临界区 + 内存
- * @note  仓库内代码统一走本接口; app 层可直接走原生接口(可选)
- * @note  裸机不提供信号量/队列/任务, 误用即链接报错
+ * @brief 内部可移植层: 互斥锁 / 二值信号量 / 定长队列 / 任务 / 临界区 / 内存
+ * @note  这不是对外 API。OSAL 抽象层已拆除, 本文件只是为了同一份仓内代码
+ *        (board / VFS / bus / core / system / net) 在四个后端上编译期分发;
+ *        每后端一份实现 core/src/mini_backend_{bare,mini_os,freertos,rtthread}.c。
+ * @note  上层应用不经过这一层: 推荐直接用后端原生接口 (mini-os / FreeRTOS /
+ *        RT-Thread / 裸机 xtask), 语义更全, 也不会在薄抽象里二次失真。
+ * @note  覆盖范围刻意很窄 (只有仓内真正共用的那几个原语), 加能力先进后端原生
+ *        接口, 不要往这里堆。
+ * @note  裸机不提供信号量/任务 (任务族是 NOTSUPP 桩), 队列有真实现 (EventBus 用)。
  * @copyright SPDX-License-Identifier: Apache-2.0
  */
 

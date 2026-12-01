@@ -1,19 +1,7 @@
 /**
  * @file timer.c
  * @author H-000-H
- * @brief Software/hardware timers built on a dedicated tick wheel
- * @details
- *  - every timer sits on its own time wheel (s_timer_wheel), advanced one slot
- *    per OS tick by mini_os_timer_tick() from the SysTick handler; the wheel is
- *    independent of the scheduler's thread wheel so timers never touch a TCB
- *  - a HARD timer runs its callback directly in the tick (ISR) context
- *  - a SOFT timer is queued on s_soft_pending and its callback runs later on the
- *    timer service thread, which is woken through a binary semaphore
- *  - the module self-initializes: a constructor sets up the wheel/pending list/
- *    semaphore before main; the service thread is spawned lazily on the first
- *    SOFT timer start because it needs the scheduler up (mini_os_schedule_init
- *    runs in main, after every constructor), so it cannot be created from the
- *    constructor itself
+ * @brief Dedicated tick-wheel timer implementation (HARD ISR and SOFT thread modes)
  * @copyright SPDX-License-Identifier: Apache-2.0
  */
 #include <timer.h>
@@ -30,35 +18,23 @@
 
 #if MINI_OS_TIMER
 
-/** @brief Dedicated timer tick wheel (MINI_OS_TICK_WHEEL must be a power of 2) */
-static mini_os_list_t s_timer_wheel[MINI_OS_TICK_WHEEL];
-
-/** @brief Slot of the timer wheel serviced on the next tick */
+/* Dedicated timer wheel (MINI_OS_TICK_WHEEL must be a power of 2), separate from the thread wheel. */
+static mini_os_list_t   s_timer_wheel[MINI_OS_TICK_WHEEL];
 static mini_os_uint32_t s_timer_slot = 0;
 
-/** @brief SOFT timers whose deadline hit, waiting for the service thread to run them */
-static mini_os_list_t s_soft_pending;
-
-/** @brief Binary semaphore (max 1, starts empty) used to wake the service thread */
+/* Expired SOFT timers awaiting execution on s_timer_thread, signaled via s_timer_sem. */
+static mini_os_list_t      s_soft_pending;
 static mini_os_semaphore_t s_timer_sem;
 
-/** @brief Timer service thread: static storage (no heap), spawned on first SOFT start */
 static mini_os_thread_t  s_timer_tcb;
 static mini_os_uint32_t  s_timer_stack[MINI_OS_TIMER_THREAD_STACK_SIZE / 4u] MINI_OS_ALIGN(8);
 static mini_os_thread_t* s_timer_thread = MINI_OS_NULL;
 
 #if MINI_OS_FIND_BY_NAME
-/** @brief Global registry of every timer, used for the by-name lookup */
 static mini_os_list_t s_mini_os_timer_list;
 #endif
 
-/**
- * @brief Timer module self-init (constructor, runs before main)
- * @return void
- * @note only touches module-private state (wheel, pending list, semaphore);
- *       the service thread is created lazily because a thread cannot be linked
- *       into the ready list before mini_os_schedule_init() runs in main
- */
+/* Pre-main constructor: initialize wheel, pending list, and empty wakeup semaphore. */
 MINI_OS_CONSTRUCTOR(MINI_OS_TIMER_DESTRUCTOR) void mini_os_g_timer_init(void)
 {
     mini_os_uint32_t i;
@@ -67,25 +43,15 @@ MINI_OS_CONSTRUCTOR(MINI_OS_TIMER_DESTRUCTOR) void mini_os_g_timer_init(void)
         mini_os_list_init(&s_timer_wheel[i]);
     s_timer_slot = 0;
     mini_os_list_init(&s_soft_pending);
-    /* binary semaphore, created empty so the first take parks until a deadline */
     (void)mini_os_semaphore_create_static("timer_sem", 1u, 0u, &s_timer_sem);
 #if MINI_OS_FIND_BY_NAME
     mini_os_list_init(&s_mini_os_timer_list);
 #endif
 }
 
-/**
- * @brief Arm a timer into the wheel from its trigger_tick
- * @param[in] timer timer to (re)insert; trigger_tick must be > 0
- * @details slot = (current + tick) mod wheel and round = whole revolutions until
- *          it expires, matching the scheduler wheel formula
- * @note when the target slot is the slot being serviced right now (tick == WHEEL
- *       or a multiple of it) the visit in progress must not count: the round is
- *       ticks/wheel - 1 and the timer is linked at the HEAD of that slot,
- *       because the tick loop walks on with a captured next - a tail insert
- *       there would be revisited within the same tick and fire twice (or worse)
- * @note caller must hold interrupts disabled
- */
+/* Arm timer into the wheel. When slot == s_timer_slot (period is a multiple of wheel size),
+ * insert at head with round - 1 so an active mini_os_timer_tick() scan neither counts this
+ * pass nor revisits a newly appended tail node. Caller holds IRQ lock. */
 static void timer_wheel_insert(mini_os_timer_t* timer)
 {
     mini_os_uint32_t ticks = (mini_os_uint32_t)timer->trigger_tick;
@@ -93,7 +59,6 @@ static void timer_wheel_insert(mini_os_timer_t* timer)
     mini_os_uint32_t shift = (mini_os_uint32_t)MINI_OS_CTZ(MINI_OS_TICK_WHEEL);
 
     timer->flag |= (mini_os_uint8_t)MINI_OS_TIMER_FLAG_ACTIVE;
-    /* current slot: head insert with round - 1, the scan in progress must not count */
     if (slot == s_timer_slot)
     {
         timer->round = (ticks >> shift) - 1u;
@@ -106,14 +71,8 @@ static void timer_wheel_insert(mini_os_timer_t* timer)
     }
 }
 
-/**
- * @brief Unlink a timer from wherever it is parked and clear its ACTIVE flag
- * @param[in] timer timer to detach
- * @note list_remove on an already-unlinked (self-referencing) node is a harmless
- *       no-op, so this is safe whether the timer was on the wheel, on the SOFT
- *       pending list, or not scheduled at all
- * @note caller must hold interrupts disabled
- */
+/* Detach timer from wheel or soft-pending list (no-op if unlinked) and clear ACTIVE.
+ * Caller holds IRQ lock. */
 static void timer_unlink(mini_os_timer_t* timer)
 {
     mini_os_list_remove(&timer->list_node);
@@ -121,14 +80,7 @@ static void timer_unlink(mini_os_timer_t* timer)
     timer->flag &= (mini_os_uint8_t)~MINI_OS_TIMER_FLAG_ACTIVE;
 }
 
-/**
- * @brief Validate the trigger_num / trigger_mode pair of a create call
- * @param[in] trigger_num one-shot (MINI_OS_TIMER_FLAG_ONE_SHOT) or periodic
- *            (MINI_OS_TIMER_FLAG_PERIODIC)
- * @param[in] trigger_mode hard (MINI_OS_TIMER_FLAG_HARD) or soft
- *            (MINI_OS_TIMER_FLAG_SOFT)
- * @return MINI_OS_TRUE when both selectors are in range; MINI_OS_FALSE otherwise
- */
+/* Validate ONE_SHOT/PERIODIC and HARD/SOFT selector flags. */
 static mini_os_bool_t timer_selectors_valid(mini_os_uint8_t trigger_num, mini_os_uint8_t trigger_mode)
 {
     if ((trigger_num & (mini_os_uint8_t)~MINI_OS_TIMER_FLAG_PERIODIC) != 0u)
@@ -138,18 +90,7 @@ static mini_os_bool_t timer_selectors_valid(mini_os_uint8_t trigger_num, mini_os
     return MINI_OS_TRUE;
 }
 
-/**
- * @brief Fill a timer descriptor (shared by the dynamic and static creators)
- * @param[in] timer descriptor to initialize
- * @param[in] name timer name (MINI_OS_NULL = empty name)
- * @param[in] cb callback run when the deadline hits
- * @param[in] arg argument passed to the callback
- * @param[in] tick period in ticks (> 0)
- * @param[in] flag trigger_num | trigger_mode (ACTIVE is set on start)
- * @param[in] heap_owned MINI_OS_TRUE when the descriptor came from the heap
- * @return MINI_OS_OK on success; MINI_OS_ERR_INVAL on a NULL timer/callback, a
- *         non-positive tick or an out-of-range flag
- */
+/* Populate timer descriptor and link into name registry if enabled. */
 static mini_os_err_t timer_init(mini_os_timer_t* timer, const char* name, mini_os_timer_callback cb, void* arg, mini_os_tick_t tick, mini_os_uint8_t flag, mini_os_bool_t heap_owned)
 {
     if (timer == MINI_OS_NULL || cb == MINI_OS_NULL || tick <= 0 || (flag & (mini_os_uint8_t)~0x03u) != 0u)
@@ -158,7 +99,7 @@ static mini_os_err_t timer_init(mini_os_timer_t* timer, const char* name, mini_o
     timer->callback = cb;
     timer->arg = arg;
     timer->trigger_tick = tick;
-    timer->flag = flag; /* selectors; ACTIVE is set when the timer starts */
+    timer->flag = flag;
     timer->round = 0;
     mini_os_obj_init(&timer->obj, heap_owned);
     mini_os_list_init(&timer->list_node);
@@ -200,15 +141,8 @@ mini_os_timer_t* mini_os_timer_create_static(const char* name, mini_os_timer_cal
     return timer;
 }
 
-/**
- * @brief Drain the SOFT pending list and run each callback in thread context
- * @details the pending list is spliced one node at a time under the IRQ lock;
- *          each periodic timer is re-armed BEFORE its callback runs (fixed-rate),
- *          a one-shot is deactivated, and the callback itself runs outside the
- *          critical section so it may block or call timer APIs
- * @note like the HARD path in mini_os_timer_tick, `timer` is never touched again
- *       after the callback returns: the callback may have stopped or deleted it
- */
+/* Drain s_soft_pending in thread context. Re-arm/deactivate under IRQ lock BEFORE running
+ * the callback (unlocked), since the callback may block, stop, or delete the timer. */
 static void timer_run_soft_callbacks(void)
 {
     mini_os_timer_t* timer;
@@ -227,7 +161,7 @@ static void timer_run_soft_callbacks(void)
         timer = mini_os_container_of(node, mini_os_timer_t, list_node);
         mini_os_list_remove(node);
         if ((timer->flag & MINI_OS_TIMER_FLAG_PERIODIC) != 0u)
-            timer_wheel_insert(timer); /* fixed-rate re-arm for the next period */
+            timer_wheel_insert(timer);
         else
             timer->flag &= (mini_os_uint8_t)~MINI_OS_TIMER_FLAG_ACTIVE;
         mini_os_irq_restore(irq);
@@ -237,16 +171,7 @@ static void timer_run_soft_callbacks(void)
     }
 }
 
-/**
- * @brief Timer service thread body: run the queued SOFT callbacks, then park
- * @param[in] param unused
- * @note drain comes BEFORE the take so that both wake paths converge: a thread
- *       woken from its park resumes inside the take and drains on the next
- *       loop pass, and an entry that starts afresh (host test harness, or any
- *       re-entry) drains before it blocks. No wake can be lost either way: the
- *       pending queue and the semaphore token are updated together in the
- *       SysTick critical section, and take's count check + park are atomic
- */
+/* Service thread entry: drain before parking so items queued prior to first run are not missed. */
 static void mini_os_timer_thread_entry(void* param)
 {
     (void)param;
@@ -257,14 +182,8 @@ static void mini_os_timer_thread_entry(void* param)
     }
 }
 
-/**
- * @brief Spawn the SOFT-timer service thread once
- * @note created on the first SOFT timer start rather than from the constructor:
- *       the scheduler ready list only exists after mini_os_schedule_init(),
- *       which runs in main once every constructor has finished
- * @note thread/main context only; the thread uses static storage, so it never
- *       touches the heap
- */
+/* Lazily spawn static service thread on first SOFT start (scheduler ready list is not
+ * initialized yet when pre-main constructors run). */
 static void timer_thread_ensure(void)
 {
     if (s_timer_thread != MINI_OS_NULL)
@@ -279,9 +198,9 @@ mini_os_err_t mini_os_timer_start(mini_os_timer_t* timer)
     if (timer == MINI_OS_NULL || timer->trigger_tick <= 0)
         return MINI_OS_ERR_INVAL;
     if ((timer->flag & MINI_OS_TIMER_FLAG_SOFT) != 0u)
-        timer_thread_ensure(); /* SOFT callbacks run on the service thread */
+        timer_thread_ensure();
     irq = mini_os_irq_save();
-    timer_unlink(timer); /* restart cleanly if it was already running */
+    timer_unlink(timer);
     timer_wheel_insert(timer);
     mini_os_irq_restore(irq);
     return MINI_OS_OK;
@@ -299,19 +218,7 @@ mini_os_err_t mini_os_timer_stop(mini_os_timer_t* timer)
     return MINI_OS_OK;
 }
 
-/**
- * @brief Shared delete path of the heap and static variants
- * @param[in] timer timer to delete
- * @param[in] is_static MINI_OS_TRUE for caller storage (clear only), MINI_OS_FALSE
- *            for heap storage (free)
- * @return MINI_OS_OK on success; MINI_OS_ERR_INVAL when timer is MINI_OS_NULL;
- *         MINI_OS_ERR_NOTSUPP for the wrong variant
- * @details a timer never parks anybody, so there is no in-flight user to track and
- *          the descriptor is reclaimed right here by mini_os_obj_request_destroy(): heap
- *          storage is freed, caller storage is cleared
- * @note the timer is unlinked from the wheel/pending list and the by-name registry
- *       first, so no tick or lookup can reach it again
- */
+/* Unlink timer and reclaim heap or static descriptor immediately. */
 static mini_os_err_t mini_os_timer_delete_common(mini_os_timer_t* timer, mini_os_bool_t is_static)
 {
     mini_os_irq_t irq;
@@ -319,7 +226,7 @@ static mini_os_err_t mini_os_timer_delete_common(mini_os_timer_t* timer, mini_os
     if (timer == MINI_OS_NULL)
         return MINI_OS_ERR_INVAL;
     if (mini_os_obj_is_static(&timer->obj) != is_static)
-        return MINI_OS_ERR_NOTSUPP; /* the caller picked the other delete variant */
+        return MINI_OS_ERR_NOTSUPP;
 
     irq = mini_os_irq_save();
     timer_unlink(timer);
@@ -347,7 +254,7 @@ mini_os_err_t mini_os_timer_set_trigger_tick(mini_os_timer_t* timer, mini_os_tic
     timer_unlink(timer);
     timer->trigger_tick = trigger_tick;
     if (was_active != MINI_OS_FALSE)
-        timer_wheel_insert(timer); /* running timer: re-arm with the new period */
+        timer_wheel_insert(timer);
     mini_os_irq_restore(irq);
     return MINI_OS_OK;
 }
@@ -380,26 +287,21 @@ void mini_os_timer_tick(void)
         timer = mini_os_container_of(node, mini_os_timer_t, list_node);
         if (timer->round > 0)
         {
-            timer->round--; /* not this revolution yet */
+            timer->round--;
             continue;
         }
-        /* deadline reached: take the timer off the wheel */
         mini_os_list_remove(&timer->list_node);
 
         if ((timer->flag & MINI_OS_TIMER_FLAG_SOFT) != 0u)
         {
-            /* SOFT: defer the callback to the service thread (stay ACTIVE) */
             mini_os_list_tail(&timer->list_node, &s_soft_pending);
             wake = MINI_OS_TRUE;
         }
         else
         {
-            /* HARD: re-arm/disarm BEFORE running the callback. The callback may
-             * stop or even delete this very timer, so nothing of `timer` may be
-             * touched once it returns (a trailing re-arm would be a
-             * use-after-free and would defeat a stop done by the callback) */
+            /* Re-arm/deactivate BEFORE invoking callback: callback may stop or delete timer. */
             if ((timer->flag & MINI_OS_TIMER_FLAG_PERIODIC) != 0u)
-                timer_wheel_insert(timer); /* fixed-rate re-arm */
+                timer_wheel_insert(timer);
             else
                 timer->flag &= (mini_os_uint8_t)~MINI_OS_TIMER_FLAG_ACTIVE;
             if (timer->callback != MINI_OS_NULL)
@@ -409,8 +311,6 @@ void mini_os_timer_tick(void)
 
     if (wake != MINI_OS_FALSE)
     {
-        /* hand the unit to the parked service thread (or publish it), then let
-         * the ISR-exit path switch to it when it outranks the interrupted one */
         (void)mini_os_semaphore_give_isr(&s_timer_sem);
         (void)mini_os_schedule_yield_isr();
     }

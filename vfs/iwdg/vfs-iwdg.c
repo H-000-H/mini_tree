@@ -153,7 +153,7 @@ static mt_err_t vfs_iwdg_probe(struct device *pdev)
 	struct hal_iwdg_config cfg = { .timeout_ms = 8000,
 				       .prer	   = 0xFFFFFFFFU,
 				       .rlr	   = 0xFFFFFFFFU };
-	int		       value, idx, ret;
+	int		       value = 0, idx, ret;
 	if (!pdev)
 		return MINI_ERR_INVAL;
 
@@ -162,8 +162,7 @@ static mt_err_t vfs_iwdg_probe(struct device *pdev)
 	idx = mini_slot_claim(&pool);
 	if (idx < 0)
 		return MINI_ERR_NOMEM;
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "timeout-ms", &value));
-	if (value > 0)
+	if ((device_get_prop_int(pdev, "timeout-ms", &value) == MINI_OK) && (value > 0))
 		cfg.timeout_ms = (uint32_t)value;
 	MINI_MEM_SET(&iwdg_priv, 0, sizeof(iwdg_priv));
 	iwdg_priv.pool_idx = idx;

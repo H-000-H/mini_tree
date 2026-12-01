@@ -1,7 +1,7 @@
 /**
  * @file status.h
  * @author H-000-H
- * @brief 公共错误码与指针错误编码 (层无关, HAL/bus/VFS/OSAL 共用)
+ * @brief 公共错误码与指针错误编码 (层无关, HAL/bus/VFS/内部可移植层共用)
  * @note  编号: 0=成功, -1..-63=通用段, -64..-511=子体系段(每片固定32码)
  * @note  命名空间: MINI_ERR_* 栈内通用; NET_ERR_* net私有; BUFF_* buffer私有; MINI_LOG_ERR_*
  * mini-log私有

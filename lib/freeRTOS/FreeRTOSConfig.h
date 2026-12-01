@@ -1,6 +1,14 @@
 #ifndef FREERTOS_CONFIG_H
 #define FREERTOS_CONFIG_H
 
+/* Kconfig 生成的开关 (CONFIG_FREERTOS_HEAP_SIZE / CONFIG_FREERTOS_EVENT_GROUPS ...)
+ * 必须先看到 config.h；没有这份配置的工程照常走下面的模板缺省值 */
+#if defined(__has_include)
+#if __has_include("config.h")
+#include "config.h"
+#endif
+#endif
+
 #define configUSE_PREEMPTION                    1
 #define configUSE_IDLE_HOOK                     0
 #define configUSE_TICK_HOOK                     0

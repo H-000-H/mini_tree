@@ -1,7 +1,6 @@
-#mini-os static library cmake file
-#author: H-OOO-H
-#copyright: SPDX-License-Identifier: Apache-2.0
-#file: CMakeLists.txt
+# mini-os static library build
+# author: H-OOO-H
+# SPDX-License-Identifier: Apache-2.0
 cmake_minimum_required(VERSION 3.16)
 
 set(CMAKE_PROJECT_NAME mini-os)
@@ -32,18 +31,16 @@ set(MINI_OS_SRC
 )
 
 
+if(NOT DEFINED MINI_TREE_CONFIG AND DEFINED MINI_TREE_DOTCONFIG)
+    set(MINI_TREE_CONFIG "${MINI_TREE_DOTCONFIG}")
+endif()
 if(NOT DEFINED MINI_TREE_CONFIG)
     set(MINI_TREE_CONFIG "${CMAKE_CURRENT_SOURCE_DIR}/../../.config")
 endif()
 set(MINI_OS_BUILD_EVENT ON)
 if(EXISTS "${MINI_TREE_CONFIG}")
-    # The event-group switch honours CONFIG_MINI_OS_EVENT only: Kconfig defaults it to
-    # off and no symbol selects it (event groups are not part of the unified backend
-    # interface; enable it manually when needed). The top-level CMakeLists runs
-    # genconfig.py at configure time and writes the evaluated Kconfig result back to
-    # .config, so the value read here is the effective one. If this check is missed,
-    # src/event.c is not compiled in and a direct mini_os_event_* call only surfaces
-    # as an undefined symbol at ELF link time, not when building the static library.
+    # Event groups default to off and are not selected automatically; read the
+    # Kconfig output written by genconfig.py so src/event.c builds only when enabled.
     file(STRINGS "${MINI_TREE_CONFIG}" _mini_os_event REGEX "^CONFIG_MINI_OS_EVENT=y$")
     if(NOT _mini_os_event)
         set(MINI_OS_BUILD_EVENT OFF)
@@ -58,9 +55,8 @@ endif()
 
 set(MINI_OS_BUILD_TIMER ON)
 if(EXISTS "${MINI_TREE_CONFIG}")
-    # The software-timer switch defaults to off; enable it manually
-    # (CONFIG_MINI_OS_TIMER=y). When off, src/timer.c is not compiled in and
-    # SysTick never calls mini_os_timer_tick().
+    # Software timers default to off; when disabled, src/timer.c and the SysTick
+    # timer hook are omitted.
     file(STRINGS "${MINI_TREE_CONFIG}" _mini_os_timer REGEX "^CONFIG_MINI_OS_TIMER=y$")
     if(NOT _mini_os_timer)
         set(MINI_OS_BUILD_TIMER OFF)
@@ -76,7 +72,6 @@ endif()
 set(MINI_OS_BUILD_NOTIFY OFF)
 if(EXISTS "${MINI_TREE_CONFIG}")
     # Reserved task-notification switch (CONFIG_MINI_OS_NOTIFY, default off).
-    # Automatically pulls in src/notify.c once implemented.
     file(STRINGS "${MINI_TREE_CONFIG}" _mini_os_notify REGEX "^CONFIG_MINI_OS_NOTIFY=y$")
     if(_mini_os_notify)
         set(MINI_OS_BUILD_NOTIFY ON)

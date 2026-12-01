@@ -20,7 +20,8 @@ struct vfs_wwdg_priv {
 	struct hal_wwdg_dev    wwdg; /**< HAL WWDG 设备 */
 };
 static struct vfs_wwdg_priv wwdg_priv;
-static const char	   *tag = "vfs_wwdg";
+static int		   wwdg_priv_used; /**< 单实例私有的占用标记 */
+static const char	  *tag = "vfs_wwdg";
 
 /**
  * @brief WWDG 打开: 引用计数, 首次打开时调用 hal_wwdg_start 启动窗口看门狗
@@ -122,20 +123,21 @@ static mt_err_t vfs_wwdg_probe(struct device *pdev)
 	struct hal_wwdg_config cfg = {
 		.window = 0x50, .counter = 0x7F, .prescaler = 1, .ewi_enable = 0
 	};
-	int value, ret;
+	int value = 0, ret;
 	if (!pdev)
 		return MINI_ERR_INVAL;
+	if (wwdg_priv_used)
+		return MINI_ERR_NOSPC; /* 私有数据只有一份，硬件也只有一个 WWDG */
 
 	MINI_IGNORE_RESULT(MINI_TREE_DEVICE_MAGIC_CREATE(wwdg, pdev));
 
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "window", &value));
-	if (value)
+	/* 0 也是合法档位（WDGTB=0 → /1），所以按"取到没有"判断，不看真假 */
+	if (device_get_prop_int(pdev, "window", &value) == MINI_OK)
 		cfg.window = (uint32_t)value;
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "counter", &value));
-	if (value)
+	if (device_get_prop_int(pdev, "counter", &value) == MINI_OK)
 		cfg.counter = (uint32_t)value;
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "prescaler", &value));
-	cfg.prescaler = (uint32_t)value;
+	if (device_get_prop_int(pdev, "prescaler", &value) == MINI_OK)
+		cfg.prescaler = (uint32_t)value;
 	MINI_MEM_SET(&wwdg_priv, 0, sizeof(wwdg_priv));
 	ret = hal_wwdg_init(&wwdg_priv.wwdg, &cfg);
 	if (ret != MINI_OK)
@@ -143,8 +145,11 @@ static mt_err_t vfs_wwdg_probe(struct device *pdev)
 	wwdg_priv.ops = fops;
 	pdev->ops     = &wwdg_priv.ops;
 	device_lc_bind(pdev);
-	if (device_set_priv(pdev, &wwdg_priv) != MINI_OK)
+	if (device_set_priv(pdev, &wwdg_priv) != MINI_OK) {
+		device_ops_unregister(pdev);
 		return MINI_ERR_IO;
+	}
+	wwdg_priv_used = 1;
 	MT_LOG_INFO(tag, "probe OK");
 	return MINI_OK;
 }
@@ -157,6 +162,7 @@ static mt_err_t vfs_wwdg_probe(struct device *pdev)
 static mt_err_t vfs_wwdg_remove(struct device *pdev)
 {
 	device_ops_unregister(pdev);
+	wwdg_priv_used = 0;
 	return MINI_OK;
 }
 

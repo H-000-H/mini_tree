@@ -196,26 +196,29 @@ int main(void)
 {
     /* platform: clocks, heap, console … */
 
-    mini_tree_init();          /* pre-init -> driver probe -> framework tasks; scheduler not started yet */
+    mini_tree_init();          /* pre-init -> driver probe -> framework tasks; EventBus open, scheduler not started yet */
 
-    /* create your objects here (same order as FreeRTOS: objects first, scheduler last) */
+    /* create your objects and call event_bus_subscribe() here (objects first, scheduler last) */
 
-    mini_tree_start();         /* unmask IRQs + start the backend scheduler */
+    /* Pick one:
+     * 1) Let the framework start the backend scheduler / bare-metal super-loop (does not return): */
+    mini_tree_start_with_schedule();
 
-#if defined(CONFIG_OS_BARE)
-    /* bare metal default: mini_tree_start() already returned, the loop is yours */
-    for (;;)
-        mini_tree_system_loop();
-#endif
+    /* 2) Or finalize & unmask IRQs and return, then start scheduling / own while(1) yourself:
+     * mini_tree_start();
+     * vTaskStartScheduler(); // or mini_scheduler_start() / bare-metal while(1) { mini_tree_system_loop(); }
+     */
     return 0;
 }
 ```
 
-> `mini_tree_start()` is `system_init_complete()` plus the backend entry: `mini_scheduler_start()`
-> (**not** `mini_os_schedule_start()` — the former also does the port setup: PendSV/SysTick
-> priorities, PSP priming), `vTaskStartScheduler()`, or `rt_system_scheduler_start()`. On bare
-> metal it returns after unmasking IRQs by default; enable `CONFIG_SYSTEM_START_OWNS_LOOP=y`
-> to let the framework own the main loop.
+> - `mini_tree_start_with_schedule()`: posts `EVENT_SYS_READY`, seals `EventBus`, and starts scheduling
+>   automatically — invoking `mini_scheduler_start()` on OS backends (atomically unmasking IRQs on first
+>   thread switch; on ESP-IDF `app_main` is already a task so it unmasks IRQs and returns), or starting
+>   the `xtask` tick source (unless `XTASK_NONE` is selected), unmasking IRQs, and running
+>   `mini_tree_system_loop()` on bare metal.
+> - `mini_tree_start()`: seals `EventBus`, unmasks global IRQs, and returns so you can start the
+>   scheduler or write your own `while(1)` loop yourself.
 
 > The system layer is pure C; the ignition functions above are all `extern "C"`, so C++ projects call the same C API directly (except the command infra `SystemCmd`, which stays C++).
 

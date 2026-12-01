@@ -1,10 +1,7 @@
 ﻿/**
  * @file semaphore.c
  * @author H-000-H
- * @brief semaphore implementation
- * @note a give hands the unit straight to the oldest parked taker instead of
- *       incrementing the count, so a woken take needs no retry loop and a
- *       binary semaphore can satisfy several parked takers in a row
+ * @brief Counting and binary semaphore implementation
  * @copyright SPDX-License-Identifier: Apache-2.0
  */
 #include <semaphore.h>
@@ -19,26 +16,14 @@
 #include <thread.h>
 
 #if MINI_OS_FIND_BY_NAME
-/** @brief Global registry of every semaphore, used by mini_os_semaphore_find_by_name() */
 static mini_os_list_t g_semaphore_list;
 
-/**
- * @brief Initialize the global semaphore registry (constructor, runs before main)
- * @note the list head becomes a self-referencing sentinel, so semaphores can be
- *       linked before the scheduler is up
- */
+/* Initialize global registry before main so static constructors can register semaphores. */
 MINI_OS_CONSTRUCTOR(MINI_OS_SEMAPHORE_REGISTRY_CONSTRUCTOR)
 void mini_os_semaphore_registry_init(void) { mini_os_list_init(&g_semaphore_list); }
 #endif
 
-/**
- * @brief Wake the oldest waiter of a semaphore
- * @param[in] semaphore semaphore whose wait list is served
- * @return MINI_OS_TRUE when a thread was moved back to the ready list
- * @details the waiter is unparked through mini_os_sync_wake_thread() with
- *          wait_status set, so its mini_os_semaphore_take() returns MINI_OS_OK
- * @note caller must hold interrupts disabled
- */
+/* Wake the oldest parked taker and hand it the unit directly. Caller holds IRQ lock. */
 static mini_os_bool_t mini_os_semaphore_wake_one(mini_os_semaphore_t* semaphore)
 {
     mini_os_thread_t* thread;
@@ -50,32 +35,14 @@ static mini_os_bool_t mini_os_semaphore_wake_one(mini_os_semaphore_t* semaphore)
     return MINI_OS_TRUE;
 }
 
-/**
- * @brief Unlink every parked taker with the wait killed
- * @param[in] semaphore semaphore whose wait list is drained
- * @return MINI_OS_TRUE when at least one thread was moved back to the ready list
- * @details wait_status is set from the object's kill policy, so each parked
- *          mini_os_semaphore_take() reports whatever mini_os_obj_kill_error()
- *          promises
- * @note caller must hold interrupts disabled
- */
+/* Drain parked takers on destroy. DEAD wakes return OK from park so take() re-checks
+ * destroyed state; TIMEOUT wakes fail directly in park. Caller holds IRQ lock. */
 static mini_os_bool_t mini_os_semaphore_kill_waiters(mini_os_semaphore_t* semaphore)
 {
-    /* A DEAD wake is re-checked by the caller, so its park must return OK for
-     * that to happen; a TIMEOUT wake comes from the park itself and must fail */
     return mini_os_sync_wake_all(&semaphore->wait_list, (mini_os_obj_kill_error(&semaphore->obj) == MINI_OS_ERR_DEAD) ? MINI_OS_TRUE : MINI_OS_FALSE);
 }
 
-/**
- * @brief Initialize a semaphore descriptor over already-provided storage
- * @param[in,out] semaphore semaphore to initialize
- * @param[in] max_count capacity of the semaphore (>= 1; 1 makes it a binary semaphore)
- * @param[in] count initial count (0 = unavailable at start, must be <= max_count)
- * @param[in] heap_owned MINI_OS_TRUE when the storage came from the heap
- * @param[in] name optional name, copied and NUL-terminated (MINI_OS_NULL = empty name)
- * @return MINI_OS_OK on success, MINI_OS_ERR_INVAL on a NULL semaphore,
- *         max_count == 0 or count > max_count
- */
+/* Initialize descriptor fields and link into the name registry if enabled. */
 static mini_os_err_t mini_os_semaphore_init(mini_os_semaphore_t* semaphore, mini_os_uint16_t max_count, mini_os_uint16_t count, mini_os_bool_t heap_owned, const char* name)
 {
     if (semaphore == MINI_OS_NULL || max_count == 0u || count > max_count)
@@ -107,7 +74,7 @@ mini_os_semaphore_t* mini_os_semaphore_create(const char* name, mini_os_uint16_t
         return MINI_OS_NULL;
     if (mini_os_semaphore_init(semaphore, max_count, count, MINI_OS_TRUE, name) != MINI_OS_OK)
     {
-        (void)mini_os_free(semaphore); /* init failed: give the block back, no leak */
+        (void)mini_os_free(semaphore);
         return MINI_OS_NULL;
     }
     return semaphore;
@@ -154,10 +121,7 @@ mini_os_err_t mini_os_semaphore_to_binary(mini_os_semaphore_t* semaphore)
         return MINI_OS_ERR_INVAL;
 
     irq = mini_os_irq_save();
-    /* Only a saturated semaphore can be collapsed: count == max_count means
-     * every unit is home and nobody still owes a give, so shrinking the
-     * capacity to 1 cannot swallow an outstanding unit. A parked waiter is
-     * rejected too (it implies count == 0,  all units are held). */
+    /* Reject if any unit is held or waiters are parked; shrinking capacity would drop owed gives. */
     if (semaphore->count != semaphore->max_count || !mini_os_list_is_empty(&semaphore->wait_list))
     {
         ret = MINI_OS_ERR_BUSY;
@@ -186,32 +150,15 @@ mini_os_err_t mini_os_semaphore_to_counting(mini_os_semaphore_t* semaphore, mini
     }
     else
     {
-        /* Widening can never swallow a unit, so the count is left as it is: an
-         * outstanding one (count 0) stays owed by its holder, a published one
-         * (count 1) stays available to the next taker. */
+        /* Keep count intact: widening never loses an in-flight or published unit. */
         semaphore->max_count = max_count;
     }
     mini_os_irq_restore(irq);
     return ret;
 }
 
-/**
- * @brief Shared delete path of the heap and static variants
- * @param[in] semaphore semaphore to delete
- * @param[in] is_static MINI_OS_TRUE for caller storage (clear only), MINI_OS_FALSE
- *            for heap storage (free)
- * @return MINI_OS_OK on success; MINI_OS_ERR_INVAL when semaphore is MINI_OS_NULL;
- *         MINI_OS_ERR_NOTSUPP for the wrong variant; MINI_OS_ERR_REJECT while an
- *         API call is in flight or takers are still parked and kill is not enabled
- * @details a kill wake and the destroy request stay in the same critical section,
- *          so no new take can slip in between them; the descriptor is reclaimed by
- *          the last in-flight user that leaves, so it outlives every in-flight
- *          call (heap storage freed, caller storage cleared)
- * @note with kill enabled the parked takers are unlinked and their
- *       mini_os_semaphore_take() reports MINI_OS_ERR_DEAD (same as queue and
- *       event groups), so a caller can distinguish "object deleted" from a
- *       plain wait timeout
- */
+/* Shared heap/static teardown. Refuses in-flight users or parked takers unless kill is armed;
+ * wake + request_destroy execute atomically so no new take() can slip in. */
 static mini_os_err_t mini_os_semaphore_delete_common(mini_os_semaphore_t* semaphore, mini_os_bool_t is_static)
 {
     mini_os_irq_t  irq;
@@ -220,13 +167,11 @@ static mini_os_err_t mini_os_semaphore_delete_common(mini_os_semaphore_t* semaph
     if (semaphore == MINI_OS_NULL)
         return MINI_OS_ERR_INVAL;
     if (mini_os_obj_is_static(&semaphore->obj) != is_static)
-        return MINI_OS_ERR_NOTSUPP; /* the caller picked the other delete variant */
+        return MINI_OS_ERR_NOTSUPP;
 
     irq = mini_os_irq_save();
     if (mini_os_obj_user_count(&semaphore->obj) > 1u && mini_os_obj_is_kill_enabled(&semaphore->obj) == MINI_OS_FALSE)
     {
-        /* an API call is in flight: destroying now would leave it operating on a
-         * rejected descriptor, so refuse until it leaves */
         mini_os_irq_restore(irq);
         return MINI_OS_ERR_REJECT;
     }
@@ -235,7 +180,7 @@ static mini_os_err_t mini_os_semaphore_delete_common(mini_os_semaphore_t* semaph
         if (mini_os_obj_is_kill_enabled(&semaphore->obj) == MINI_OS_FALSE)
         {
             mini_os_irq_restore(irq);
-            return MINI_OS_ERR_REJECT; /* takers still parked: waking them is the caller's job */
+            return MINI_OS_ERR_REJECT;
         }
         killed = mini_os_semaphore_kill_waiters(semaphore);
     }
@@ -246,7 +191,7 @@ static mini_os_err_t mini_os_semaphore_delete_common(mini_os_semaphore_t* semaph
     mini_os_irq_restore(irq);
 
     if (killed != MINI_OS_FALSE)
-        (void)mini_os_schedule_yield(); /* killed takers may outrank the caller */
+        (void)mini_os_schedule_yield();
     return MINI_OS_OK;
 }
 
@@ -254,21 +199,11 @@ mini_os_err_t mini_os_semaphore_delete(mini_os_semaphore_t* semaphore) { return 
 
 mini_os_err_t mini_os_semaphore_delete_static(mini_os_semaphore_t* semaphore) { return mini_os_semaphore_delete_common(semaphore, MINI_OS_TRUE); }
 
-/**
- * @brief Allow the delete path to force parked takers out
- * @param[in,out] semaphore semaphore to arm
- * @return MINI_OS_OK on success; MINI_OS_ERR_INVAL when semaphore is MINI_OS_NULL
- */
 mini_os_err_t mini_os_semaphore_enable_kill(mini_os_semaphore_t* semaphore)
 {
     if (semaphore == MINI_OS_NULL)
         return MINI_OS_ERR_INVAL;
-    /* the take path re-checks nothing after the park, so the killed taker has to
-     * be told by the park itself: arm the timeout flavour of the kill policy */
-    /* Unify with queue/event: a killed semaphore reports DEAD to its parked
-     * takers instead of TIMEOUT, so the caller can tell "object gone" from
-     * "waited too long". mini_os_obj_enable_kill_reports_timeout() remains
-     * available for objects that deliberately want the timeout flavour. */
+    /* Report MINI_OS_ERR_DEAD to killed takers (matching queue and event group). */
     mini_os_obj_enable_kill(&semaphore->obj);
     return MINI_OS_OK;
 }
@@ -313,31 +248,22 @@ mini_os_err_t mini_os_semaphore_take(mini_os_semaphore_t* semaphore, mini_os_tic
     else if (mini_os_thread_get_current() == MINI_OS_NULL)
     {
         mini_os_irq_restore(irq);
-        err = MINI_OS_ERR_INVAL; /* no thread context: only timeout 0 is supported */
+        err = MINI_OS_ERR_INVAL;
     }
     else
     {
-        /* Park inside the critical section so a give cannot slip between the count
-         * check and the park; park consumes the critical section and yields.
-         * No retry loop and no deadline recomputation: MINI_OS_OK means the giver
-         * handed the unit to this thread directly, so the count is not touched
-         * again here  */
+        /* Park atomically under IRQ lock; give() hands the unit directly so count is untouched. */
         parked = mini_os_sync_wait_park(&semaphore->wait_list, 0u, timeout_tick, irq, &semaphore->obj, semaphore, sizeof(mini_os_semaphore_t));
-        /* A destroy wakes the parked takers with OK (the park must succeed for the
-         * caller to re-check), so re-check the object here exactly like
-         * mini_os_queue_receive() does: reporting OK to a taker that never got a
-         * unit is worse than reporting the wait timeout it replaces. */
+        /* Kill-delete wakes with OK so we can distinguish object destruction from a timeout. */
         if (parked == MINI_OS_OK && mini_os_obj_is_destroyed(&semaphore->obj) != MINI_OS_FALSE)
         {
-            err = MINI_OS_ERR_DEAD; /* woken by a destroy: no unit was handed over */
+            err = MINI_OS_ERR_DEAD;
         }
         else
         {
             err = parked;
         }
     }
-    /* the reference is held across the whole call, so a destroy request cannot
-     * reclaim the descriptor under a parked taker */
     mini_os_obj_release(&semaphore->obj, semaphore, sizeof(mini_os_semaphore_t));
     return err;
 }
@@ -357,14 +283,13 @@ mini_os_err_t mini_os_semaphore_give(mini_os_semaphore_t* semaphore)
     if (woken != MINI_OS_FALSE)
     {
         mini_os_irq_restore(irq);
-        (void)mini_os_schedule_yield(); /* the woken thread may outrank the caller */
+        (void)mini_os_schedule_yield();
         return MINI_OS_OK;
     }
-    /* No waiter: publish the unit for the next taker, up to the capacity. */
     if (semaphore->count >= semaphore->max_count)
     {
         mini_os_irq_restore(irq);
-        return MINI_OS_ERR_BUSY; /* saturated: the semaphore already holds max_count units */
+        return MINI_OS_ERR_BUSY;
     }
     semaphore->count++;
     mini_os_irq_restore(irq);
@@ -384,7 +309,7 @@ mini_os_err_t mini_os_semaphore_give_isr(mini_os_semaphore_t* semaphore)
     if (woken != MINI_OS_FALSE)
     {
         mini_os_irq_restore(irq);
-        return MINI_OS_OK; /* unit handed straight to the oldest waiter */
+        return MINI_OS_OK;
     }
     if (semaphore->count >= semaphore->max_count)
     {

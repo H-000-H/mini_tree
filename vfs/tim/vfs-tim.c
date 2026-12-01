@@ -109,29 +109,31 @@ static mt_err_t tim_cmd_resume(struct vfs_tim_priv *priv, void *arg, size_t arg_
 /**
  * @brief TIM 命令: 读取当前计数值
  * @param[in] priv TIM 私有数据指针
- * @param[in] arg uint32_t 输出缓冲区指针
- * @param[in] arg_len 参数长度 (需 >= sizeof(uint32_t))
+ * @param[in] arg vfs_tim_arg 参数指针 (value 出)
+ * @param[in] arg_len 参数长度 (需 >= sizeof(struct vfs_tim_arg))
  * @return 成功返回 MINI_OK, 失败返回负数错误码
  */
 static mt_err_t tim_cmd_get_counter(struct vfs_tim_priv *priv, void *arg, size_t arg_len)
 {
-	if (!arg || arg_len < sizeof(uint32_t))
+	if (!arg || arg_len < sizeof(struct vfs_tim_arg))
 		return MINI_ERR_INVAL;
-	return hal_tim_get_counter(&priv->tim, (uint32_t *)arg);
+	struct vfs_tim_arg *tim_arg = (struct vfs_tim_arg *)arg;
+	return hal_tim_get_counter(&priv->tim, &tim_arg->value);
 }
 
 /**
  * @brief TIM 命令: 设置当前计数值
  * @param[in] priv TIM 私有数据指针
- * @param[in] arg uint32_t 设定值指针
- * @param[in] arg_len 参数长度 (需 >= sizeof(uint32_t))
+ * @param[in] arg vfs_tim_arg 参数指针 (value 入)
+ * @param[in] arg_len 参数长度 (需 >= sizeof(struct vfs_tim_arg))
  * @return 成功返回 MINI_OK, 失败返回负数错误码
  */
 static mt_err_t tim_cmd_set_counter(struct vfs_tim_priv *priv, void *arg, size_t arg_len)
 {
-	if (!arg || arg_len < sizeof(uint32_t))
+	if (!arg || arg_len < sizeof(struct vfs_tim_arg))
 		return MINI_ERR_INVAL;
-	return hal_tim_set_counter(&priv->tim, *(const uint32_t *)arg);
+	const struct vfs_tim_arg *tim_arg = (const struct vfs_tim_arg *)arg;
+	return hal_tim_set_counter(&priv->tim, tim_arg->value);
 }
 
 /**
@@ -167,57 +169,61 @@ static mt_err_t tim_cmd_get_capture(struct vfs_tim_priv *priv, void *arg, size_t
 /**
  * @brief TIM 命令: 读取编码器计数值
  * @param[in] priv TIM 私有数据指针
- * @param[in] arg uint32_t 输出缓冲区指针
- * @param[in] arg_len 参数长度 (需 >= sizeof(uint32_t))
+ * @param[in] arg vfs_tim_arg 参数指针 (value 出)
+ * @param[in] arg_len 参数长度 (需 >= sizeof(struct vfs_tim_arg))
  * @return 成功返回 MINI_OK, 失败返回负数错误码
  */
 static mt_err_t tim_cmd_get_encoder(struct vfs_tim_priv *priv, void *arg, size_t arg_len)
 {
-	if (!arg || arg_len < sizeof(uint32_t))
+	if (!arg || arg_len < sizeof(struct vfs_tim_arg))
 		return MINI_ERR_INVAL;
-	return hal_tim_get_encoder_value(&priv->tim, (uint32_t *)arg);
+	struct vfs_tim_arg *tim_arg = (struct vfs_tim_arg *)arg;
+	return hal_tim_get_encoder_value(&priv->tim, &tim_arg->value);
 }
 
 /**
  * @brief TIM 命令: 读取霍尔传感器计数值
  * @param[in] priv TIM 私有数据指针
- * @param[in] arg uint32_t 输出缓冲区指针
- * @param[in] arg_len 参数长度 (需 >= sizeof(uint32_t))
+ * @param[in] arg vfs_tim_arg 参数指针 (value 出)
+ * @param[in] arg_len 参数长度 (需 >= sizeof(struct vfs_tim_arg))
  * @return 成功返回 MINI_OK, 失败返回负数错误码
  */
 static mt_err_t tim_cmd_get_hall(struct vfs_tim_priv *priv, void *arg, size_t arg_len)
 {
-	if (!arg || arg_len < sizeof(uint32_t))
+	if (!arg || arg_len < sizeof(struct vfs_tim_arg))
 		return MINI_ERR_INVAL;
-	return hal_tim_get_hall_value(&priv->tim, (uint32_t *)arg);
+	struct vfs_tim_arg *tim_arg = (struct vfs_tim_arg *)arg;
+	return hal_tim_get_hall_value(&priv->tim, &tim_arg->value);
 }
 
 /**
  * @brief TIM 命令: 设置自动重装载值 (ARR)
  * @param[in] priv TIM 私有数据指针
- * @param[in] arg uint32_t 设定值指针
- * @param[in] arg_len 参数长度 (需 >= sizeof(uint32_t))
+ * @param[in] arg vfs_tim_arg 参数指针 (arr 入)
+ * @param[in] arg_len 参数长度 (需 >= sizeof(struct vfs_tim_arg))
  * @return 成功返回 MINI_OK, 失败返回负数错误码
  */
 static mt_err_t tim_cmd_set_autoreload(struct vfs_tim_priv *priv, void *arg, size_t arg_len)
 {
-	if (!arg || arg_len < sizeof(uint32_t))
+	if (!arg || arg_len < sizeof(struct vfs_tim_arg))
 		return MINI_ERR_INVAL;
-	return hal_tim_set_autoreload(&priv->tim, *(const uint32_t *)arg);
+	const struct vfs_tim_arg *tim_arg = (const struct vfs_tim_arg *)arg;
+	return hal_tim_set_autoreload(&priv->tim, tim_arg->arr);
 }
 
 /**
  * @brief TIM 命令: 读取自动重装载值 (ARR)
  * @param[in] priv TIM 私有数据指针
- * @param[in] arg uint32_t 输出缓冲区指针
- * @param[in] arg_len 参数长度 (需 >= sizeof(uint32_t))
+ * @param[in] arg vfs_tim_arg 参数指针 (value 出)
+ * @param[in] arg_len 参数长度 (需 >= sizeof(struct vfs_tim_arg))
  * @return 成功返回 MINI_OK, 失败返回负数错误码
  */
 static mt_err_t tim_cmd_get_autoreload(struct vfs_tim_priv *priv, void *arg, size_t arg_len)
 {
-	if (!arg || arg_len < sizeof(uint32_t))
+	if (!arg || arg_len < sizeof(struct vfs_tim_arg))
 		return MINI_ERR_INVAL;
-	return hal_tim_get_autoreload(&priv->tim, (uint32_t *)arg);
+	struct vfs_tim_arg *tim_arg = (struct vfs_tim_arg *)arg;
+	return hal_tim_get_autoreload(&priv->tim, &tim_arg->value);
 }
 
 /**
@@ -237,85 +243,91 @@ static mt_err_t tim_cmd_clear_update_flag(struct vfs_tim_priv *priv, void *arg, 
 /**
  * @brief TIM 命令: 设置预分频系数
  * @param[in] priv TIM 私有数据指针
- * @param[in] arg uint32_t 设定值指针
- * @param[in] arg_len 参数长度 (需 >= sizeof(uint32_t))
+ * @param[in] arg vfs_tim_arg 参数指针 (value 入)
+ * @param[in] arg_len 参数长度 (需 >= sizeof(struct vfs_tim_arg))
  * @return 成功返回 MINI_OK, 失败返回负数错误码
  */
 static mt_err_t tim_cmd_set_prescaler(struct vfs_tim_priv *priv, void *arg, size_t arg_len)
 {
-	if (!arg || arg_len < sizeof(uint32_t))
+	if (!arg || arg_len < sizeof(struct vfs_tim_arg))
 		return MINI_ERR_INVAL;
-	return hal_tim_set_prescaler(&priv->tim, *(const uint32_t *)arg);
+	const struct vfs_tim_arg *tim_arg = (const struct vfs_tim_arg *)arg;
+	return hal_tim_set_prescaler(&priv->tim, tim_arg->value);
 }
 
 /**
  * @brief TIM 命令: 读取预分频系数
  * @param[in] priv TIM 私有数据指针
- * @param[in] arg uint32_t 输出缓冲区指针
- * @param[in] arg_len 参数长度 (需 >= sizeof(uint32_t))
+ * @param[in] arg vfs_tim_arg 参数指针 (value 出)
+ * @param[in] arg_len 参数长度 (需 >= sizeof(struct vfs_tim_arg))
  * @return 成功返回 MINI_OK, 失败返回负数错误码
  */
 static mt_err_t tim_cmd_get_prescaler(struct vfs_tim_priv *priv, void *arg, size_t arg_len)
 {
-	if (!arg || arg_len < sizeof(uint32_t))
+	if (!arg || arg_len < sizeof(struct vfs_tim_arg))
 		return MINI_ERR_INVAL;
-	return hal_tim_get_prescaler(&priv->tim, (uint32_t *)arg);
+	struct vfs_tim_arg *tim_arg = (struct vfs_tim_arg *)arg;
+	return hal_tim_get_prescaler(&priv->tim, &tim_arg->value);
 }
 
 /**
  * @brief TIM 命令: 设置时钟分频
  * @param[in] priv TIM 私有数据指针
- * @param[in] arg uint32_t 设定值指针
- * @param[in] arg_len 参数长度 (需 >= sizeof(uint32_t))
+ * @param[in] arg vfs_tim_arg 参数指针 (value 入)
+ * @param[in] arg_len 参数长度 (需 >= sizeof(struct vfs_tim_arg))
  * @return 成功返回 MINI_OK, 失败返回负数错误码
  */
 static mt_err_t tim_cmd_set_clock_division(struct vfs_tim_priv *priv, void *arg, size_t arg_len)
 {
-	if (!arg || arg_len < sizeof(uint32_t))
+	if (!arg || arg_len < sizeof(struct vfs_tim_arg))
 		return MINI_ERR_INVAL;
-	return hal_tim_set_clock_division(&priv->tim, *(const uint32_t *)arg);
+	const struct vfs_tim_arg *tim_arg = (const struct vfs_tim_arg *)arg;
+	return hal_tim_set_clock_division(&priv->tim, tim_arg->value);
 }
 
 /**
  * @brief TIM 命令: 读取时钟分频
  * @param[in] priv TIM 私有数据指针
- * @param[in] arg uint32_t 输出缓冲区指针
- * @param[in] arg_len 参数长度 (需 >= sizeof(uint32_t))
+ * @param[in] arg vfs_tim_arg 参数指针 (value 出)
+ * @param[in] arg_len 参数长度 (需 >= sizeof(struct vfs_tim_arg))
  * @return 成功返回 MINI_OK, 失败返回负数错误码
  */
 static mt_err_t tim_cmd_get_clock_division(struct vfs_tim_priv *priv, void *arg, size_t arg_len)
 {
-	if (!arg || arg_len < sizeof(uint32_t))
+	if (!arg || arg_len < sizeof(struct vfs_tim_arg))
 		return MINI_ERR_INVAL;
-	return hal_tim_get_clock_division(&priv->tim, (uint32_t *)arg);
+	struct vfs_tim_arg *tim_arg = (struct vfs_tim_arg *)arg;
+	return hal_tim_get_clock_division(&priv->tim, &tim_arg->value);
 }
 
 /**
  * @brief TIM 命令: 设置计数模式
  * @param[in] priv TIM 私有数据指针
- * @param[in] arg uint32_t 设定值指针
- * @param[in] arg_len 参数长度 (需 >= sizeof(uint32_t))
+ * @param[in] arg vfs_tim_arg 参数指针 (value 入)
+ * @param[in] arg_len 参数长度 (需 >= sizeof(struct vfs_tim_arg))
  * @return 成功返回 MINI_OK, 失败返回负数错误码
  */
 static mt_err_t tim_cmd_set_counter_mode(struct vfs_tim_priv *priv, void *arg, size_t arg_len)
 {
-	if (!arg || arg_len < sizeof(uint32_t))
+	if (!arg || arg_len < sizeof(struct vfs_tim_arg))
 		return MINI_ERR_INVAL;
-	return hal_tim_set_counter_mode(&priv->tim, *(const uint32_t *)arg);
+	const struct vfs_tim_arg *tim_arg = (const struct vfs_tim_arg *)arg;
+	return hal_tim_set_counter_mode(&priv->tim, tim_arg->value);
 }
 
 /**
  * @brief TIM 命令: 读取计数模式
  * @param[in] priv TIM 私有数据指针
- * @param[in] arg uint32_t 输出缓冲区指针
- * @param[in] arg_len 参数长度 (需 >= sizeof(uint32_t))
+ * @param[in] arg vfs_tim_arg 参数指针 (value 出)
+ * @param[in] arg_len 参数长度 (需 >= sizeof(struct vfs_tim_arg))
  * @return 成功返回 MINI_OK, 失败返回负数错误码
  */
 static mt_err_t tim_cmd_get_counter_mode(struct vfs_tim_priv *priv, void *arg, size_t arg_len)
 {
-	if (!arg || arg_len < sizeof(uint32_t))
+	if (!arg || arg_len < sizeof(struct vfs_tim_arg))
 		return MINI_ERR_INVAL;
-	return hal_tim_get_counter_mode(&priv->tim, (uint32_t *)arg);
+	struct vfs_tim_arg *tim_arg = (struct vfs_tim_arg *)arg;
+	return hal_tim_get_counter_mode(&priv->tim, &tim_arg->value);
 }
 
 /**
@@ -349,29 +361,31 @@ static mt_err_t tim_cmd_disable_arr_preload(struct vfs_tim_priv *priv, void *arg
 /**
  * @brief TIM 命令: 配置定时器中断掩码
  * @param[in] priv TIM 私有数据指针
- * @param[in] arg uint32_t 中断掩码指针
- * @param[in] arg_len 参数长度 (需 >= sizeof(uint32_t))
+ * @param[in] arg vfs_tim_arg 参数指针 (value 为中断掩码)
+ * @param[in] arg_len 参数长度 (需 >= sizeof(struct vfs_tim_arg))
  * @return 成功返回 MINI_OK, 失败返回负数错误码
  */
 static mt_err_t tim_cmd_set_interrupt(struct vfs_tim_priv *priv, void *arg, size_t arg_len)
 {
-	if (!arg || arg_len < sizeof(uint32_t))
+	if (!arg || arg_len < sizeof(struct vfs_tim_arg))
 		return MINI_ERR_INVAL;
-	return hal_tim_interrupt_config(&priv->tim, *(const uint32_t *)arg);
+	const struct vfs_tim_arg *tim_arg = (const struct vfs_tim_arg *)arg;
+	return hal_tim_interrupt_config(&priv->tim, tim_arg->value);
 }
 
 /**
  * @brief TIM 命令: 启动编码器模式
  * @param[in] priv TIM 私有数据指针
- * @param[in] arg uint32_t 编码器参数指针
- * @param[in] arg_len 参数长度 (需 >= sizeof(uint32_t))
+ * @param[in] arg vfs_tim_arg 参数指针 (value 为编码器参数)
+ * @param[in] arg_len 参数长度 (需 >= sizeof(struct vfs_tim_arg))
  * @return 成功返回 MINI_OK, 失败返回负数错误码
  */
 static mt_err_t tim_cmd_encoder_start(struct vfs_tim_priv *priv, void *arg, size_t arg_len)
 {
-	if (!arg || arg_len < sizeof(uint32_t))
+	if (!arg || arg_len < sizeof(struct vfs_tim_arg))
 		return MINI_ERR_INVAL;
-	return hal_tim_encoder_start(&priv->tim, *(const uint32_t *)arg);
+	const struct vfs_tim_arg *tim_arg = (const struct vfs_tim_arg *)arg;
+	return hal_tim_encoder_start(&priv->tim, tim_arg->value);
 }
 
 /**
@@ -389,22 +403,20 @@ static mt_err_t tim_cmd_hall_start(struct vfs_tim_priv *priv, void *arg, size_t 
 }
 
 /**
- * @brief TIM 命令: 按 cfg.mode 启动定时器 (encoder 需 arg 为 uint32_t; hall/default 忽略 arg)
+ * @brief TIM 命令: 按 cfg.mode 启动定时器 (encoder 取 value; hall/default 忽略 arg)
  * @param[in] priv TIM 私有数据指针
- * @param[in] arg encoder 模式下为 uint32_t 参数指针; 其他模式未使用
- * @param[in] arg_len 参数长度 (encoder 模式需 >= sizeof(uint32_t))
+ * @param[in] arg vfs_tim_arg 参数指针; encoder 模式下 value 为编码器参数
+ * @param[in] arg_len 参数长度 (encoder 模式需 >= sizeof(struct vfs_tim_arg))
  * @return 成功返回 MINI_OK, 失败返回负数错误码
  */
 static mt_err_t tim_cmd_start(struct vfs_tim_priv *priv, void *arg, size_t arg_len)
 {
-	MINI_IGNORE_RESULT(arg);
-	MINI_IGNORE_RESULT(arg_len);
 	/* start 根据 mode 分发: encoder/hall 走专用启动, 其余走 base_start */
 	switch (priv->cfg.mode) {
 	case HAL_TIM_MODE_ENCODER:
-		if (!arg || arg_len < sizeof(uint32_t))
+		if (!arg || arg_len < sizeof(struct vfs_tim_arg))
 			return MINI_ERR_INVAL;
-		return hal_tim_encoder_start(&priv->tim, *(const uint32_t *)arg);
+		return hal_tim_encoder_start(&priv->tim, ((const struct vfs_tim_arg *)arg)->value);
 	case HAL_TIM_MODE_HALLSENSOR:
 		return hal_tim_hall_start(&priv->tim);
 	default:
@@ -840,9 +852,9 @@ static mt_err_t vfs_tim_ioctl(struct device *pdev, int cmd, void *arg, size_t ar
 }
 
 /**
- * @brief TIM Client 读: 仅读取当前计数值到 buf
+ * @brief TIM Client 读: 读取当前计数值 (buf 为 vfs_tim_arg, 使用 value 字段)
  * @param[in] pdev 设备对象指针
- * @param[in] buf uint32_t 输出缓冲区指针
+ * @param[in] buf vfs_tim_arg 参数指针
  * @param[in] len 未使用
  * @param[in] timeout_ms 未使用
  * @return 成功返回 MINI_OK, 失败返回负数错误码
@@ -851,8 +863,9 @@ static int vfs_tim_base_read(struct device *pdev, void *buf, size_t len, uint32_
 {
 	MINI_IGNORE_RESULT(len);
 	MINI_IGNORE_RESULT(timeout_ms);
-	if (!pdev || !pdev->ops)
+	if (!pdev || !pdev->ops || !buf)
 		return MINI_ERR_INVAL;
+	struct vfs_tim_arg   *arg = (struct vfs_tim_arg *)buf;
 	struct vfs_tim_priv  *priv;
 	struct dev_lifecycle *lc;
 	int		      ret;
@@ -864,7 +877,7 @@ static int vfs_tim_base_read(struct device *pdev, void *buf, size_t len, uint32_
 	if (ret != MINI_OK)
 		return ret;
 	priv = container_of(pdev->ops, struct vfs_tim_priv, ops);
-	ret  = hal_tim_get_counter(&priv->tim, (uint32_t *)buf);
+	ret  = hal_tim_get_counter(&priv->tim, &arg->value);
 
 	dev_lc_io_end(lc);
 	return ret;

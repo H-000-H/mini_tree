@@ -213,10 +213,12 @@ mt_err_t x_task_run(x_scheduler *sched);
 void x_scheduler_poll(void);
 #endif
 
-/** @brief 启动调度器: 打开 chosen TIM, 注册 VIRQ
+/** @brief 启动调度器: 打开 chosen TIM, 注册 VIRQ; 未配则用 SysTick
  * @note 必须在 mini_tree_start_tasks() 之后调用
+ * @return 成功返回 MINI_OK; 两个 tick 源都不可用时返回失败码 (非 Cortex-M 通常为
+ *         MINI_ERR_NOTSUPP), 此时调度器没有 tick, 任务不会运行
  */
-void xscheduler_start(void);
+mt_err_t xscheduler_start(void) MINI_WARN_UNUSED_RESULT;
 
 /** @brief TIM 上半部: 清 update flag + 累加 tick
  * @return MINI_IRQ_ENTRY_NOBOTTOM

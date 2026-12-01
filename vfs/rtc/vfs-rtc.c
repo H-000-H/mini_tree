@@ -280,17 +280,17 @@ static const struct file_operations rtc_fops = {
  */
 static mt_err_t vfs_rtc_parse_dts(struct device *pdev, struct hal_rtc_config *cfg)
 {
-	int value;
+	int value = 0;
 	MINI_MEM_SET(cfg, 0, sizeof(*cfg));
 	if (device_get_prop_int(pdev, "hw-instance", &value) != MINI_OK)
 		return MINI_ERR_INVAL;
 	cfg->rtc = (uintptr_t)value;
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "clk-source", &value));
-	cfg->clk_source = (uint32_t)value;
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "async-prediv", &value));
-	cfg->async_prediv = (uint32_t)value;
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "sync-prediv", &value));
-	cfg->sync_prediv = (uint32_t)value;
+	if (device_get_prop_int(pdev, "clk-source", &value) == MINI_OK)
+		cfg->clk_source = (uint32_t)value;
+	if (device_get_prop_int(pdev, "async-prediv", &value) == MINI_OK)
+		cfg->async_prediv = (uint32_t)value;
+	if (device_get_prop_int(pdev, "sync-prediv", &value) == MINI_OK)
+		cfg->sync_prediv = (uint32_t)value;
 	value		 = 1;
 	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "format-24h", &value));
 	cfg->format_24h = (uint32_t)value;

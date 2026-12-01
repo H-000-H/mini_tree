@@ -74,7 +74,7 @@
 | `core/include/event_bus.h` | 事件总线 |
 | `core/include/system_log.h` | 日志 |
 | `core/src/*.c` | 上述实现 |
-| `core/include/mini_backend.h` | 统一接口总头 |
+| `core/include/mini_backend.h` | 内部可移植层总头（非对外 API） |
 | `core/src/mini_backend_{bare,mini_os,freertos,rtthread}.c` | 四后端 |
 | `interrupt/interrupt.{c,h}` | VIRQ |
 | `system_c/` | init、wdt、scrubber、safe_state、task_manager（系统层，纯 C） |

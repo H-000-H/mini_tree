@@ -264,9 +264,13 @@ mini_pre_execution(MINI_PRE_EXEC_PRIO_SCHEDULER) static void xscheduler_early_in
  *        - 未配 chosen → 默认 SysTick (Cortex-M 架构标准件; 非 ARM 返回 NOTSUPP)
  * @note  SysTick 路径下 preempt_priv.tim 置 NULL, idle_wfi 的精确休眠退化为等 SysTick 中断
  *        (固定周期, 无需软件改 ARR)。
+ * @return 成功返回 MINI_OK; 两个 tick 源都不可用时返回失败码 (非 Cortex-M 为
+ *         MINI_ERR_NOTSUPP), 此时调度器没有 tick
  */
-void xscheduler_start(void)
+mt_err_t xscheduler_start(void)
 {
+	mt_err_t ret;
+
 	/* ① DTS 显式配了 scheduler-tim → 显式覆盖, 直接走 chosen TIM */
 #ifdef CHOSEN_SCHEDULER_TIM
 	struct device *tick_dev = board_dev_get(CHOSEN_SCHEDULER_TIM);
@@ -293,20 +297,24 @@ void xscheduler_start(void)
 				device_get_prop_int(tick_dev, "nvic-priority", &priority));
 			interrupt_hw_enable(irqn, (uint32_t)priority);
 #endif
-			return;
+			return MINI_OK;
 		}
+		MINI_IGNORE_RESULT(device_close(tick_dev));
 	}
 #endif
 
 	/* ② 没配 chosen (或打开失败) → 默认 SysTick (仅 Cortex-M 存在; 非 ARM 返回 NOTSUPP) */
-	if (hal_systick_init(DTC_GEN_TICK_RATE_HZ) == MINI_OK) {
-		preempt_priv.tim	    = NULL; /* SysTick 路径: 不占用通用 TIM */
-		preempt_priv.systick_active = true;
-		/* 每 SysTick 中断推进 ms = 1000 / tick-rate; 亚毫秒 tick-rate 按 1ms 兜底 */
-		int delay		= 1000 / DTC_GEN_TICK_RATE_HZ;
-		preempt_priv.tick_delay = (delay >= 1) ? delay : 1;
-		return;
-	}
+	ret = hal_systick_init(DTC_GEN_TICK_RATE_HZ);
+	if (ret != MINI_OK)
+		return ret; /* 无 tick 源: 交回调用方决定怎么退化 */
+
+	preempt_priv.tim	    = NULL; /* SysTick 路径: 不占用通用 TIM */
+	preempt_priv.systick_active = true;
+	/* 每 SysTick 中断推进 ms = 1000 / tick-rate; 亚毫秒 tick-rate 按 1ms 兜底 */
+	int delay		= 1000 / DTC_GEN_TICK_RATE_HZ;
+	preempt_priv.tick_delay = (delay >= 1) ? delay : 1;
+
+	return MINI_OK;
 }
 
 /**

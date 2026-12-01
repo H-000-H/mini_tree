@@ -1,23 +1,7 @@
 ﻿/**
  * @file mutex.c
  * @author H-000-H
- * @brief mutex implementation (recursive variant, priority inheritance over the
- *        embedded binary semaphore)
- * @note
- *  - inheritance is tracked per thread, not per mutex: the owner keeps its
- *    caller-requested priority in TCB base_priority and every mutex it holds is
- *    linked into owner->hold_list through mutex->hold_node, so its effective
- *    priority is min(base_priority, highest waiter of every mutex it holds)
- *  - deadline inheritance runs next to priority inheritance when EDF or
- *    SCHED_DEADLINE is compiled in: the owner also inherits the earliest absolute
- *    deadline among its waiters. It is kept in TCB dl_deadline_inherit (the own
- *    deadline in dl_deadline_time is left alone), so the scheduler orders the
- *    owner earlier without disturbing CBS budget/period accounting
- *  - the requirement travels along the wait chain: when a holder is itself
- *    blocked on another mutex, that mutex's owner inherits the same priority and
- *    deadline requirement (capped at MINI_OS_MUTEX_PI_CHAIN_MAX links, which also
- *    breaks wait cycles)
- *  - every inheritance step runs with interrupts disabled
+ * @brief Mutex implementation with transitive priority and deadline inheritance
  * @copyright SPDX-License-Identifier: Apache-2.0
  */
 #include <mutex.h>
@@ -32,11 +16,7 @@
 #include <semaphore.h>
 #include <thread.h>
 
-/**
- * @brief Deadline a taker folds into the inheritance walk before it is parked
- * @details its own effective (possibly already inherited) deadline; 0 when no
- *          deadline scheduling is compiled in or the thread has no deadline
- */
+/* Effective deadline folded into inheritance before parking (0 if disabled/none). */
 #if MINI_OS_THREAD_EDF || MINI_OS_THREAD_DEADLINE
 #define MINI_OS_MUTEX_DEADLINE_OF(thread) mini_os_thread_effective_deadline(thread)
 #else
@@ -44,23 +24,14 @@
 #endif
 
 #if MINI_OS_FIND_BY_NAME
-/** @brief Global registry of every mutex, used by mini_os_mutex_find_by_name() */
 static mini_os_list_t g_mutex_list;
 
-/**
- * @brief Initialize the global mutex registry (constructor, runs before main)
- * @note the list head becomes a self-referencing sentinel, so mutexes can be
- *       linked before the scheduler is up
- */
+/* Initialize global registry before main so static constructors can register mutexes. */
 MINI_OS_CONSTRUCTOR(MINI_OS_MUTEX_REGISTRY_CONSTRUCTOR) void mini_os_mutex_registry_init(void) { mini_os_list_init(&g_mutex_list); }
 #endif
 
-/**
- * @brief Highest priority among the parked waiters of a mutex
- * @param[in] mutex mutex whose wait list is scanned
- * @return smallest priority number on the wait list; MINI_OS_PRIORITY when empty
- * @note caller must hold interrupts disabled
- */
+/* Highest priority (lowest numeric value) on mutex wait list, or MINI_OS_PRIORITY if empty.
+ * Caller holds IRQ lock. */
 static mini_os_uint8_t mini_os_mutex_highest_waiter(mini_os_mutex_t* mutex)
 {
     mini_os_list_t* node;
@@ -76,12 +47,8 @@ static mini_os_uint8_t mini_os_mutex_highest_waiter(mini_os_mutex_t* mutex)
     return highest;
 }
 
-/**
- * @brief Priority a thread has to run at: its base plus every mutex it holds
- * @param[in] thread thread to evaluate
- * @return smallest priority number required, always a valid priority
- * @note caller must hold interrupts disabled
- */
+/* Effective priority required by thread->base_priority and all held mutexes.
+ * Caller holds IRQ lock. */
 static mini_os_uint8_t mini_os_mutex_required_priority(mini_os_thread_t* thread)
 {
     mini_os_list_t* node;
@@ -99,15 +66,8 @@ static mini_os_uint8_t mini_os_mutex_required_priority(mini_os_thread_t* thread)
 }
 
 #if MINI_OS_THREAD_EDF || MINI_OS_THREAD_DEADLINE
-/**
- * @brief Earliest effective deadline among the parked waiters of a mutex
- * @param[in] mutex mutex whose wait list is scanned
- * @return smallest absolute deadline required by a waiter that is scheduled by
- *         deadline (wrap-safe comparison); 0 when no waiter has one
- * @note a waiter's own deadline is used unless it already carries an inherited
- *       one, so a chain of blocked owners keeps pushing the earliest deadline on
- * @note caller must hold interrupts disabled
- */
+/* Earliest effective deadline among parked waiters of mutex, or 0 if none.
+ * Caller holds IRQ lock. */
 static mini_os_tick_t mini_os_mutex_earliest_waiter_deadline(mini_os_mutex_t* mutex)
 {
     mini_os_list_t* node;
@@ -124,16 +84,8 @@ static mini_os_tick_t mini_os_mutex_earliest_waiter_deadline(mini_os_mutex_t* mu
     return earliest;
 }
 
-/**
- * @brief Deadline a thread has to run at, derived from every mutex it holds
- * @param[in] thread thread to evaluate
- * @return earliest waiter deadline over all mutexes in thread->hold_list; 0 when
- *         no waiter of any held mutex is scheduled by deadline
- * @note the deadline counterpart of mini_os_mutex_required_priority(): the
- *       thread's own deadline is NOT folded in here, the scheduler takes the
- *       earlier of the two (see mini_os_thread_effective_deadline)
- * @note caller must hold interrupts disabled
- */
+/* Earliest waiter deadline across all mutexes in thread->hold_list (0 if none; own
+ * dl_deadline_time is kept separate). Caller holds IRQ lock. */
 static mini_os_tick_t mini_os_mutex_required_deadline(mini_os_thread_t* thread)
 {
     mini_os_list_t* node;
@@ -151,29 +103,13 @@ static mini_os_tick_t mini_os_mutex_required_deadline(mini_os_thread_t* thread)
 }
 #endif /* MINI_OS_THREAD_EDF || MINI_OS_THREAD_DEADLINE */
 
-/**
- * @brief Apply the required priority/deadline of a thread and push the requirement up the wait chain
- * @param[in] thread thread to recompute
- * @param[in] extra additional priority requirement to fold in (MINI_OS_PRIORITY =
- *            none); used by a taker that is about to park and is therefore not on
- *            the wait list yet
- * @param[in] extra_deadline additional deadline requirement to fold in
- *            (0 = none); the taker's own effective deadline, passed for the same
- *            reason as extra
- * @param[in] depth chain links already walked (loop guard)
- * @details both requirements travel together: the thread's effective priority is
- *          min(base_priority, extra, highest waiter of every held mutex) and its
- *          inherited deadline is the earliest of extra_deadline and the earliest
- *          waiter deadline of every held mutex. The walk follows
- *          thread->wait_mutex as long as the thread is really parked on that
- *          mutex's wait list, so a stale back pointer ends it;
- *          MINI_OS_MUTEX_PI_CHAIN_MAX caps the length and breaks wait cycles
- * @note caller must hold interrupts disabled
- */
+/* Recompute priority/deadline of thread (folding in extra/extra_deadline for a taker
+ * not yet on wait_list) and propagate up wait_mutex up to MINI_OS_MUTEX_PI_CHAIN_MAX.
+ * Caller holds IRQ lock. */
 static void mini_os_mutex_propagate(mini_os_thread_t* thread, mini_os_uint8_t extra, mini_os_tick_t extra_deadline, mini_os_uint32_t depth)
 {
 #if !(MINI_OS_THREAD_EDF || MINI_OS_THREAD_DEADLINE)
-    (void)extra_deadline; /* deadline inheritance not compiled in */
+    (void)extra_deadline;
 #endif
     while (thread != MINI_OS_NULL && depth < MINI_OS_MUTEX_PI_CHAIN_MAX)
     {
@@ -193,38 +129,26 @@ static void mini_os_mutex_propagate(mini_os_thread_t* thread, mini_os_uint8_t ex
                 required_deadline = extra_deadline;
             if (required_deadline != thread->dl_deadline_inherit)
                 (void)mini_os_thread_deadline_apply(thread, required_deadline);
-            extra_deadline = required_deadline; /* the requirement travels on */
+            extra_deadline = required_deadline;
         }
 #endif
 
-        /* the requirement does not stop at a blocked holder: whoever owns the
-         * mutex it is parked on has to run at least as fast */
         waited = thread->wait_mutex;
         if (waited == MINI_OS_NULL || thread->wait_list != &waited->semaphore.wait_list)
-            return; /* not parked on a mutex wait list, or the wait already ended */
+            return;
         thread = waited->owner;
         extra = required;
         depth++;
     }
 }
 
-/**
- * @brief Release every parked waiter with a failed result
- * @param[in] mutex mutex whose waiters are released
- * @return MINI_OS_TRUE when at least one thread was moved back to the ready list
- * @details each waiter is unparked through mini_os_sync_wake_thread() with
- *          wait_status set from the object's kill policy
- * @note wait_mutex is cleared first: the descriptor is about to disappear and the
- *       waiter's timeout path must not dereference it again
- * @note caller must hold interrupts disabled
- */
+/* Abort all parked waiters on destroy/owner-death; clear wait_mutex first so their
+ * wakeup path never dereferences a freed mutex. Caller holds IRQ lock. */
 static mini_os_bool_t mini_os_mutex_kill_waiters(mini_os_mutex_t* mutex)
 {
     mini_os_list_t* node;
     mini_os_list_t* next;
     mini_os_bool_t  woken = MINI_OS_FALSE;
-    /* DEAD is re-checked by the caller, so its park must return OK for that to
-     * happen; a TIMEOUT is reported by the park itself, so its park must fail */
     mini_os_bool_t  report_dead = (mini_os_obj_kill_error(&mutex->obj) == MINI_OS_ERR_DEAD) ? MINI_OS_TRUE : MINI_OS_FALSE;
 
     for (node = mutex->semaphore.wait_list.next; node != &mutex->semaphore.wait_list; node = next)
@@ -239,35 +163,22 @@ static mini_os_bool_t mini_os_mutex_kill_waiters(mini_os_mutex_t* mutex)
     return woken;
 }
 
-/**
- * @brief Initialize a mutex descriptor over already-provided storage
- * @param[in] mutex mutex descriptor to initialize
- * @param[in] name mutex name (MINI_OS_NULL = empty name)
- * @param[in] is_recursive MINI_OS_TRUE allows the owner to re-lock (depth++)
- * @param[in] heap_owned MINI_OS_TRUE when the descriptor came from the heap
- * @return MINI_OS_OK on success; MINI_OS_ERR_INVAL when mutex is MINI_OS_NULL
- * @details the embedded semaphore is configured as a binary one (count and
- *          max_count 1, i.e. created unlocked), the owner is cleared, the
- *          recursion depth is 0 and hold_node is self-referencing, which is the
- *          "not held" state of the mini-os list convention
- * @note the embedded semaphore carries an object header only because
- *       mini_os_semaphore_take()/give() take a reference on it; it is never
- *       reclaimed on its own, so it is initialized as caller-owned storage
- */
+/* Initialize mutex descriptor; embedded semaphore uses static-storage flags since only
+ * the outer mutex reclaims descriptor memory. */
 static mini_os_err_t mini_os_mutex_init(mini_os_mutex_t* mutex, const char* name, mini_os_bool_t is_recursive, mini_os_bool_t heap_owned)
 {
     if (mutex == MINI_OS_NULL)
         return MINI_OS_ERR_INVAL;
 
     mini_os_set_name(mutex->semaphore.name, name, MINI_OS_SEMAPHORE_NAME_LEN);
-    mutex->semaphore.count = 1u;     /* created unlocked */
-    mutex->semaphore.max_count = 1u; /* binary: one unit */
+    mutex->semaphore.count = 1u;
+    mutex->semaphore.max_count = 1u;
     mini_os_obj_init(&mutex->semaphore.obj, MINI_OS_FALSE);
     mini_os_list_init(&mutex->semaphore.wait_list);
     mutex->owner = MINI_OS_NULL;
     mutex->depth = 0u;
     mutex->is_recursive = is_recursive;
-    mini_os_list_init(&mutex->hold_node); /* unheld: self-linked until acquired */
+    mini_os_list_init(&mutex->hold_node);
     mini_os_obj_init(&mutex->obj, heap_owned);
 
 #if MINI_OS_FIND_BY_NAME
@@ -337,8 +248,6 @@ mini_os_err_t mini_os_mutex_lock(mini_os_mutex_t* mutex, mini_os_tick_t timeout_
 
     if (mutex == MINI_OS_NULL)
         return MINI_OS_ERR_INVAL;
-    /* the reference is held across the whole call, so a destroy request cannot
-     * reclaim the descriptor under a parked taker */
     ret = mini_os_obj_acquire(&mutex->obj);
     if (ret != MINI_OS_OK)
         return ret;
@@ -348,11 +257,10 @@ mini_os_err_t mini_os_mutex_lock(mini_os_mutex_t* mutex, mini_os_tick_t timeout_
     if (current == MINI_OS_NULL)
     {
         mini_os_irq_restore(irq);
-        ret = MINI_OS_ERR_INVAL; /* ownership needs a thread context */
+        ret = MINI_OS_ERR_INVAL;
     }
     else if (mutex->semaphore.count > 0u)
     {
-        /* uncontended: acquire inside this critical section */
         mutex->semaphore.count--;
         mutex->owner = current;
         mutex->depth = 1u;
@@ -365,12 +273,12 @@ mini_os_err_t mini_os_mutex_lock(mini_os_mutex_t* mutex, mini_os_tick_t timeout_
         if (mutex->is_recursive == MINI_OS_FALSE)
         {
             mini_os_irq_restore(irq);
-            ret = MINI_OS_ERR_BUSY; /* non-recursive owner re-lock: fail fast */
+            ret = MINI_OS_ERR_BUSY;
         }
         else if (mutex->depth == MINI_OS_UINT8_MAX)
         {
             mini_os_irq_restore(irq);
-            ret = MINI_OS_ERR_BUSY; /* recursion overflow */
+            ret = MINI_OS_ERR_BUSY;
         }
         else
         {
@@ -382,28 +290,20 @@ mini_os_err_t mini_os_mutex_lock(mini_os_mutex_t* mutex, mini_os_tick_t timeout_
     else if (timeout_tick == 0)
     {
         mini_os_irq_restore(irq);
-        ret = MINI_OS_ERR_AGAIN; /* contested and non-blocking */
+        ret = MINI_OS_ERR_AGAIN;
     }
     else
     {
         if (mutex->owner != MINI_OS_NULL)
         {
-            /* about to park: the owner has to run at least as fast as we do (and as
-             * early as our deadline), and the requirement travels on when the owner
-             * is itself blocked. Our own priority and deadline are passed as extra
-             * because we are not on the wait list yet */
+            /* Pass our priority/deadline via extra since we are not on wait_list yet. */
             current->wait_mutex = mutex;
             mini_os_mutex_propagate(mutex->owner, current->priority, MINI_OS_MUTEX_DEADLINE_OF(current), 0u);
         }
-        /* the mutex reference acquired above is held across the park, but the
-         * park itself happens inside the embedded semaphore: record it here, so
-         * deleting this thread while parked drops it instead of leaking it (the
-         * semaphore records its own reference on top of it; its descriptor is
-         * caller-owned storage that is never reclaimed on its own) */
+        /* Track outer mutex ref on TCB so thread deletion while parked inside semaphore_take() drops it. */
         mini_os_sync_wait_ref_push(current, &mutex->obj, mutex, sizeof(mini_os_mutex_t));
         mini_os_irq_restore(irq);
 
-        /* the take parks atomically and, on success, the unit was handed over directly */
         ret = mini_os_semaphore_take(&mutex->semaphore, timeout_tick);
 
         irq = mini_os_irq_save();
@@ -415,15 +315,12 @@ mini_os_err_t mini_os_mutex_lock(mini_os_mutex_t* mutex, mini_os_tick_t timeout_
             mutex->owner = current;
             mutex->depth = 1u;
             mini_os_list_tail(&mutex->hold_node, &current->hold_list);
-            /* waiters that parked behind us boosted the previous owner, not us:
-             * fold their requirement (and that of our other held mutexes) in now */
+            /* Inherit requirements from any waiters still queued behind us. */
             mini_os_mutex_propagate(current, MINI_OS_PRIORITY, 0, 0u);
         }
         else if (ret == MINI_OS_ERR_TIMEOUT && parked_on == mutex && mutex->owner != MINI_OS_NULL)
         {
-            /* we left the wait set, so drop the boost only we justified. parked_on
-             * is MINI_OS_NULL when the mutex was kill-deleted under us: comparing
-             * pointers keeps us from dereferencing a freed descriptor */
+            /* Drop our boost; parked_on is NULL if kill-delete already tore down the mutex. */
             mini_os_mutex_propagate(mutex->owner, MINI_OS_PRIORITY, 0, 0u);
         }
         mini_os_irq_restore(irq);
@@ -445,22 +342,20 @@ mini_os_err_t mini_os_mutex_unlock(mini_os_mutex_t* mutex)
     if (current == MINI_OS_NULL || mutex->owner != current)
     {
         mini_os_irq_restore(irq);
-        return MINI_OS_ERR_INVAL; /* only the owner may unlock */
+        return MINI_OS_ERR_INVAL;
     }
     mutex->depth--;
     if (mutex->depth > 0u)
     {
         mini_os_irq_restore(irq);
-        return MINI_OS_OK; /* still recursively held */
+        return MINI_OS_OK;
     }
-    /* final unlock: leave the owner's hold list and settle on the priority the
-     * mutexes it keeps holding still require (base when this was the last one) */
+    /* Drop this mutex's PI/DI boost under IRQ lock before semaphore_give() wakes a waiter and yields. */
     mini_os_list_remove(&mutex->hold_node);
     mutex->owner = MINI_OS_NULL;
     mini_os_mutex_propagate(current, MINI_OS_PRIORITY, 0, 0u);
     mini_os_irq_restore(irq);
 
-    /* hands the unit to the oldest waiter (and yields) or republishes it */
     return mini_os_semaphore_give(&mutex->semaphore);
 }
 
@@ -482,7 +377,7 @@ mini_os_err_t mini_os_mutex_lock_isr(mini_os_mutex_t* mutex)
     if (mutex->semaphore.count > 0u)
     {
         mutex->semaphore.count--;
-        mutex->owner = current; /* attributed to the interrupted thread */
+        mutex->owner = current;
         mutex->depth = 1u;
         mini_os_list_tail(&mutex->hold_node, &current->hold_list);
         mini_os_irq_restore(irq);
@@ -500,7 +395,7 @@ mini_os_err_t mini_os_mutex_lock_isr(mini_os_mutex_t* mutex)
         return MINI_OS_OK;
     }
     mini_os_irq_restore(irq);
-    return MINI_OS_ERR_AGAIN; /* contested: an ISR never blocks and never boosts */
+    return MINI_OS_ERR_AGAIN;
 }
 
 mini_os_err_t mini_os_mutex_unlock_isr(mini_os_mutex_t* mutex)
@@ -529,7 +424,7 @@ mini_os_err_t mini_os_mutex_unlock_isr(mini_os_mutex_t* mutex)
     mini_os_mutex_propagate(current, MINI_OS_PRIORITY, 0, 0u);
     mini_os_irq_restore(irq);
 
-    /* no yield here: the ISR caller decides via the is_heigher_priority pattern */
+    /* Wake only; caller invokes mini_os_schedule_yield_isr() before ISR exit. */
     return mini_os_semaphore_give_isr(&mutex->semaphore);
 }
 
@@ -537,8 +432,7 @@ mini_os_err_t mini_os_mutex_enable_kill(mini_os_mutex_t* mutex)
 {
     if (mutex == MINI_OS_NULL)
         return MINI_OS_ERR_INVAL;
-    /* a killed waiter must fail its mini_os_semaphore_take, so arm the timeout
-     * flavour of the kill policy */
+    /* Waiters block inside mini_os_semaphore_take(), so report kill as MINI_OS_ERR_TIMEOUT. */
     mini_os_obj_enable_kill_reports_timeout(&mutex->obj);
     return MINI_OS_OK;
 }
@@ -570,38 +464,21 @@ mini_os_bool_t mini_os_mutex_kill_held(mini_os_thread_t* thread)
     {
         mini_os_mutex_t* mutex = mini_os_container_of(node, mini_os_mutex_t, hold_node);
 
-        next = node->next; /* captured first: both helpers below re-link nodes */
+        next = node->next;
+        /* Fail waiters and republish unit rather than handing over potentially inconsistent state. */
         if (mini_os_mutex_kill_waiters(mutex) != MINI_OS_FALSE)
             woken = MINI_OS_TRUE;
         mini_os_list_remove(&mutex->hold_node);
         mutex->owner = MINI_OS_NULL;
         mutex->depth = 0u;
-        mutex->semaphore.count = mutex->semaphore.max_count; /* unit back: the mutex is free */
+        mutex->semaphore.count = mutex->semaphore.max_count;
     }
     mini_os_irq_restore(irq);
     return woken;
 }
 
-/**
- * @brief Shared delete path of the heap and static variants
- * @param[in] mutex mutex to delete
- * @param[in] is_static MINI_OS_TRUE for caller storage (clear only), MINI_OS_FALSE
- *            for heap storage (free)
- * @return MINI_OS_OK on success; MINI_OS_ERR_INVAL when mutex is MINI_OS_NULL;
- *         MINI_OS_ERR_NOTSUPP for the wrong variant; MINI_OS_ERR_REJECT while an
- *         API call is in flight or the mutex is held/waited on and kill is not
- *         enabled
- * @details the teardown order matters: the wrong-storage check, then the
- *          in-flight-API check (a user in flight may still be writing the
- *          descriptor, so refuse unless kill is armed), the in-flight-unit check
- *          (count 0 with no owner and no waiter means a woken taker has not taken
- *          ownership yet, so freeing now would let it write a dead descriptor),
- *          then the kill path. The descriptor is reclaimed by the last in-flight
- *          user that leaves, so it outlives every in-flight call (heap storage
- *          freed, caller storage cleared)
- * @note with kill enabled the waiters are released with MINI_OS_ERR_TIMEOUT, the
- *          owner loses this mutex's requirement and the mutex is left free
- */
+/* Shared heap/static teardown; refuses in-flight calls, in-flight units, or active ownership/waiters
+ * unless kill is armed. Reclaimed when the last reference drops. */
 static mini_os_err_t mini_os_mutex_delete_common(mini_os_mutex_t* mutex, mini_os_bool_t is_static)
 {
     mini_os_bool_t woken = MINI_OS_FALSE;
@@ -610,20 +487,17 @@ static mini_os_err_t mini_os_mutex_delete_common(mini_os_mutex_t* mutex, mini_os
     if (mutex == MINI_OS_NULL)
         return MINI_OS_ERR_INVAL;
     if (mini_os_obj_is_static(&mutex->obj) != is_static)
-        return MINI_OS_ERR_NOTSUPP; /* the caller picked the other delete variant */
+        return MINI_OS_ERR_NOTSUPP;
 
     irq = mini_os_irq_save();
     if (mini_os_obj_user_count(&mutex->obj) > 1u && mini_os_obj_is_kill_enabled(&mutex->obj) == MINI_OS_FALSE)
     {
-        /* an API call is in flight: destroying now would leave it operating on a
-         * rejected descriptor, so refuse until it leaves */
         mini_os_irq_restore(irq);
         return MINI_OS_ERR_REJECT;
     }
     if (mutex->semaphore.count == 0u && mutex->owner == MINI_OS_NULL && mini_os_list_is_empty(&mutex->semaphore.wait_list))
     {
-        /* unit in flight: already handed to a woken taker that has not taken
-         * ownership yet, freeing now would leave it writing a dead descriptor */
+        /* Unit in flight: handed to a woken taker that has not claimed ownership yet. */
         mini_os_irq_restore(irq);
         return MINI_OS_ERR_REJECT;
     }
@@ -634,7 +508,7 @@ static mini_os_err_t mini_os_mutex_delete_common(mini_os_mutex_t* mutex, mini_os
         if (mini_os_obj_is_kill_enabled(&mutex->obj) == MINI_OS_FALSE)
         {
             mini_os_irq_restore(irq);
-            return MINI_OS_ERR_REJECT; /* held or waited: unlock/park out first */
+            return MINI_OS_ERR_REJECT;
         }
         woken = mini_os_mutex_kill_waiters(mutex);
         owner = mutex->owner;
@@ -643,7 +517,6 @@ static mini_os_err_t mini_os_mutex_delete_common(mini_os_mutex_t* mutex, mini_os
         mutex->depth = 0u;
         if (owner != MINI_OS_NULL)
         {
-            /* the force-released owner loses this mutex's requirement */
             mini_os_mutex_propagate(owner, MINI_OS_PRIORITY, 0, 0u);
         }
     }
@@ -654,7 +527,7 @@ static mini_os_err_t mini_os_mutex_delete_common(mini_os_mutex_t* mutex, mini_os
     mini_os_irq_restore(irq);
 
     if (woken != MINI_OS_FALSE)
-        (void)mini_os_schedule_yield(); /* killed waiters may outrank the caller */
+        (void)mini_os_schedule_yield();
     return MINI_OS_OK;
 }
 

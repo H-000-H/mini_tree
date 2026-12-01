@@ -146,3 +146,6 @@ lib/uC-LIB/
 # IDE 索引生成物（含绝对路径，由 tools/gen_compile_db.py 生成）
 /compile_commands.json
 
+
+# AI 工具的工作区数据，不进项目
+.workbuddy/

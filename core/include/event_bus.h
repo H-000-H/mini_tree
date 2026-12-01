@@ -77,8 +77,17 @@ mt_err_t event_bus_post_from_isr(uint32_t id, uintptr_t arg,
  */
 void event_bus_start(void);
 /**
+ * @brief 以手动推进方式启动: 只置运行标志, 不创建分发任务 (四后端通用)
+ * @note  适合裸机主循环, 以及 RTOS 上希望自己控制分发时机的场景;
+ *        启动后必须自行调用 event_bus_poll(), 否则事件只入队不分发.
+ * @return MINI_OK 成功; MINI_ERR_AGAIN 未初始化/正在停止; MINI_ERR_NODEV 无队列;
+ *         MINI_ERR_STATE 已启动 (含分发任务模式)
+ */
+mt_err_t event_bus_start_poll(void) MINI_WARN_UNUSED_RESULT;
+
+/**
  * @brief 裸机/无任务模式下排空并分发待处理事件 (单轮最多消费队列深度条)
- * @return 本轮实际分发的事件数量 (RTOS 分发任务运行中时直接返回 0)
+ * @return 本轮实际分发的事件数量 (分发任务运行中时直接返回 0)
  */
 size_t event_bus_poll(void);
 /**

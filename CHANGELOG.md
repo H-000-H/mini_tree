@@ -205,8 +205,8 @@
 
 | 维度 / Area | v1.4.6.0 | v1.4.6.5 |
 | :--- | :--- | :--- |
-| 启动写法 / Boot | 6 行固定序列（`pre_os_init` → `start_tasks` → `complete` → 后端启动） | 2 个调用：`mini_tree_init()` → 建对象 → `mini_tree_start()` |
-| 裸机主循环 / Bare loop | 框架固定接管 super-loop | 默认**交还用户**，`CONFIG_SYSTEM_START_OWNS_LOOP=y` 可恢复接管 |
+| 启动写法 / Boot | 6 行固定序列（`pre_os_init` → `start_tasks` → `complete` → 后端启动） | 2 个调用：`mini_tree_init()` → 建对象 → `mini_tree_start()`（自管调度）或 `mini_tree_start_with_schedule()`（框架接管调度） |
+| 裸机主循环 / Bare loop | 框架固定接管 super-loop | 按需选择：`mini_tree_start()` 交还用户自写循环，`mini_tree_start_with_schedule()` 由框架接管 |
 | kill 语义 / kill semantics | 信号量唤醒者得 `TIMEOUT`，队列/事件组得 `DEAD` | 三者统一 `MINI_OS_ERR_DEAD` |
 | ETL | 随仓 vendor（8.1MB）并默认链入 | 配置期按需拉取，仓库不再携带 |
 | dtc-lite 依赖 | 需 `pip install lark` | 零第三方依赖（手写递归下降） |
@@ -235,13 +235,10 @@
 
 ### 新增 / Added
 
-- **`mini_tree_init()` + `mini_tree_start()`**：把 6 行样板收敛为 2 个调用，顺序与 FreeRTOS 一致
-  （先建对象、再开调度）；`mini_tree_start()` 内部按后端选择 `mini_scheduler_start()` /
-  `vTaskStartScheduler()` / `rt_system_scheduler_start()`，并兜底防止后端意外返回后跑飞。
-  Two-call boot (`mini_tree_init()` → create objects → `mini_tree_start()`), same order as FreeRTOS; the latter
-  dispatches to the right backend entry and cannot fall through if a backend returns.
-- **`CONFIG_SYSTEM_START_OWNS_LOOP`**（Kconfig，`depends on SYSTEM && OS_BARE`）：裸机下是否由框架接管主循环。
-  New Kconfig option deciding whether the framework owns the bare-metal main loop.
+- **`mini_tree_init()` + `mini_tree_start()` / `mini_tree_start_with_schedule()`**：把 6 行样板收敛为 2 个调用，顺序与 FreeRTOS 一致
+  （先建对象、再开调度）：`mini_tree_start()` 完成收尾并开中断后返回，由用户自行启动调度或编写主循环；
+  `mini_tree_start_with_schedule()` 由框架自动启动后端调度器（`mini_scheduler_start()`）或接管裸机主循环，并兜底防止后端意外返回后跑飞。
+  Two-call boot (`mini_tree_init()` → create objects → `mini_tree_start()` to manage scheduling yourself, or `mini_tree_start_with_schedule()` to let the framework start the backend scheduler / bare-metal super-loop).
 
 ### 变更 / Changed
 
@@ -264,9 +261,9 @@
 ### 迁移 / Migration
 
 1. **启动代码**：`mini_tree_pre_os_init(); board_register_all_drivers(); mini_tree_start_tasks();
-   system_init_complete(); <后端启动>;` → `mini_tree_init(); /*…建对象…*/ mini_tree_start();`
-2. **裸机**：若原先依赖框架跑 super-loop，加 `CONFIG_SYSTEM_START_OWNS_LOOP=y`；否则自己写
-   `while (1) { mini_tree_system_loop(); }`。
+   system_init_complete(); <后端启动>;` → `mini_tree_init(); /*…建对象…*/ mini_tree_start_with_schedule();`（或调 `mini_tree_start();` 后自行启动调度器）。
+2. **裸机**：需要框架托管 `xtask` + `super-loop` 时调 `mini_tree_start_with_schedule()`；想自己写
+   `while (1) { mini_tree_system_loop(); }` 时调 `mini_tree_start()`。
 3. **kill 错误码**：把等待 `-8 TIMEOUT` 的判断改为 `MINI_OS_ERR_DEAD`（三者一致）。
 4. **DTS**：按 `docs/*/driver_guide.md` 的 `mt-*` 表核对 `compatible`。
 5. **构建**：首次配置会拉 ETL；内网/离线用 `-DMINI_TREE_ETL_LOCAL=ON -DMINI_TREE_ETL_LOCAL_DIR=<checkout>`。

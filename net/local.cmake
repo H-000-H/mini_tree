@@ -15,7 +15,11 @@ include("${MINI_TREE_ROOT}/cmake/mbedtls.cmake")
 set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
 
 # .config 桥接: bool 未选中时文件内为 "# CONFIG_XXX is not set", 选中时无该行
-set(MINI_TREE_NET_DOTCONFIG "${CMAKE_CURRENT_SOURCE_DIR}/../.config")
+if(DEFINED MINI_TREE_DOTCONFIG)
+    set(MINI_TREE_NET_DOTCONFIG "${MINI_TREE_DOTCONFIG}")
+else()
+    set(MINI_TREE_NET_DOTCONFIG "${CMAKE_CURRENT_SOURCE_DIR}/../.config")
+endif()
 if(EXISTS "${MINI_TREE_NET_DOTCONFIG}")
     file(STRINGS "${MINI_TREE_NET_DOTCONFIG}" _net_local_corehttp_off REGEX "^# CONFIG_NET_HTTP_USE_COREHTTP is not set$")
     file(STRINGS "${MINI_TREE_NET_DOTCONFIG}" _net_local_altcp_tls_off REGEX "^# CONFIG_LWIP_ALTCP_TLS is not set$")

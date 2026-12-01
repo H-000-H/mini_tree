@@ -20,11 +20,8 @@
 
 #include "compiler_compat_poison.h"
 
-/* SIOF (Static Initialization Order Fiasco) 防御:
- *   在 mini_tree_pre_os_init (Phase 1) 完成前, 禁止提前投递事件.
- *   防止 C++ 全局构造函数在 main() 之前偷跑调用 post.
- *   定义位于 system_c/src/system_init.c. */
-extern volatile bool system_os_initialized;
+/* 未调用 event_bus_init() 前 bus.inited 为 false (零初始化),
+ * C++ 全局构造函数若在 main() 前偷跑调用 post 会直接返回 MINI_ERR_AGAIN。 */
 
 #define K_TAG "EventBus"
 
@@ -264,9 +261,6 @@ mt_err_t event_bus_subscribe(uint32_t id_min, uint32_t id_max, event_callback_t 
 static mt_err_t event_bus_post_internal(uint32_t id, uintptr_t arg, bool from_isr,
 					bool *px_yield_required)
 {
-	if (!system_os_initialized)
-		return MINI_ERR_AGAIN;
-
 	if (!MINI_ATOMIC_LOAD(&bus.inited, MINI_ACQUIRE) ||
 	    MINI_ATOMIC_LOAD(&bus.stopping, MINI_ACQUIRE))
 		return MINI_ERR_AGAIN;
@@ -358,6 +352,34 @@ void event_bus_start(void)
 	}
 	MT_LOG_INFO(K_TAG, "dispatch task started prio %lu", (unsigned long)K_DISPATCH_PRIO);
 #endif
+}
+
+/**
+ * @brief 以"手动推进"方式启动：只置运行标志，不建分发任务
+ * @note  给两种场景用：裸机主循环；以及 RTOS 上希望由自己决定何时分发
+ *        （比如测试、或在已有任务的循环里 poll）。启动后必须自己调
+ *        event_bus_poll()，否则事件只进不出。
+ * @return MINI_OK 成功; MINI_ERR_AGAIN 未初始化/正在停止; MINI_ERR_NODEV 无队列;
+ *         MINI_ERR_STATE 已经启动过
+ */
+mt_err_t event_bus_start_poll(void)
+{
+	if (hal_is_in_isr())
+		return MINI_ERR_ISR;
+	if (!MINI_ATOMIC_LOAD(&bus.inited, MINI_ACQUIRE) || bus.queue == NULL)
+		return MINI_ERR_NODEV;
+	if (MINI_ATOMIC_LOAD(&bus.stopping, MINI_ACQUIRE))
+		return MINI_ERR_AGAIN;
+	if (MINI_ATOMIC_LOAD(&bus.running, MINI_ACQUIRE))
+		return MINI_ERR_STATE;
+#if !defined(CONFIG_OS_BARE)
+	if (bus.task != NULL)
+		return MINI_ERR_STATE;
+#endif
+
+	MINI_ATOMIC_STORE(&bus.running, true, MINI_RELEASE);
+	MT_LOG_INFO(K_TAG, "event bus started (manual poll mode)");
+	return MINI_OK;
 }
 
 /**

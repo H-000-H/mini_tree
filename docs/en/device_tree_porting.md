@@ -475,7 +475,10 @@ int main(void)
 
     mini_tree_pre_os_init();          /* framework static init */
     mini_tree_start_tasks();          /* probe peripherals + start framework tasks */
-    xscheduler_start();               /* SysTick by default; DTS chosen overrides to generic TIM */
+    if (xscheduler_start() != MINI_OK) /* SysTick by default; DTS chosen overrides to generic TIM */
+    {
+        /* both tick sources unavailable: no tick, tasks never run */
+    }
 
     App_Led_register();               /* register app task */
 

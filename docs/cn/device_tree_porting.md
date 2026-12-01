@@ -396,7 +396,8 @@ set(BOARD_DTSI_DIR         ${MINI_TREE_BOARD_PORT}/dtsi)   # 含 my_soc.dtsi
 | Cortex-M | 已配 | **chosen TIM 显式覆盖**（`CHOSEN_SCHEDULER_TIM` 编译期判定，可用通用 TIM 换出 SysTick） |
 | RISC-V | **必配** | chosen TIM（mtime / SoC 定时器走普通 `tim` 节点），SysTick 路径编译剔除 |
 
-> **频率走 DTS**：SysTick 的 tick 频率取自 `/chosen` 的 `tick-rate`（`DTC_GEN_TICK_RATE_HZ`），CPU 主频取自 `/cpus/cpu@0` 的 `clock-frequency`（`DTC_GEN_CPU_CLOCK_HZ`）；`hal_systick` 仅写死寄存器基址（`HAL_SYSTICK_BASE`，默认 `0xE000E010`，可覆盖），不写死任何频率。RISC-V 板必须显式在 DTS 配 `scheduler-tim`，否则 `hal_systick_init` 返回 `MINI_ERR_NOTSUPP`，调度器不启动。
+> **频率走 DTS**：SysTick 的 tick 频率取自 `/chosen` 的 `tick-rate`（`DTC_GEN_TICK_RATE_HZ`），CPU 主频取自 `/cpus/cpu@0` 的 `clock-frequency`（`DTC_GEN_CPU_CLOCK_HZ`）；`hal_systick` 仅写死寄存器基址（`HAL_SYSTICK_BASE`，默认 `0xE000E010`，可覆盖），不写死任何频率。RISC-V 板必须显式在 DTS 配 `scheduler-tim`，否则 `hal_systick_init` 返回 `MINI_ERR_NOTSUPP`，
+`xscheduler_start()` 会把该错误码返回给调用方（此时调度器没有 tick 源，任务不会运行）。
 
 #### 9.2.1 SysTick 的 DTS 配置（无 VFS 层，靠 dtc-lite 宏注入）
 
@@ -475,7 +476,10 @@ int main(void)
 
     mini_tree_pre_os_init();          /* 框架静态初始化 */
     mini_tree_start_tasks();          /* probe 外设 + 启动框架任务 */
-    xscheduler_start();               /* 默认 SysTick；DTS 配 chosen 则显式覆盖走通用 TIM */
+    if (xscheduler_start() != MINI_OK) /* 默认 SysTick；DTS 配 chosen 则显式覆盖走通用 TIM */
+    {
+        /* 两个 tick 源都不可用：调度器无滴答，任务不会运行 */
+    }
 
     App_Led_register();               /* 注册应用任务 */
 

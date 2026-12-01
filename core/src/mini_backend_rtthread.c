@@ -16,6 +16,7 @@
 #include "compiler_compat.h"
 #include "config.h"
 #include "hal_amp.h"
+#include "hal_systick.h"
 #include "mini_backend.h"
 #include "mini_slot.h"
 #include <rthw.h>
@@ -24,7 +25,7 @@
 #include "compiler_compat_poison.h"
 
 /* -------------------------------------------------------------------------- */
-/* 系统堆 (线程栈 / IPC 对象由此分配)                                          */
+/* 系统堆与内核数据结构自举                                                    */
 /* -------------------------------------------------------------------------- */
 #ifndef RTT_HEAP_SIZE
 #ifdef CONFIG_RTT_HEAP_SIZE
@@ -35,7 +36,8 @@
 #endif
 
 static uint8_t	    rtt_heap[RTT_HEAP_SIZE] MINI_ALIGNED(4);
-static volatile int rtt_heap_inited = 0;
+static volatile int rtt_heap_inited   = 0;
+static volatile int rtt_kernel_inited = 0;
 
 static void rtt_heap_init_once(void)
 {
@@ -43,6 +45,36 @@ static void rtt_heap_init_once(void)
 		rt_system_heap_init(rtt_heap, rtt_heap + sizeof(rtt_heap));
 		rtt_heap_inited = 1;
 	}
+}
+
+/* 仅建立 RT-Thread 纯内存内核结构 (定时器表/调度表/idle/defunct), 不点亮硬件 SysTick;
+ * 与 mini-os 构造期自举对称, 确保 main() 内创建线程/队列/信号量前内核就绪 */
+static void rtt_kernel_init_once(void)
+{
+	if (rtt_kernel_inited)
+		return;
+	rtt_kernel_inited = 1;
+
+	rtt_heap_init_once();
+	rt_system_timer_init();
+	rt_system_scheduler_init();
+	rt_thread_idle_init();
+	rt_thread_defunct_init();
+}
+
+mini_pre_execution(MINI_PRE_EXEC_PRIO_SCHEDULER) static void mini_backend_kernel_boot(void)
+{
+	rtt_kernel_init_once();
+}
+
+/* 板级硬件与 SysTick 钩子: 默认按 DTS 主频初始化 Cortex-M SysTick, 板级可强符号覆盖 */
+MINI_WEAK void rt_hw_board_init(void)
+{
+	MINI_IGNORE_RESULT(hal_systick_init(RT_TICK_PER_SECOND));
+}
+
+MINI_WEAK void board_systick_start(void)
+{
 }
 
 /* -------------------------------------------------------------------------- */
@@ -331,7 +363,7 @@ mini_queue_t *mini_queue_create(size_t queue_len, size_t item_size)
 	if (queue_len == 0 || item_size == 0)
 		return NULL;
 
-	rtt_heap_init_once();
+	rtt_kernel_init_once();
 
 	struct mini_queue *obj = rt_malloc(sizeof(struct mini_queue));
 	if (!obj)
@@ -458,7 +490,7 @@ mt_err_t mini_task_create_handle(const char *name, uint32_t stack_size, uint32_t
 	if (hal_is_in_isr())
 		return MINI_ERR_ISR;
 
-	rtt_heap_init_once();
+	rtt_kernel_init_once();
 
 	rt_thread_t thread = rt_thread_create(name, entry, param, stack_size,
 					      mini_clamp_task_priority(priority), 10);
@@ -476,6 +508,19 @@ mt_err_t mini_task_create_handle(const char *name, uint32_t stack_size, uint32_t
 	*out_handle = (mini_task_handle_t)thread;
 	return MINI_OK;
 }
+
+/* -------------------------------------------------------------------------- */
+/* SysTick 入口 (向量表引用)                                                    */
+/* -------------------------------------------------------------------------- */
+/* RT-Thread 的 tick 语义属于后端：进中断 → 加 tick → 出中断。
+ * 放在库里，板级不用再抄一遍，也不用 include rtthread.h。 */
+void SysTick_Handler(void)
+{
+	rt_interrupt_enter();
+	rt_tick_increase();
+	rt_interrupt_leave();
+}
+
 
 void mini_task_self_delete(void)
 {
@@ -524,6 +569,9 @@ uint32_t mini_task_get_stack_watermark(mini_task_handle_t task)
 /* -------------------------------------------------------------------------- */
 mt_err_t mini_scheduler_start(void)
 {
+	rtt_kernel_init_once();
+	rt_hw_board_init();
+	board_systick_start();
 	rt_system_scheduler_start();
 	return MINI_OK; /* 正常情况下不返回 */
 }

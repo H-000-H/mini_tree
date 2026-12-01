@@ -101,9 +101,13 @@ config OS_MINI_OS
       32 级抢占调度 + 互斥锁优先级继承 + tick 时间轮)。
       需要类 RTOS 调度体验时优先选择 mini-os, 再考虑 FreeRTOS /
       RT-Thread。仅支持 Cortex-M (risc-v port 为空壳, ESP32 为 Xtensa)。
-      板级接线注意: SysTick_Handler -> mini_os_systick_handler,
-      PendSV -> pendsv_handler (小写, 见 port.S), 且链接脚本需包含
-      lib/mini-os/mini-os-heap.ld 提供 __heap_start/__heap_end。
+      板级接线注意: 向量表用 board/include/os_vectors.h 的
+      MINI_OS_VEC_* 即可 (SysTick -> mini_os_systick_handler,
+      PendSV -> pendsv_handler), 链接脚本需提供
+      __mini_os_heap_start/__mini_os_heap_end。
+      另外所选 PLATFORM_ARM_* 必须与芯片内核一致: mini-os 构造期会比
+      对 CPUID, 选错会在 main 之前停住 (会经
+      mini_tree_platform_mismatch() 钩子报出来)。
 
       Use the in-tree self-developed mini-os kernel (lib/mini-os,
       freestanding, 32-level preemptive scheduling + mutex priority
@@ -114,6 +118,13 @@ config OS_MINI_OS
       PendSV -> pendsv_handler (lowercase, see port.S); the linker
       script must include lib/mini-os/mini-os-heap.ld for
       __heap_start / __heap_end.
+      向量表接谁可直接用 board/include/os_vectors.h 的 MINI_OS_VEC_*。
+
+      **所选 PLATFORM_ARM_* 必须与芯片内核一致**：mini-os 在构造期
+      (constructor 101) 比对 CPUID partno，M7 芯片选成 CM4F 会在 main
+      之前停住。mini-tree 会在它之前先做一次同样的检查，并把结果交给
+      板级的 mini_tree_platform_mismatch() 钩子（默认静默停机，可覆盖
+      成打印原因后再停）。
 
 config OS_FREERTOS
     bool "FreeRTOS"
@@ -1306,17 +1317,6 @@ config SYSTEM_BOOTLOOP_THRESHOLD
 
       Consecutive abnormal reboots before entering permanent safe state
       to protect external Flash from wear-out.
-
-config SYSTEM_START_OWNS_LOOP
-    bool "mini_tree_start() takes over the main loop (bare metal only)"
-    default n
-    depends on SYSTEM && OS_BARE
-    help
-      裸机后端下 mini_tree_start() 是否接管主循环:
-        开启 -> 启动 xtask 调度并永不返回 (框架自己跑 super-loop)
-        关闭 -> 只打开全局中断后返回, while 循环归用户自己写
-                (需要框架任务时在循环里调 mini_tree_system_loop())
-      OS 后端 (mini-os / FreeRTOS / RT-Thread) 不受此选项影响, 始终不返回。
 
 config SYSTEM_CMD
     bool "System command infra (SystemCmd)"

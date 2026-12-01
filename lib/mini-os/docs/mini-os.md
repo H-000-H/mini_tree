@@ -1,13 +1,13 @@
 # mini-os Kernel (lib/mini-os)
 
-> The in-tree minimal real-time kernel of mini_tree (Cortex-M only, freestanding, no libc dependency), and the smallest RTOS backend among the four OS backends. This document covers its scheduler, time wheels, synchronization primitives, memory management and port layer, plus its integration wiring with mini_tree.
+> Minimal, freestanding Cortex-M RTOS kernel for `mini_tree` with no `libc` dependency and the smallest footprint among the four OS backends. This document covers its scheduler, time wheels, threads and synchronization primitives, memory allocator, port layer, Kconfig options, and `mini_tree` integration.
 
-| Item | Content |
+| Item | Details |
 | :--- | :--- |
-| **Readers** | Developers who need to understand/debug kernel behavior, do board wiring, or trim the kernel |
-| **Prerequisites** | [architecture.md](../../../docs/en/architecture.md) (layering), [backend_switching.md](../../../docs/en/backend_switching.md) (backend switching), [getting_started.md](../../../docs/en/getting_started.md) (dual-track Kconfig) |
+| **Audience** | Developers debugging kernel behavior, wiring boards, or trimming footprint |
+| **Prerequisites** | [architecture.md](../../../docs/en/architecture.md) (layering), [backend_switching.md](../../../docs/en/backend_switching.md) (OS backends), [getting_started.md](../../../docs/en/getting_started.md) (dual-track Kconfig) |
 | **Source** | `lib/mini-os/` (`src/` kernel · `inc/` headers · `arch/arm/cortex-m/port/` port layer) |
-| **License** | Apache-2.0 (design informed by FreeRTOS / RT-Thread / Zephyr / Linux) |
+| **License** | Apache-2.0 (inspired by FreeRTOS, RT-Thread, Zephyr, and Linux) |
 
 ---
 
@@ -28,315 +28,272 @@
 
 ## 1. Positioning and Feature Overview
 
-mini-os is the in-tree minimal RTOS kernel. Design goals:
+`mini-os` is the in-tree minimal RTOS kernel, built around four design goals:
 
-- **Smallest footprint**: lowest text/bss among the four OS backends (see [memory_footprint.md](../../../docs/en/memory_footprint.md) §4);
-- **Freestanding**: no libc dependency (only self-contained headers like `stddef.h`), heap implemented in-tree;
-- **Cortex-M only**: the port covers M0/M0+/M3/M4/M7 (the RISC-V port is an empty stub; ESP32 is Xtensa and unsupported);
-- **GCC/Clang toolchains**: the kernel uses GNU extensions (`__attribute__((constructor))` etc.); Keil ARMCC cannot build it directly.
+- **Minimal footprint**: lowest `text` and `bss` among all four OS backends (see [memory_footprint.md](../../../docs/en/memory_footprint.md) §4).
+- **Freestanding**: zero `libc` dependency (uses only compiler-provided `<stddef.h>`), with an in-tree heap and slab allocator.
+- **ARM Cortex-M target**: supports M0/M0+/M3/M4/M7 (`arch/risc-v/` is an unimplemented stub; Xtensa/ESP32 is unsupported).
+- **GCC / Clang toolchains**: relies on GNU extensions such as `__attribute__((constructor))`; Keil ARMCC is not supported.
 
 | Subsystem | Capabilities |
 | :--- | :--- |
-| Scheduling | 32-level preemption + O(1) ready bitmap + same-priority list rotation (time slicing optional, off by default); optional deadline scheduling: same-priority EDF + a SCHED_DEADLINE class (global EDF + CBS + bandwidth reclaiming + overrun reporting, all off by default) |
-| Thread | Dynamic/static creation, deletion, suspend/resume, dynamic priority change (with PI roll-back), exit callback, idle hook; detach/join optional |
-| Sync | Counting/binary semaphores (mutually convertible), recursive mutex + priority inheritance (chained propagation, plus deadline inheritance under EDF/SCHED_DEADLINE), 32-bit event group (optional) |
-| Communication | Fixed-size message queue (blocking send/receive + ISR variants) |
-| Timer | HARD (runs in tick/ISR context) + SOFT (runs in a dedicated service thread); independent timer time wheel |
-| Memory | first-fit heap (split + adjacent coalescing + magic double-free detection) + optional slab; heap comes from the linker script |
-| Critical sections | PRIMASK full mask, or BASEPRI threshold (`MINI_OS_IRQ_MAX_SYSCALL_PRIORITY`) |
-| Engineering | No libc, C11 `_Generic` atomic fallback (both GCC and Clang builtin paths) |
+| Scheduling | 32-level priority preemption, O(1) ready bitmap, same-priority rotation, optional round-robin time slicing, and optional deadline scheduling (same-priority EDF and global `SCHED_DEADLINE` with CBS + GRUB reclaiming + miss reporting) |
+| Thread | Dynamic and static creation/deletion, suspend/resume, dynamic priority change (with PI rollback), cleanup callback, idle hook, and optional detach/join |
+| Sync | Counting/binary semaphores, optional recursive mutexes with chained priority and deadline inheritance, and optional 32-bit event groups |
+| Communication | Fixed-size message queues (blocking send/receive and ISR variants) |
+| Timer | Optional `HARD` (tick/ISR context) and `SOFT` (dedicated service thread) timers on a separate timer wheel |
+| Memory | First-fit heap (splitting, adjacent coalescing, dual-magic double-free detection) plus optional slab allocator over linker-defined heap bounds |
+| Critical sections | `PRIMASK` full masking or `BASEPRI` threshold (`MINI_OS_IRQ_MAX_SYSCALL_PRIORITY`) |
+| Portability | Freestanding builtins for GCC/Clang with an ISO C11 `_Generic` IRQ-masked atomic fallback |
 
 ---
 
 ## 2. Scheduler
 
-Core implementation in `lib/mini-os/src/schedule.c` (~790 lines).
+Core implementation: `lib/mini-os/src/schedule.c`.
 
-### 2.1 Ready bitmap + O(1) level selection
+### 2.1 Ready Bitmap and O(1) Selection
 
-- 32 priority levels, **smaller number = higher priority** (same semantics as RT-Thread, opposite of FreeRTOS);
-- The ready bitmap `g_priority` is a single 32-bit word; `mini_os_get_highest_priority()` uses CTZ (count trailing zeros) to pick the highest level in one instruction, O(1);
-- One doubly-linked list per level, `g_ready_running_list[MINI_OS_PRIORITY]`; equal-priority threads rotate within the list (sentinel self-pointing convention: wrap-around successors skip the sentinel).
+- **32 priority levels**, where **smaller numbers mean higher priority** (`0` = highest, `MINI_OS_PRIORITY - 1` = `31` = idle; RT-Thread style, opposite of FreeRTOS).
+- Ready bitmap `g_priority` fits in a single 32-bit word; `mini_os_get_highest_priority()` selects the highest ready level in O(1) via CTZ (count trailing zeros).
+- Each level owns a circular sentinel-headed doubly linked list `g_ready_running_list[MINI_OS_PRIORITY]`; equal-priority threads rotate past the sentinel.
 
-### 2.2 Thread time wheel
+### 2.2 Thread Time Wheel
 
-Thread delays / sync timeouts use a layered time wheel (`s_wheel[MINI_OS_TICK_WHEEL]`, slot count a power of two, default 32):
+Thread delays and synchronization timeouts share a power-of-two time wheel (`s_wheel[MINI_OS_TICK_WHEEL]`, default 32 slots):
 
-- Insert: `slot = (current + ticks) & MASK`, `round = (ticks - 1) >> CTZ(WHEEL)` (rounds counted first when spanning multiple laps);
-- `mini_os_sync_wait_park()` uses **two nodes** to park in two places at once: `wait_node` onto the sync object's wait list, `list_node` onto the time wheel; the wake side does a double unlink to avoid double wake-up;
-- SysTick handler order: IRQs off → thread wheel expiry wake-ups → time slicing (if `MINI_OS_TIME_SLICE`) → tick increment → timer wheel → `mini_os_schedule_yield_isr()` at the tail. **That last step cannot be dropped**: an expiry only puts the thread back on the ready list, and a Cortex-M exception return does not schedule on its own — PendSV must be pended explicitly (tail-chained) for the woken thread to actually get the CPU.
+- **Insertion**: `slot = (current + ticks) & MASK`, `round = (ticks - 1) >> CTZ(WHEEL)`.
+- **Dual-node parking**: `mini_os_sync_wait_park()` links `wait_node` onto the sync object's wait list and `list_node` onto the time wheel; waking unlinks both to prevent double wake-ups.
+- **SysTick order**: mask IRQs → expire thread wheel → decrement time slice (if `MINI_OS_TIME_SLICE`) → increment tick → advance timer wheel (if `MINI_OS_TIMER`) → call `mini_os_schedule_yield_isr()`. **The trailing `yield_isr()` call is mandatory**: expiring a wait only moves the thread to a ready list, and Cortex-M exception return does not reschedule unless PendSV is explicitly pended.
 
-### 2.3 Exception priority arrangement
+### 2.3 Exception Priorities and Context Switch
 
 | Exception | Priority | Role |
 | :--- | :--- | :--- |
-| PendSV | `0xFF` (lowest) | Context switch (`port.S`, PSP + privileged mode) |
-| SysTick | `0xFE` | Tick driving (thread wheel / time slice / timer wheel) |
+| PendSV | `0xFF` (lowest) | Context switch (`port.S`, Thread mode on PSP, privileged) |
+| SysTick | `0xFE` | Tick processing (thread wheel, time slice, timer wheel) |
 
-- ISR-side wake-ups **never switch context by themselves**: `mini_os_schedule_yield_isr()` inspects the ready bitmap and pends PendSV only when a higher-priority thread is ready;
-- **The waking side must call it explicitly**: both the tick path (`mini_os_systick_handler`) and the timer path (`timer.c`) invoke it at their tail. Any new "make a thread ready inside an ISR" path must do the same, otherwise the thread merely joins the ready list and never gets the CPU;
-- All `*_isr` API variants (`mini_os_semaphore_give_isr` etc.) follow this convention; the unified interface's `mini_yield_from_isr()` forwards to it;
-- **The move to PSP is declared by the exception return**: `mini_os_schedule_start()` does not write `CONTROL` (it stays on MSP), so the first PendSV stacks its frame on a valid MSP; before returning, `pendsv_handler` sets `EXC_RETURN` bit2 to declare "return to Thread mode on PSP", and the hardware restores `CONTROL.SPSEL` accordingly. This removes the window where PSP is still the "no thread to restore" marker `0` while SPSEL has already switched.
+- **ISR wake-ups never switch context inline**: `mini_os_schedule_yield_isr()` checks the ready state and pends PendSV (tail-chained on exception exit) only when preemption is needed. Every ISR wake path—including `mini_os_systick_handler()`, `timer.c`, and all `*_isr` APIs (`mini_yield_from_isr()`)—must call it explicitly.
+- **PSP transition via `EXC_RETURN`**: `mini_os_schedule_start()` stays on MSP so the first PendSV stacks onto a valid MSP. Before returning, `pendsv_handler` sets `EXC_RETURN` bit 2 to return to Thread mode on PSP, letting hardware update `CONTROL.SPSEL` atomically without exposing the initial `PSP = 0` marker.
 
-### 2.4 Key threads and constructor priorities
+### 2.4 System Threads and Constructor Order
 
 | Entity | Priority | Notes |
 | :--- | :--- | :--- |
-| idle thread | `MINI_OS_PRIORITY - 1` (= 31) | Fixed lowest level; also patrols the MSP stack sentinel. Priority numbering is RT-Thread style: **0 = highest**, `MINI_OS_PRIORITY-1` = lowest, legal user range `0..MINI_OS_PRIORITY-1` |
-| SOFT timer service thread | `MINI_OS_PRIORITY - 2` | One step above idle (never shares the lowest level), spawned lazily |
-| FPU-enable constructor | 100 | `0-100` reserved for system constructors, runs first |
-| CPUID probe constructor | 101 | See §6 |
-| Stack sentinel constructor | 102 | See §6 |
-| Idle thread self-init | 105 | |
-| By-name registries (thread/semaphore/mutex) | 110-112 | Only with `MINI_OS_FIND_BY_NAME` |
-| Timer module self-init | 113 | |
+| Idle thread | `MINI_OS_PRIORITY - 1` (31) | Lowest priority (`0..31` valid); reaps detached corpses and checks the MSP stack sentinel |
+| `SOFT` timer thread | `MINI_OS_PRIORITY - 2` (30) | One step above idle so priority-based lookups never land in the idle loop; spawned lazily |
+| FPU enable | ctor `100` | `0..100` reserved for system init; enables CP10/CP11 before any FP instruction |
+| CPUID probe | ctor `101` | Verifies Cortex-M part number before threads are created (§6.2) |
+| Stack sentinel | ctor `102` | Plants magic word at `__mini_os_heap_end` (§6.3) |
+| Idle thread init | ctor `105` | Initializes idle TCB and stack |
+| Name registries | ctor `110–112` | Thread, semaphore, and mutex registries (`MINI_OS_FIND_BY_NAME`) |
+| Timer module init | ctor `113` | Initializes software timer wheel (`MINI_OS_TIMER`) |
 
-### 2.5 Deadline scheduling (optional, off by default)
+### 2.5 Deadline Scheduling (Optional)
 
-mini-os has two independent deadline-scheduling facilities, each behind its own switch, **both off by default**; when off, the related fields, lists and arithmetic are not compiled at all, and equal priorities stay pure FIFO + rotation:
+Two independent switches—both `0` (off) by default—add deadline scheduling. When both are disabled, all `dl_*` fields, lists, and CBS arithmetic compile out completely:
 
 | Switch | Capability | Default |
 | :--- | :--- | :--- |
-| `MINI_OS_THREAD_EDF` | Same-priority non-FIFO: order one ordinary thread by deadline | `0` (off) |
-| `MINI_OS_THREAD_DEADLINE` | SCHED_DEADLINE class: global EDF + CBS + bandwidth reclaiming + overrun reporting | `0` (off) |
+| `MINI_OS_THREAD_EDF` | Same-priority earliest-deadline-first ordering for ordinary threads | `0` |
+| `MINI_OS_THREAD_DEADLINE` | Global `SCHED_DEADLINE` class (EDF + CBS + GRUB reclaiming + miss/throttle/finish tracking) | `0` |
 
-**A. Same-priority EDF (`MINI_OS_THREAD_EDF`)**
+**A. Same-Priority EDF (`MINI_OS_THREAD_EDF`)**
 
-- `mini_os_thread_set_deadline(thread, deadline)` attaches/clears a deadline on an **existing ordinary thread** (`deadline = 0` clears; the argument is relative ticks, converted to absolute internally);
-- the thread keeps its priority and stays on that level's ready list; inside the level it is ordered by earliest absolute deadline and queued ahead of the ordinary threads;
-- when an EDF thread heads the level, same-priority rotation is skipped; time slicing is skipped for EDF/DL threads too (`mini_os_tick_slice_decrement`);
-- ordering only — no budget/admission (no CBS).
+- `mini_os_thread_set_deadline(thread, deadline)` sets or clears (`deadline = 0`) a relative deadline in ticks (stored as an absolute tick) on an ordinary thread.
+- The thread stays at its assigned priority level, queued ahead of non-EDF peers in earliest-deadline order.
+- Same-priority rotation and time-slice preemption (`mini_os_tick_slice_decrement`) are skipped while an EDF/DL thread leads; no budget or admission control is applied.
 
-**B. SCHED_DEADLINE class (`MINI_OS_THREAD_DEADLINE`, Linux-like)**
+**B. `SCHED_DEADLINE` Class (`MINI_OS_THREAD_DEADLINE`, Linux-like)**
 
-- `mini_os_deadline_thread_create(_static)(name, stack_size, deadline, period, runtime, entry, param)` —
-  parameters follow the Linux constraint **`0 < runtime <= deadline <= period`**, anything else returns
-  `MINI_OS_NULL` at create time and `MINI_OS_ERR_INVAL` from `mini_os_deadline_thread_set_bandwidth()`;
-- **miss accounting**: a task that reaches its absolute deadline without calling
-  `mini_os_deadline_job_finish()` increments `dl_miss_count`, whether it is runnable **or parked**.
-  The tick sweep walks `s_dl_all_list` — every real DL task, linked once at create and unlinked at
-  teardown — instead of the ready list, so a task that sleeps (or blocks forever) through its deadline
-  is still reported. Blocking time counts against the deadline (non-deferrable CBS); the DL class
-  outranks every priority level, so it is the strict one. Cost: one extra list node per TCB (`+8 B`,
-  only with `MINI_OS_THREAD_DEADLINE`) and O(N_dl) per tick (8 DL tasks at 1 kHz ≈ 0.1% CPU), with no
-  dependency on `MINI_OS_TIMER`;
-- **the class sits above all 32 priorities**: DL threads live on a separate global ready list `s_dl_ready_list` and are **not reflected in the `g_priority` bitmap**; within the class they are selected by global EDF (earliest absolute deadline); `priority` does not affect DL ordering itself (Linux ignores `rt_priority` too), but it **is used by mutex priority inheritance** — so the DL placeholder priority is the **highest** (`0`, like Linux's `MAX_DL_PRIO-1`), not the lowest: with the lowest value a DL waiter could not boost its blocker at all;
-- **CBS (budget enforcement)**: `runtime` is the per-period budget; when it is spent the thread is throttled (unlinked and parked in the thread time wheel for the time left), and at its absolute deadline a new job starts (`deadline += period`, budget refilled);
-- **non-deferrable**: blocking time counts against the deadline; waking before the deadline keeps the residual budget, while waking after it starts a new job (wake refresh);
-- **GRUB bandwidth reclaiming**: while other DL threads are blocked (non-contending), a running DL thread spends its budget at rate `running_bw / this_bw` and so uses their idle share, up to the admitted `this_bw`. `this_bw` is the admission sum (changed only on create/delete); `running_bw` tracks the contending set. The budget uses a 1/2^20 fixed-point accumulator (`dl_budget_frac`) so a rate below 1 does not lose ticks;
-- **period-boundary replenishment**: with reclaiming a task may reach its deadline without exhausting its budget, so every deadline arrival unconditionally starts a new job (`mini_os_dl_replenish_due`) — throttling alone is not enough;
-- **admission control**: `Σ runtime/period ≤ 95%`; over it the create fails (`MINI_OS_ERR_BUSY`, surfaced as a NULL return) and the reservation is released on exit/delete; the constraint is `0 < runtime ≤ deadline ≤ period`, and `dl_period` is a full `mini_os_tick_t` (no longer 16-bit);
-- **overrun reporting**: per-thread `dl_miss_count`, plus `mini_os_dl_miss_hook_set(hook, param)` to register a callback and `mini_os_thread_get_dl_miss_count()` to read the count. A miss is reported when a DL thread's absolute deadline is reached while it is still ready/running or throttled (i.e. it never blocked to hand the CPU back); the callback receives the missed deadline and runs in SysTick context, so it must be short and must not call blocking APIs.
-- **job finish**: a DL task calls `mini_os_deadline_job_finish()` when its job is done — the completion is recorded (`dl_finish_count` + the `mini_os_dl_finish_hook_set()` callback) and the thread then blocks on a **per-task binary activation semaphore** (`take`). The thread time wheel releases that wait at the absolute deadline (the period-boundary activation), the wake path starts a new job (budget refilled, `deadline += period`) and the call returns. The caller therefore never computes delays or tracks the period itself, and an early `give` on the semaphore activates the next job immediately. A call already past the deadline reports a miss instead. The finish callback runs in **thread context** (unlike the ISR-context miss callback).
-
-> **Must be called explicitly**: a DL task has to call `mini_os_deadline_job_finish()` itself at the end of every job — there is **no automatic finish** (the kernel never treats "the task blocked" as "the job is done"). **A DL task must not use `mini_os_thread_delay_tick()` / `delay_ms()` / `delay_tick_until()` as its period wait** (neither recommended nor allowed): only the kernel-provided `mini_os_deadline_job_finish()` hands out the next job and keeps the CBS accounting and the activation semaphore consistent. The `delay` APIs should not appear in a DL task body.
-- **Per-thread counters**: `dl_miss_count` (missed deadlines), `dl_finish_count` (explicit finishes) and `dl_throttle_count` (budget exhaustions / throttles), read through `mini_os_thread_get_dl_miss_count()` / `_get_dl_finish_count()` / `_get_dl_throttle_count()`.
-- **Not a dynamic-deadline scheduler**: the kernel never changes a job's deadline internally — creation fixes it at `now + deadline` and it is only advanced by exactly `dl_period` at each period boundary. There is no deadline push-back/postponement and no reclaiming-driven deadline adjustment.
-- **A throttle always implies a miss**: once the budget is exhausted the job cannot complete before its deadline, so the period boundary necessarily reports a miss (`dl_miss_count` increments too, while `dl_throttle_count` records the throttle).
-- **Runtime bandwidth change (A)**: `mini_os_deadline_thread_set_bandwidth(thread, runtime, period)` — allowed only while the thread is **not contending** (`BLOCKED`/`SUSPENDED`); it changes only `runtime`/`period` and takes effect at the **next job** (budget refilled with the new runtime, the deadline then advances by the new period). The current absolute deadline is **not** changed (not a dynamic-deadline scheduler). Admission is re-checked (old ticket released, new one reserved, rolled back if it exceeds 95%). Pass `0` for a field to **keep its current value**: `(t, 4, 0)` changes only the runtime, `(t, 0, 20)` only the period.
-- **Delete / suspend / resume**: DL threads use the generic `mini_os_thread_delete` / `_delete_static` / `mini_os_thread_suspend` / `mini_os_thread_resume` — delete frees the activation semaphore and the bandwidth reservation; suspend freezes the remaining time to the deadline in `resume_time` and resume continues it.
-
-> With both switches off there is zero runtime cost: the `sched_policy` / `dl_*` fields, the DL list, the CBS arithmetic and the deadline-comparison helpers are all left out.
+- **Creation and admission**: `mini_os_deadline_thread_create(_static)(name, stack_size, deadline, period, runtime, entry, param)` (`dl_period` is a full `mini_os_tick_t`) requires **`0 < runtime <= deadline <= period`** (otherwise returning `MINI_OS_NULL`, or `MINI_OS_ERR_INVAL` from `set_bandwidth`) and enforces global bandwidth admission **`Σ runtime/period <= 95%`** (returning `MINI_OS_NULL` / `MINI_OS_ERR_BUSY` on overflow; released on exit or delete).
+- **Scheduling class**: `SCHED_DEADLINE` sits above all 32 fixed priorities on a dedicated global EDF list (`s_dl_ready_list`) outside `g_priority`. DL tasks carry placeholder `priority = 0` (highest) solely so mutex priority inheritance can boost lower-priority lock holders. Job deadlines are fixed (`now + deadline` at creation, advancing by `dl_period` per period—never dynamically postponed).
+- **CBS budget and GRUB reclaiming**: `runtime` is the per-period budget. When other DL tasks are blocked (non-contending), a running DL task consumes budget at rate `running_bw / this_bw` (`this_bw` = admitted sum, `running_bw` = contending sum) using a `1/2^20` fixed-point accumulator (`dl_budget_frac`). Exhausting the budget increments `dl_throttle_count`, unlinks the task from `s_dl_ready_list`, and parks it on the thread time wheel until its absolute deadline.
+- **Non-deferrable deadlines, replenishment, and miss accounting**: Blocking time counts against the deadline—waking before the deadline keeps residual budget, while waking past it refreshes a new job. Because GRUB reclaiming can leave residual budget at the deadline, every period boundary unconditionally starts a new job (`deadline += period`, budget refilled via `mini_os_dl_replenish_due`). Each tick sweeps `s_dl_all_list` (every live DL task, `+8 B` per TCB, `O(N_dl)` per tick, independent of `MINI_OS_TIMER`): any task—runnable, throttled, or parked—that reaches its deadline without calling `mini_os_deadline_job_finish()` increments `dl_miss_count` (hence every throttle also implies a miss) and invokes the optional `mini_os_dl_miss_hook_set(hook, param)` callback in SysTick ISR context (must be short and non-blocking).
+- **Explicit job completion**: A DL task **must** end each job with `mini_os_deadline_job_finish()` and **must never** pace periods with `mini_os_thread_delay_*()`. If called before the deadline, it increments `dl_finish_count`, runs the thread-context `mini_os_dl_finish_hook_set()` callback, and blocks on a per-task binary activation semaphore until the time wheel (or an early `give`) releases the next job at the period boundary; if called past the deadline, it records a miss instead.
+- **Counters, bandwidth updates, and lifecycle**:
+  - Per-thread counters are read via `mini_os_thread_get_dl_miss_count()`, `_get_dl_finish_count()`, and `_get_dl_throttle_count()`.
+  - `mini_os_deadline_thread_set_bandwidth(thread, runtime, period)` is permitted only while `BLOCKED` or `SUSPENDED` (`0` keeps the existing field), re-validates the 95% cap with rollback on failure, and applies at the next job without altering the current deadline.
+  - `mini_os_thread_delete(_static)` frees the activation semaphore and bandwidth share; `suspend` freezes remaining time to the deadline in `resume_time` and `resume` restores it.
 
 ---
 
 ## 3. Threads and Synchronization Primitives
 
-### 3.1 Semaphore (semaphore.c)
+### 3.1 Threads (`thread.c`)
 
-- Counting / binary semaphores, mutually convertible; `mini_os_semaphore_give_isr()` is the ISR-safe variant.
-- A parked `take` wakes with `MINI_OS_ERR_DEAD` when the semaphore is force-deleted (same as queues / event groups), so callers can tell "object gone" from "wait timed out".
+- **Dynamic and static creation / teardown**: `mini_os_thread_create()` allocates the TCB and stack from the kernel heap; `mini_os_thread_create_static()` uses caller-provided storage. Both `mini_os_thread_delete()` and `mini_os_thread_delete_static()` force-release held mutexes (`kill_held`) and drop in-flight sync references (`mini_os_wait_ref_t`); `delete_static` validates the caller buffers, handles both live threads and terminated corpses, and zeros the caller-owned TCB and stack so the storage can be reused immediately.
+- **Suspend and resume**: `mini_os_thread_suspend()` freezes the remaining ticks of a plain thread delay so `mini_os_thread_resume()` sleeps for the residual duration; suspending a thread blocked on a synchronization object cancels that wait instead.
+- **Cleanup callback**: `mini_os_thread_set_cleanup()` registers a per-thread callback invoked inside `mini_os_thread_exit()` (both on normal entry return and explicit `exit`).
+- **Optional detach / join (`MINI_OS_THREAD_DETACH`)**: off by default, every thread runs detached and the idle reaper reclaims terminated dynamic TCBs/stacks automatically. When enabled, `mini_os_thread_set_joinable()`, `mini_os_thread_join()`, and `mini_os_thread_detach()` manage corpse lifetime: a joinable state (or active `join`) pins the terminated TCB and `exit_retval` until collected or detached, after which the idle thread reaps it.
 
-### 3.2 Mutex (mutex.c) — priority / deadline inheritance (PI)
+### 3.2 Semaphore (`semaphore.c`)
 
-mini-os PI is a **per-thread tracking** model:
+- Counting and binary semaphores share one implementation, with `mini_os_semaphore_give_isr()` for ISR signaling.
+- Destroying a semaphore wakes parked takers with `MINI_OS_ERR_DEAD` (matching queues and event groups) so callers can distinguish object destruction from `MINI_OS_ERR_TIMEOUT`.
 
-- The owner saves the priority it had at lock time in `base_priority`, and every mutex it holds is chained into the thread's `hold_list` (via `mutex->hold_node`);
-- Effective priority = `min(base_priority, highest waiter priority among all held mutexes)`;
-- **Deadline inheritance (only when `MINI_OS_THREAD_EDF` / `MINI_OS_THREAD_DEADLINE` is compiled in)**: the owner also inherits the earliest absolute deadline among its waiters, kept in TCB `dl_deadline_inherit` (the own `dl_deadline_time` is left untouched, so CBS budget/period advance and throttling stay correct). The effective deadline = `min(dl_deadline_time, dl_deadline_inherit)` and orders both the EDF level list and the DL global list, so the owner is scheduled earlier;
-- **DL class promotion (`MINI_OS_THREAD_DEADLINE`)**: a priority boost alone cannot save a plain holder blocked by a DL waiter — the DL class outranks all 32 priority levels, so any ready DL task still preempts it. Therefore, as soon as `dl_deadline_inherit != 0`, the thread is **temporarily placed on the DL ready list** and takes part in global EDF at the inherited deadline (`mini_os_dl_scheduled()`). A promoted thread has no CBS reservation: it is never throttled, and its `dl_period` never reaches the bandwidth arithmetic or the period replenishment (that would divide by zero / loop forever);
-- **Chained propagation**: when A waits on B's lock and B on C's, both the priority and the deadline boost propagate up the `wait_mutex` back-pointers, with the depth bounded by `MINI_OS_MUTEX_PI_CHAIN_MAX` (cycle protection);
-- Dynamic priority change (`mini_os_thread_set_priority`) or own-deadline change (`mini_os_thread_set_deadline`) performs PI roll-back so it never conflicts with inherited state.
+### 3.3 Mutex (`mutex.c`) — Priority and Deadline Inheritance
 
-Other points:
+`mini-os` tracks inheritance per owner thread:
 
-- The mutex embeds a binary semaphore (`count = max = 1`) and supports recursive locking (`is_recursive` + depth, optional);
-- `mini_os_mutex_delete()` goes through `kill_waiters`: waiters get `wait_status = FALSE` (the upper layer sees a TIMEOUT-like result) and their `wait_mutex` back-pointers are cleared, preventing use-after-free.
+- **Priority inheritance**: locking records `base_priority` and links `mutex->hold_node` into the owner's `hold_list`; effective priority is `min(base_priority, highest waiter priority across held mutexes)`.
+- **Deadline inheritance (`MINI_OS_THREAD_EDF` / `MINI_OS_THREAD_DEADLINE`)**: the owner tracks the earliest waiter deadline in `dl_deadline_inherit` without modifying its own `dl_deadline_time` (preserving CBS accounting), ordering at `min(dl_deadline_time, dl_deadline_inherit)`.
+- **DL class promotion (`MINI_OS_THREAD_DEADLINE`)**: because `SCHED_DEADLINE` outranks all 32 fixed priorities, an ordinary owner with `dl_deadline_inherit != 0` is temporarily queued on `s_dl_ready_list` (`mini_os_dl_scheduled()`) without a CBS reservation (never throttled or replenished).
+- **Chained propagation and rollback**: priority and deadline boosts walk `wait_mutex` pointers up to `MINI_OS_MUTEX_PI_CHAIN_MAX` hops (bounding wait cycles); `mini_os_thread_set_priority()` and `mini_os_thread_set_deadline()` recompute effective values against `hold_list`.
+- **Structure and deletion**: embeds a binary semaphore with optional recursion (`is_recursive` + depth); `mini_os_mutex_delete()` wakes waiters as timeout-equivalent and clears their `wait_mutex` pointers.
 
-### 3.3 Event group (event.c, optional)
+### 3.4 Event Group (`event.c`, Optional)
 
-- 32-bit flags, OR / WHOLE (all-set) wait semantics, configurable auto-clear;
-- Switch: `MINI_OS_EVENT` (off by default, and nothing selects it — enable it by hand; see §7);
-- When off, `event.h`/`event.c` compile to nothing, and `event.c` is dropped from the source list entirely (not even an empty object file).
+- 32-bit event flags supporting `OR` and `WHOLE` (all-bits) waits with optional auto-clear.
+- Controlled by `MINI_OS_EVENT` (off by default; when disabled, `src/event.c` is excluded from the build).
 
 ---
 
 ## 4. Timers
 
-Implementation in `lib/mini-os/src/timer.c` (~450 lines). The core design is an **independent timer time wheel** (`s_timer_wheel`, never touches a TCB), decoupled from the thread wheel of §2.2:
+Implementation: `lib/mini-os/src/timer.c`. Timers run on an **independent timer wheel** (`s_timer_wheel`, no TCB dependency), decoupled from the thread wheel in §2.2:
 
-| Type | Callback context | Notes |
+| Type | Callback Context | Notes |
 | :--- | :--- | :--- |
-| HARD timer | Runs directly in tick/ISR context | Callbacks must be very short (respect the [fast_path.md](../../../docs/en/fast_path.md) red lines) |
-| SOFT timer | Runs in the dedicated service thread | Callbacks are queued on `s_soft_pending` |
+| `HARD` | Tick / ISR context | Must be brief and non-blocking (see [fast_path.md](../../../docs/en/fast_path.md)) |
+| `SOFT` | Dedicated service thread | Expired timers queue onto `s_soft_pending` |
 
-Service-thread details:
-
-- Static TCB + static stack (`MINI_OS_TIMER_THREAD_STACK_SIZE`, default 512 B), **spawned lazily** — created on the first SOFT timer start (the scheduler is not up during constructors, so a thread cannot be created there);
-- Priority `MINI_OS_PRIORITY - 2`: never preempts application work and never shares the lowest level with idle.
-
-Special wheel-insertion rule: when the target slot equals the currently serviced slot, insert at the **head** with an adjusted round, preventing a double trigger within the same tick; the callback is re-armed (periodic) or dis-armed (one-shot) **before** it runs, because the callback may stop/delete itself and the timer structure must not be touched after return.
+- **Service thread**: uses a static TCB and stack (`MINI_OS_TIMER_THREAD_STACK_SIZE`, default 512 B) at priority `MINI_OS_PRIORITY - 2`, spawned lazily on the first `SOFT` timer start after the scheduler is up.
+- **Wheel-insertion and re-arm order**: if the target slot equals the slot currently being serviced, the timer inserts at the **head** with an adjusted round to avoid firing twice in the same tick; timers are re-armed (periodic) or disarmed (one-shot) **before** invoking the callback so self-stop/delete inside the callback is safe.
 
 ---
 
 ## 5. Memory Management
 
-Implementation in `lib/mini-os/src/memory.c` (~840 lines) + `inc/mem_heap.h`:
+Implementation: `lib/mini-os/src/memory.c` and `inc/mem_heap.h`.
 
-- **Allocation model**: `malloc/free` style — first-fit search + split (only when the remainder ≥ header + 16 bytes) + **adjacent free-block coalescing** (free scans the whole list, O(n), but yields lower fragmentation);
-- **Double-free detection**: dual-value header magic — `0xA5A5A5A5` (ALLOC state) / `0x5A5A5A5A` (FREE state); double free / overrun corruption is immediately detectable;
-- **O(1) free-size query**: `free_size` is maintained incrementally;
-- **Heap source**: the linker script `lib/mini-os/mini-os-heap.ld` provides `__mini_os_heap_start` / `__mini_os_heap_end`; the heap sits between bss and the MSP stack and **does not count into bss** (important for the bss accounting in [memory_footprint.md](../../../docs/en/memory_footprint.md) §4);
-- **Optional slab**: fixed-size classes 16/32/64/128/256 (plus 512 with `MINI_OS_SLAB_LONG`), page size 2 KiB (power of two ≤ 64 KiB); pages are carved from the heap by `1/MINI_OS_SLAB_PROPORTION` (default 1/4), or served from an independent static region via `MINI_OS_SLAB_STATIC`; requests above the largest class fall through to the free list.
-
-> Unlike the other mini_tree backends: `mini_calloc/mini_free` (mini-os backend) use the mini-os own heap instead of libc, so the `rtt_heap`/`ucHeap`-style large bss arrays seen with RT-Thread/FreeRTOS do not exist here.
->
-> **The memory module is reusable standalone (bare-metal)**: `memory.c` has no scheduler/port dependency and can be compiled into a bare-metal firmware as a single file — with `CONFIG_OS_BARE_MINI_OS_MEM` (default off) the bare-metal backend's `mini_malloc/mini_calloc/mini_free` switch from the libc heap to the mini-os heap (only `memory.c` is compiled in, the whole kernel is not linked); with it off they keep using libc `malloc/calloc/free`. The heap zone comes from `__mini_os_heap_start/__mini_os_heap_end` (`INCLUDE lib/mini-os/mini-os-heap.ld`), taken over lazily on the first allocation (`mini_os_heap_ensure_init()`, idempotent), no `.init_array` traversal needed.
->
-> Concurrency: every alloc/free runs inside a **nestable interrupt-masked critical section** (`mini_os_irq_save/restore`) and never touches the native heap, so — unlike libc malloc — **an ISR allocating concurrently cannot corrupt the free list** (`mini_os_memory_alloc_isr/free_isr` are the same entry points). The lazy takeover `mini_os_heap_ensure_init()` itself is not ISR-safe: complete one allocation (or call it explicitly) in startup/thread context, and never do the first allocation from an ISR.
+- **Heap allocator**: first-fit search with block splitting (when remainder ≥ header + 16 B), full-list adjacent free-block coalescing on `free`, incremental O(1) `free_size` tracking, and dual-magic corruption/double-free detection (`0xA5A5A5A5` allocated, `0x5A5A5A5A` free).
+- **Linker-defined region**: `lib/mini-os/mini-os-heap.ld` defines `__mini_os_heap_start` and `__mini_os_heap_end` between `.bss` and the MSP stack, so **the heap does not inflate `.bss`** (unlike FreeRTOS `ucHeap` or RT-Thread `rtt_heap`).
+- **Optional slab allocator**: size classes 16/32/64/128/256 B (plus 512 B with `MINI_OS_SLAB_LONG`) in 2 KiB pages, backed either by `1 / MINI_OS_SLAB_PROPORTION` of the heap (default `1/4`) or a dedicated static buffer (`MINI_OS_SLAB_STATIC`); larger allocations fall back to the free list.
+- **Standalone bare-metal reuse & ISR safety**: `memory.c` has no scheduler dependency and can back bare-metal `mini_malloc`/`mini_calloc`/`mini_free` via `CONFIG_OS_BARE_MINI_OS_MEM`, initializing lazily on first allocation (`mini_os_heap_ensure_init()`). Allocations and frees guard the free list with `mini_os_irq_save/restore` and are ISR-safe once initialized—ensure the very first allocation (or an explicit `mini_os_heap_ensure_init()` call) runs in startup/thread context, never from an ISR.
 
 ---
 
 ## 6. Port Layer
 
-`lib/mini-os/arch/arm/cortex-m/port/` (`port.c` ~160 lines C + `port.S` ~510 lines assembly; `arch/risc-v/port` is an empty stub).
+Location: `lib/mini-os/arch/arm/cortex-m/port/` (`port.c` and `port.S`; `arch/risc-v/port/` is an unimplemented stub).
 
-### 6.1 SVC callback mechanism
+### 6.1 SVC Dispatch
 
-- The two globals `g_svc_cb` / `g_svc_arg` are read **directly by port.S** (hence not static); `mini_os_svc_set_callback()` installs them;
-- `mini_os_svc_get_num()` recovers the SVC immediate from the stacked frame: a Thumb SVC is 2 bytes wide, the stacked PC points after it, `[pc-2] = 0xDF` opcode, `[pc-1] = imm8`.
+- `g_svc_cb` and `g_svc_arg` are non-static globals read directly by `port.S` and configured via `mini_os_svc_set_callback()`.
+- `mini_os_svc_get_num()` extracts the 8-bit immediate from the stacked PC (`[pc - 2] = 0xDF`, `[pc - 1] = imm8`).
 
-### 6.2 CPUID probe (fail-fast)
+### 6.2 Fail-Fast CPUID Probe
 
-The port assembly is core-specific; a wrong core corrupts contexts directly. A startup constructor (priority 101) reads `SCB->CPUID` (0xE000ED00) bits[15:4] (part number) and compares it against `MINI_OS_ARCH`:
+Constructor `101` reads `SCB->CPUID` (`0xE000ED00`) bits `[15:4]` and halts immediately if the core does not match `MINI_OS_ARCH`:
 
-| part number | Core |
+| Part Number | Core |
 | :--- | :--- |
-| `0xC20` / `0xC60` | M0 / M0+ (ARMv6-M twins, accepted as a group) |
-| `0xC23` | M3 |
-| `0xC24` | M4 |
-| `0xC27` | M7 |
+| `0xC20` / `0xC60` | Cortex-M0 / M0+ (accepted together as ARMv6-M) |
+| `0xC23` | Cortex-M3 |
+| `0xC24` | Cortex-M4 |
+| `0xC27` | Cortex-M7 |
 
-On mismatch → halt in a loop (better to fail fast than to debug a corrupted PendSV).
+### 6.3 FPU and MSP Stack Sentinel
 
-### 6.3 FPU and stack sentinel
+- **FPU enable** (`MINI_OS_USE_FPU` on M4F/M7): constructor `100` enables full access to CP10/CP11 (`CPACR` + `dsb`/`isb`), and PendSV lazily saves/restores `s16–s31`.
+- **MSP stack sentinel** (`MINI_OS_STACK_OVERFLOW_CHECK`, default off): constructor `102` writes `0x060815` at `__mini_os_heap_end`; the idle loop verifies it each pass and halts on corruption.
 
-- **FPU enable** (M4F/M7 with `MINI_OS_USE_FPU`, on by default): constructor (priority 100) grants CPACR CP10/CP11 full access + `dsb/isb`, and must run before any thread; PendSV does a lazy s16-s31 save;
-- **MSP stack-overflow sentinel** (`MINI_OS_STACK_OVERFLOW_CHECK`, off by default): a constructor (priority 102) plants the magic `0x060815` at `__mini_os_heap_end` (the heap/MSP boundary, the first casualty of an overflow); the idle thread re-checks it every loop and halts on mismatch.
+### 6.4 Critical Sections
 
-### 6.4 Critical sections
-
-Two compile-time alternatives: PRIMASK full mask, or a BASEPRI threshold that only masks IRQs not higher than `MINI_OS_IRQ_MAX_SYSCALL_PRIORITY`. The the slot-pool critical sections use the nestable `mini_os_irq_save/restore`.
+Compile-time choice between `PRIMASK` (masks all maskable IRQs) and `BASEPRI` (M3/M4/M7; masks IRQs with NVIC priority ≥ `MINI_OS_IRQ_MAX_SYSCALL_PRIORITY`). Kernel and backend slot-pool critical sections use nestable `mini_os_irq_save/restore`.
 
 ---
 
 ## 7. Configuration System
 
-Every option resolves through the same **three-tier chain** (reference implementation in `inc/mini_config.h`):
+All options resolve through the three-tier chain in `inc/mini_config.h`:
 
-1. `CONFIG_<NAME>` — generated by mini_tree's Kconfig system (`config.h`);
-2. `MINI_OS_<NAME>` — predefined by an external build system (command-line `-D` or a parent project);
-3. Built-in default.
+1. `CONFIG_<NAME>` — Kconfig output (`config.h`)
+2. `MINI_OS_<NAME>` — external `-D` or parent-project definition
+3. Built-in default
 
-> **Note**: feature switches are always defined as `1`/`0`, so test with `#if`, never `#ifdef` (`#ifdef` is true for a disabled option too).
+> Feature switches are always defined as `1` or `0`; test them with `#if`, never `#ifdef`.
 
-### 7.1 Kconfig surface (`Kconfig.mini_tree`, all `depends on OS_MINI_OS`)
+### Kconfig Options (`Kconfig.mini_tree`, `depends on OS_MINI_OS`)
 
-| Option | Type / default | Notes |
+| Option | Type / Default | Notes |
 | :--- | :--- | :--- |
-| `MINI_OS_PRIORITY` | int / 32 | Number of priorities (smaller = higher), must be a multiple of 8; upper bound 32 (the bitmap is a single 32-bit word; ≥32 is UB) |
-| `MINI_OS_DEFAULT_SYSTICK` | int / 1000 | Tick rate in Hz (default 1 tick = 1 ms) |
-| `MINI_OS_CPU_CLOCK_HZ` | int / 72000000 | CPU clock, used to derive the SysTick reload |
-| `MINI_OS_TICK_WHEEL` | int / 32 | Thread time-wheel slot count (power of two) |
-| `MINI_OS_THREAD_MIN_STACK_SIZE` | int / 256 | Minimum thread stack (bytes) |
-| `MINI_OS_DEFAULT_IDLE_STACK_SIZE` | int / 256 | Idle thread stack |
-| `MINI_OS_TIMER` | bool / n | Software timer module (HARD callbacks in ISR, SOFT on the service thread); off by default — when off `timer.c` is not compiled and SysTick skips the tick |
-| `MINI_OS_TIMER_THREAD_STACK_SIZE` | int / 512 | SOFT-timer service thread stack (≥ min stack, multiple of 8; depends on `MINI_OS_TIMER`) |
-| `MINI_OS_TIME_SLICE` | bool / n | Round-robin time slicing (default: strict priority) |
-| `MINI_OS_EVENT` | bool / n | 32-bit event group (off by default, and nothing selects it — enable it by hand) |
-| `MINI_OS_THREAD_DETACH` | bool / n | detach/join (one switch, adds reclamation fields to every TCB) |
-| `MINI_OS_THREAD_EDF` | bool / n | Same-priority EDF (`mini_os_thread_set_deadline`); off = plain FIFO, no deadline comparison |
-| `MINI_OS_THREAD_DEADLINE` | bool / n | SCHED_DEADLINE class (global EDF + CBS + GRUB reclaiming + miss/throttle/finish counters); independent of EDF |
-| `MINI_OS_FIND_BY_NAME` | bool / n | By-name registries for threads/semaphores/mutexes |
-| `MINI_OS_LONG_TIME` | bool / n | 64-bit tick (via an extra wrap-around counter) |
-| `MINI_OS_STACK_OVERFLOW_CHECK` | bool / n | MSP stack sentinel (requires mini-os-heap.ld) |
-| `MINI_OS_USE_FPU` | bool / y | FPU context save (only visible on CM4F/CM7; do not turn off with hard-float) |
-| `MINI_OS_SPINLOCK`(+`_ATOMIC`/`_YIELD`/`_NUM`) | bool / y | Header-only spinlock (off → the unified interface falls back to IRQ masking); atomic mode is SMP-only |
-| `ARCH` | (no prompt) | mini-os architecture id (0=M0/M0+ 1=M3 2=M4 3=M7), derived automatically from `PLATFORM_ARM_*`, **must not be set by hand** |
-
-### 7.2 Deadline-scheduling switches (now in Kconfig, off by default)
-
-`MINI_OS_THREAD_EDF` / `MINI_OS_THREAD_DEADLINE` follow the same three-tier chain as the options above (`Kconfig.mini_tree` → generated `CONFIG_*` → `mini_config.h` → `MINI_OS_*`); both default to off and are independent. They can also be pre-defined as `MINI_OS_*` on the command line / in a parent project, or overridden through the `CONFIG_*` in `config.h`.
-
-> See §2.5 for the semantics and APIs.
+| `MINI_OS_PRIORITY` | `int` / `32` | Priority count (multiple of 8, max 32; smaller = higher) |
+| `MINI_OS_DEFAULT_SYSTICK` | `int` / `1000` | Tick rate in Hz |
+| `MINI_OS_CPU_CLOCK_HZ` | `int` / `72000000` | CPU clock in Hz for SysTick reload calculation |
+| `MINI_OS_TICK_WHEEL` | `int` / `32` | Thread time-wheel slots (power of two) |
+| `MINI_OS_THREAD_MIN_STACK_SIZE` | `int` / `256` | Minimum thread stack size in bytes |
+| `MINI_OS_DEFAULT_IDLE_STACK_SIZE` | `int` / `256` | Idle thread stack size in bytes |
+| `MINI_OS_TIMER` | `bool` / `n` | Software timer module (`src/timer.c` and SysTick hook omitted when `n`) |
+| `MINI_OS_TIMER_THREAD_STACK_SIZE` | `int` / `512` | `SOFT` timer thread stack (≥ min stack, 8-byte aligned; depends on `MINI_OS_TIMER`) |
+| `MINI_OS_TIME_SLICE` | `bool` / `n` | Same-priority round-robin time slicing |
+| `MINI_OS_EVENT` | `bool` / `n` | 32-bit event groups (`src/event.c` omitted when `n`) |
+| `MINI_OS_THREAD_DETACH` | `bool` / `n` | Thread `detach`/`join` support (adds corpse fields to TCB) |
+| `MINI_OS_THREAD_EDF` | `bool` / `n` | Same-priority EDF ordering (§2.5 A) |
+| `MINI_OS_THREAD_DEADLINE` | `bool` / `n` | Global `SCHED_DEADLINE` class (§2.5 B) |
+| `MINI_OS_FIND_BY_NAME` | `bool` / `n` | Name registries for threads, semaphores, and mutexes |
+| `MINI_OS_LONG_TIME` | `bool` / `n` | 64-bit tick counter |
+| `MINI_OS_STACK_OVERFLOW_CHECK` | `bool` / `n` | MSP stack sentinel (requires `mini-os-heap.ld`) |
+| `MINI_OS_USE_FPU` | `bool` / `y` | Lazy FPU context save on CM4F/CM7 (keep enabled under hard-float ABI) |
+| `MINI_OS_SPINLOCK` (+ `_ATOMIC`/`_YIELD`/`_NUM`) | `bool` / `y` | Header-only spinlock (falls back to IRQ masking when off; `_ATOMIC` is SMP-only) |
+| `ARCH` | *(derived)* | Core ID (`0`=M0/M0+, `1`=M3, `2`=M4, `3`=M7) derived from `PLATFORM_ARM_*`; **do not set manually** |
 
 ---
 
 ## 8. Integration with mini_tree
 
-### 8.1 Selecting the backend
+### 8.1 Selecting the Backend
 
-`CONFIG_OS_MINI_OS=y` (`make menuconfig`, or edit `.config` by hand and re-configure). Constraints:
+Enable `CONFIG_OS_MINI_OS=y` via `menuconfig` (or `.config` + reconfigure):
 
-- `depends on !PLATFORM_RISCV && !PLATFORM_ESP32` — Cortex-M only;
-- `select USB_TUSB_OS_NONE` — TinyUSB does not run on mini-os (no mini-os backend for the USB stack yet);
-- Event groups are not on the select chain: `MINI_OS_EVENT` is off by default; enable it in menuconfig when you need event semantics (symmetric with `FREERTOS_EVENT_GROUPS` / `RTTHREAD_EVENT`).
+- `depends on !PLATFORM_RISCV && !PLATFORM_ESP32` (Cortex-M only).
+- `select USB_TUSB_OS_NONE` (TinyUSB has no `mini-os` OSAL port yet).
+- `MINI_OS_EVENT` and `MINI_OS_TIMER` default to `n` and are not auto-selected; enable them explicitly when needed.
 
-### 8.2 Board wiring (mandatory)
+### 8.2 Mandatory Board Wiring
 
-| Wiring point | Requirement |
+| Hook | Requirement |
 | :--- | :--- |
 | `SysTick_Handler` | Forward to `mini_os_systick_handler()` |
-| `PendSV_Handler` | Forward to `pendsv_handler()` (**lowercase**, symbol lives in port.S) |
-| Linker script | `#include` `lib/mini-os/mini-os-heap.ld` providing `__mini_os_heap_start` / `__mini_os_heap_end` |
-| Startup flow | Must iterate `.init_array` (satisfied by default on GCC/Clang) — the kernel self-initializes via constructors (heap/registries/idle/sentinel) |
+| `PendSV_Handler` | Forward to `pendsv_handler()` (**lowercase**, defined in `port.S`) |
+| Linker script | Include `lib/mini-os/mini-os-heap.ld` for `__mini_os_heap_start` / `__mini_os_heap_end` |
+| Startup code | Run `.init_array` constructors (standard on GCC/Clang) for kernel self-initialization |
 
-### 8.3 backend mapping notes (`core/src/mini_backend_mini_os.c`)
+### 8.3 Backend Shim Notes (`core/src/mini_backend_mini_os.c`)
 
-| Topic | Semantics |
+| Topic | Behavior |
 | :--- | :--- |
-| Priorities | mini-os: smaller number = higher priority (same as RT-Thread, **opposite of FreeRTOS**); by convention each OS backend keeps its native kernel semantics |
-| Error codes | `MINI_OS_ERR_*` is **bit-for-bit identical** to `MINI_ERR_*` (the alias and fallback branches are now equivalent), so it passes through at zero cost; only `MINI_OS_ERR_AGAIN` (non-blocking contention / full-empty queue) is semantically mapped to `MINI_ERR_TIMEOUT` |
-| ISR mode | `*_isr` calls never switch context; `mini_yield_from_isr()` forwards to `mini_os_schedule_yield_isr()` |
-| Object pool | Mutexes/semaphores embed kernel objects statically + an `mini_slot` slot pool; pool critical sections use `mini_os_irq_save/restore` |
-| Scheduler start | `mini_scheduler_start()` first lazily boots the kernel (`schedule_init` + idle thread + SysTick), then starts the scheduler |
-| Locking before the scheduler | Before the scheduler starts, `mini_os_thread_get_current()` is NULL and the kernel's `mini_os_mutex_lock` returns `MINI_OS_ERR_INVAL` unconditionally (a mutex needs an owner — not even a free lock is granted); the shim lets lock/unlock through during that window so early-boot `device_lock` behaves the same as on the FreeRTOS / bare-metal backends |
-| Scheduler freeze | mini-os has no global suspend-all API; `mini_sched_freeze()` degrades to IRQ masking (same one-way freeze semantics as `mini_backend_bare`) |
+| Priorities | Native `mini-os` numbering kept (`0` = highest, opposite of FreeRTOS) |
+| Error codes | `MINI_OS_ERR_*` matches `MINI_ERR_*` bit-for-bit; only `MINI_OS_ERR_AGAIN` maps to `MINI_ERR_TIMEOUT` |
+| ISR wake-ups | `*_isr` calls never switch context directly; `mini_yield_from_isr()` calls `mini_os_schedule_yield_isr()` |
+| Object pool | Static kernel objects backed by a `mini_slot` pool guarded by `mini_os_irq_save/restore` |
+| Scheduler start | `mini_scheduler_start()` lazily initializes the scheduler, idle thread, and SysTick before starting |
+| Pre-scheduler locks | Kernel mutexes reject locks while `current == NULL`; the shim treats pre-scheduler lock/unlock as no-ops so early `device_lock` works uniformly across backends |
+| Scheduler freeze | `mini_sched_freeze()` masks interrupts (one-way freeze, matching `mini_backend_bare`) |
 
-### 8.4 Build integration
+### 8.4 Build Integration
 
-The root build `add_subdirectory(lib/mini-os)` in `lib/CMakeLists.txt` when `OS_BACKEND=MINI_OS`; mini-os' own CMakeLists declares `project(... C ASM)` (the only kernel library in-tree that does not rely on the root project enabling ASM; by contrast, rtthread used to silently drop `context_gcc.S` for lack of `enable_language(ASM)` — fixed). The event-group source file is compiled in conditionally based on `CONFIG_MINI_OS_EVENT` from `.config`; when off, not even an object file is produced.
+When `OS_BACKEND=MINI_OS`, `lib/CMakeLists.txt` adds `lib/mini-os`, which declares `project(mini-os C ASM)` directly and conditionally compiles `src/event.c` and `src/timer.c` from `.config` (`CONFIG_MINI_OS_EVENT=y`, `CONFIG_MINI_OS_TIMER=y`).
 
 ---
 
 ## 9. Measured Memory Footprint
 
-Full methodology and the four-backend comparison: [memory_footprint.md](../../../docs/en/memory_footprint.md) §4 (arm-none-eabi-gcc 13.3.1, minimal firmware + `--gc-sections`). mini-os rows (text/data/bss, bytes):
+Benchmark setup and four-backend comparison: [memory_footprint.md](../../../docs/en/memory_footprint.md) §4 (`arm-none-eabi-gcc` 13.3.1, minimal firmware with `--gc-sections`, `text / data / bss` in bytes):
 
-| Configuration | newlib-nano | full newlib |
+| Configuration | `newlib-nano` | Full `newlib` |
 | :--- | :--- | :--- |
-| mini-os C | 14245 / 120 / 2620 | 38776 / 1772 / 2664 |
-| mini-os C++ (historical, backend removed) | 14381 / 128 / 3016 | 38912 / 1780 / 3064 |
+| `mini-os` | `14245 / 120 / 2620` | `38776 / 1772 / 2664` |
 
-- **Smallest text** of the four backends (~3 KB less than FreeRTOS, ~3.6 KB less than RT-Thread, nano figures);
-- **Smallest bss, and it does not grow with heap config**: the heap lives in a linker region and does not count into bss (FreeRTOS `ucHeap` 8 KiB / RT-Thread `rtt_heap` 32 KiB both land in bss); even excluding configurable heaps, the framework bss is 2620 B (C) — clearly below the others;
-- The C++ system backend (formerly `SYSTEM_CPP`) has been removed; the system layer is now pure C. The C++ row above is historical (it once cost +136 text / +396 bss over C, nano figures).
+- **Smallest `text`**: ~3 KB smaller than FreeRTOS and ~3.6 KB smaller than RT-Thread (`newlib-nano`).
+- **Smallest `bss`, independent of heap size**: the heap lives in its own linker region outside `.bss` (whereas FreeRTOS `ucHeap` and RT-Thread `rtt_heap` reside in `.bss`), leaving framework `.bss` at 2620 B.
 
 ---
 
 ## 10. Standalone Build
 
-mini-os can be built standalone (own `project()`, default `-mcpu=cortex-m3`, overridable via `MINI_OS_MCU`):
+`mini-os` builds standalone as `libmini-os.a` (default `-mcpu=cortex-m3`, overridable via `-DMINI_OS_MCU=...`, GCC/Clang + Ninja):
 
 ```sh
 cd lib/mini-os
@@ -344,7 +301,7 @@ cmake --preset Debug
 cmake --build --preset Debug
 ```
 
-The output is the static library `libmini-os.a`. Standalone builds have no `.config`; the event group falls back to the built-in defaults in `mini_config.h`. Note the kernel uses GNU extensions — GCC/Clang toolchains only.
+Without a parent `.config`, optional modules (`event.c`, `timer.c`) compile into the archive and header switches fall back to `inc/mini_config.h` defaults.
 
 ---
 
@@ -352,6 +309,6 @@ The output is the static library `libmini-os.a`. Standalone builds have no `.con
 
 - [memory_footprint.md](../../../docs/en/memory_footprint.md) — four-backend memory benchmark (§4)
 - [backend_switching.md](../../../docs/en/backend_switching.md) — OS backend switching and semantic differences
-- [fast_path.md](../../../docs/en/fast_path.md) — HARD-timer / ISR callback red lines
-- [patterns.md](../../../docs/en/patterns.md) — mini_tree key mechanisms (xtask/time-slice bare-metal counterparts)
-- `lib/mini-os/README.md` — official kernel feature list and three-tier configuration notes
+- [fast_path.md](../../../docs/en/fast_path.md) — `HARD` timer and ISR callback constraints
+- [patterns.md](../../../docs/en/patterns.md) — `mini_tree` execution patterns
+- [`README.md`](../README.md) — quick overview and three-tier configuration summary

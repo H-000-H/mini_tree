@@ -380,6 +380,50 @@ bool mini_queue_receive_from_isr(mini_queue_t *queue, void *item, bool *px_yield
  * 不能改成"首次创建任务时惰性自举": system_init.h 的时序是 pre_os_init ->
  * start_tasks (创建框架任务) -> scheduler_start, 任务先于调度器创建, 所以内核
  * 数据结构必须更早就绪。161 位于驱动池(160)与下半部池(170)之间。 */
+/* -------------------------------------------------------------------------- */
+/* 平台一致性预检                                                              */
+/* -------------------------------------------------------------------------- */
+/* mini-os 的 port 在构造器 101 里比对 CPUID partno：CONFIG_PLATFORM_ARM_* 选错
+ * （比如 M7 芯片选了 CM4F）就是静默死循环，表现成"上电毫无输出"。
+ * 这里抢在它前面（100）先查一次，把"编译按哪种核、芯片是什么核"交给板级钩子；
+ * 默认钩子仍然停机，板级可以覆盖成打印后再停。 */
+MINI_WEAK void mini_tree_platform_mismatch(const char *expect, uint32_t partno)
+{
+	MINI_IGNORE_RESULT(expect);
+	MINI_IGNORE_RESULT(partno);
+	for (;;) {
+	}
+}
+
+__attribute__((constructor(100))) static void mini_os_platform_precheck(void)
+{
+	const uint32_t partno = (*(volatile uint32_t *)0xE000ED00u >> 4) & 0xFFFu;
+	const char    *expect;
+
+#if defined(CONFIG_PLATFORM_ARM_CM0)
+	/* M0 (0xC20) 与 M0+ (0xC60) 共用一份 port */
+	if ((partno == 0xC20u) || (partno == 0xC60u))
+		return;
+	expect = "Cortex-M0 (CONFIG_PLATFORM_ARM_CM0)";
+#elif defined(CONFIG_PLATFORM_ARM_CM3)
+	if (partno == 0xC23u)
+		return;
+	expect = "Cortex-M3 (CONFIG_PLATFORM_ARM_CM3)";
+#elif defined(CONFIG_PLATFORM_ARM_CM4F)
+	if (partno == 0xC24u)
+		return;
+	expect = "Cortex-M4F (CONFIG_PLATFORM_ARM_CM4F)";
+#elif defined(CONFIG_PLATFORM_ARM_CM7)
+	if (partno == 0xC27u)
+		return;
+	expect = "Cortex-M7 (CONFIG_PLATFORM_ARM_CM7)";
+#else
+	return; /* 非 Cortex-M 平台由 mini-os 自己的 NOTSUPP 路径处理 */
+#endif
+
+	mini_tree_platform_mismatch(expect, partno);
+}
+
 mini_pre_execution(MINI_PRE_EXEC_PRIO_SCHEDULER) static void mini_backend_kernel_boot(void)
 {
 	/* schedule_init 目前无失败路径, 忽略返回值 (构造函数无处返回错误码) */

@@ -1,7 +1,7 @@
 /**
  * @file task_utils.h
  * @author H-000-H
- * @brief 板级任务创建工具 (封装 OSAL 的薄包装)
+ * @brief 板级任务创建工具 (对内部可移植层的薄包装)
  * @copyright SPDX-License-Identifier: Apache-2.0
  */
 

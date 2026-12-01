@@ -147,6 +147,7 @@ board_driver_probe_all()
   → SysTick_Handler → hal_systick_irq_handler() + x_scheduler_tick(+tick_delay)  ← ISR 内，仅此而已
 
 非 ARM（RISC-V）无 SysTick，hal_systick_init 返回 NOTSUPP，RISC-V 板必须在 DTS 配 chosen。
+两条路都不可用时 xscheduler_start() 返回失败码（NOTSUPP / INVAL），调用方需自行处理。
 → mini_time_ms() 直接读 scheduler.tick_count                     ← 全局统一时钟
 ```
 

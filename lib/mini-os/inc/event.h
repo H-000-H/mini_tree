@@ -1,7 +1,7 @@
 ﻿/**
  * @file event.h
  * @author H-000-H
- * @brief Event group definition
+ * @brief Event group API (32-bit flags, OR/WHOLE match modes)
  * @copyright SPDX-License-Identifier: Apache-2.0
  */
 #ifndef EVENT_H
@@ -25,127 +25,101 @@ typedef enum mini_os_event_type
     MINI_OS_EVENT_OR_TYPE,
 } mini_os_event_type_t;
 typedef struct mini_os_event_group mini_os_event_group_t;
-/**
- * @brief Event group definition
- * @note waiters are parked on wait_list via their wait_node; each waiter's
- *       expected mask lives on its TCB (wait_mask), so several threads can
- *       wait for different masks at once
- */
+
+/** @brief Event group descriptor (per-waiter mask is stored in TCB wait_mask). */
 struct mini_os_event_group
 {
-    mini_os_uint32_t     event;         /**< Event flags */
-    mini_os_list_t       wait_list;     /**< Wait list */
-    mini_os_event_type_t event_type;    /**< the whole bit be used by event group or use only the 32 bit */
-    mini_os_bool_t       is_auto_clear; /**< is clear by self */
-    mini_os_obj_t        obj;           /**< storage ownership + in-flight user count */
+    mini_os_uint32_t     event;         /**< Active 32-bit flag word */
+    mini_os_list_t       wait_list;     /**< Threads blocked in wait() */
+    mini_os_event_type_t event_type;    /**< Match mode: WHOLE (all bits) or OR (any bit) */
+    mini_os_bool_t       is_auto_clear; /**< MINI_OS_TRUE to clear matched bits on wake */
+    mini_os_obj_t        obj;           /**< Object lifecycle and reference count */
 };
 
 /**
- * @brief Create an event group
- * @param[in] event_id initial event flags
- * @param[in] type event group type (WHOLE or OR)
- * @return mini_os_event_group_t* Event group
+ * @brief Allocate and initialize an event group (auto-clear enabled by default).
+ * @param[in] event_id Initial flag word.
+ * @param[in] type Match mode (MINI_OS_EVENT_WHOLE_TYPE or MINI_OS_EVENT_OR_TYPE).
+ * @return Event group handle, or MINI_OS_NULL on allocation failure.
  */
 mini_os_event_group_t* mini_os_event_group_create(mini_os_uint32_t event_id, mini_os_event_type_t type);
 
 /**
- * @brief Create an event group statically
- * @param[in,out] event_group Event group
- * @param[in] event_id initial event flags
- * @param[in] type event group type (WHOLE or OR)
- * @return mini_os_event_group_t* Event group
+ * @brief Initialize an event group over caller-provided storage (auto-clear enabled).
+ * @param[out] event_group Caller-provided descriptor storage.
+ * @param[in] event_id Initial flag word.
+ * @param[in] type Match mode (MINI_OS_EVENT_WHOLE_TYPE or MINI_OS_EVENT_OR_TYPE).
+ * @return @p event_group on success, or MINI_OS_NULL if NULL.
  */
 mini_os_event_group_t* mini_os_event_group_create_static(mini_os_event_group_t* event_group, mini_os_uint32_t event_id, mini_os_event_type_t type);
 
 /**
- * @brief Delete a heap-created event group and free its memory
- * @param[in] event_group Event group
- * @return MINI_OS_OK on success; MINI_OS_ERR_INVAL on invalid arguments;
- *         MINI_OS_ERR_REJECT while API calls are still in flight, unless
- *         mini_os_event_group_enable_kill() was called;
- *         MINI_OS_ERR_NOTSUPP for statically created groups
- * @note thread context only; once destroy is requested the descriptor is
- *       reclaimed when the last in-flight user leaves, and later calls fail
- *       with MINI_OS_ERR_REJECT
+ * @brief Delete a heap-allocated event group.
+ * @param[in] event_group Target event group.
+ * @return MINI_OS_OK, MINI_OS_ERR_INVAL, MINI_OS_ERR_NOTSUPP (static storage), or
+ *         MINI_OS_ERR_REJECT (in-flight calls without kill enabled).
+ * @note Reclaimed when the last in-flight call exits. With kill enabled, parked
+ *       waiters wake with MINI_OS_ERR_DEAD.
  */
 mini_os_err_t mini_os_event_group_delete(mini_os_event_group_t* event_group);
 
 /**
- * @brief Allow the delete path to force parked waiters out
- * @param[in,out] event_group Event group
- * @return MINI_OS_OK on success; MINI_OS_ERR_INVAL on invalid arguments
- * @note once armed, mini_os_event_group_delete() no longer refuses a group with
- *       waiters: they are unlinked and their mini_os_event_group_wait() returns
- *       MINI_OS_ERR_DEAD
+ * @brief Allow delete to abort parked waiters with MINI_OS_ERR_DEAD.
+ * @param[in,out] event_group Target event group.
+ * @return MINI_OS_OK or MINI_OS_ERR_INVAL.
  */
 mini_os_err_t mini_os_event_group_enable_kill(mini_os_event_group_t* event_group);
 
 /**
- * @brief Set event group
- * @param[in,out] event_group Event group
- * @param[in] event Event flags
- * @return mini_os_err_t Error code
- * @note WHOLE type replaces all flags, OR type sets the given bits; every
- *       waiter whose mask becomes satisfied is woken; thread context only
- *       (triggers a yield on wake; use the _isr variant from ISR context)
+ * @brief Update event flags (WHOLE replaces, OR sets bits) and wake satisfied waiters.
+ * @param[in,out] event_group Target event group.
+ * @param[in] event Flag word to apply.
+ * @return MINI_OS_OK, MINI_OS_ERR_INVAL, or MINI_OS_ERR_REJECT.
  */
 mini_os_err_t mini_os_event_group_set(mini_os_event_group_t* event_group, mini_os_uint32_t event);
 
 /**
- * @brief Set event group from ISR context (never blocks, never yields)
- * @param[in,out] event_group Event group
- * @param[in] event Event flags
- * @return mini_os_err_t Error code
- * @note WHOLE type replaces all flags, OR type sets the given bits; wakes
- *       every satisfied waiter but does NOT trigger the context switch, so
- *       call mini_os_schedule_yield_isr() once at the end of the ISR (same
- *       pattern as the queue ISR API)
+ * @brief Update event flags from ISR context.
+ * @param[in,out] event_group Target event group.
+ * @param[in] event Flag word to apply.
+ * @return Same status codes as mini_os_event_group_set().
+ * @note Defers context switch; call mini_os_schedule_yield_isr() before exiting the ISR.
  */
 mini_os_err_t mini_os_event_group_set_isr(mini_os_event_group_t* event_group, mini_os_uint32_t event);
 
 /**
- * @brief Get event group
- * @param[in] event_group Event group
- * @param[out] event Event flags
- * @return mini_os_err_t Error code
+ * @brief Read current event flags.
+ * @param[in] event_group Target event group.
+ * @param[out] event Receives the current flag word.
+ * @return MINI_OS_OK, MINI_OS_ERR_INVAL, or MINI_OS_ERR_REJECT.
  */
 mini_os_err_t mini_os_event_group_get(mini_os_event_group_t* event_group, mini_os_uint32_t* event);
 
 /**
- * @brief Clear event group
- * @param[in,out] event_group Event group
- * @param[in] event Event flags to clear
- * @return mini_os_err_t Error code
+ * @brief Clear specified event bits.
+ * @param[in,out] event_group Target event group.
+ * @param[in] event Bitmask of flags to clear.
+ * @return MINI_OS_OK, MINI_OS_ERR_INVAL, or MINI_OS_ERR_REJECT.
  */
 mini_os_err_t mini_os_event_group_clear(mini_os_event_group_t* event_group, mini_os_uint32_t event);
 
 /**
- * @brief Configure whether satisfied bits are auto-cleared
- * @param[in,out] event_group Event group
- * @param[in] is_auto_clear MINI_OS_TRUE = consume the satisfied bits on a
- *            successful wait (auto-clear); MINI_OS_FALSE = keep the bits and
- *            clear them manually with mini_os_event_group_clear()
- * @return mini_os_err_t Error code
- * @note both create functions default to auto-clear (MINI_OS_TRUE)
+ * @brief Enable or disable automatic clearing of matched bits on a successful wait.
+ * @param[in,out] event_group Target event group.
+ * @param[in] is_auto_clear MINI_OS_TRUE to consume matched bits, MINI_OS_FALSE to retain them.
+ * @return MINI_OS_OK, MINI_OS_ERR_INVAL, or MINI_OS_ERR_REJECT.
  */
 mini_os_err_t mini_os_event_group_set_auto_clear(mini_os_event_group_t* event_group, mini_os_bool_t is_auto_clear);
 
 /**
- * @brief Wait (blocking) for event flags of an event group
- * @param[in,out] event_group Event group
- * @param[in] mask event flags to wait for (> 0)
- * @param[in] timeout_tick 0 = non-blocking, ((mini_os_tick_t)-1) = block until
- *            the mask is satisfied, otherwise block up to timeout_tick ticks
- * @param[out] out_event on success receives the bits of mask that were set
- *            (MINI_OS_NULL when the caller does not need them)
- * @return MINI_OS_OK when the mask is satisfied; MINI_OS_ERR_INVAL on invalid
- *         arguments; MINI_OS_ERR_AGAIN when non-blocking and not satisfied;
- *         MINI_OS_ERR_TIMEOUT when the finite timeout expires; MINI_OS_ERR_DEAD
- *         when the group was destroyed while waiting; MINI_OS_ERR_REJECT when
- *         the group is already destroyed on entry
- * @note OR type: any bit of mask set satisfies the wait; WHOLE type: all bits
- *       of mask must be set; with auto-clear enabled the satisfied bits are
- *       consumed by the waiter
+ * @brief Wait for event flags matching @p mask.
+ * @param[in,out] event_group Target event group.
+ * @param[in] mask Non-zero bitmask to wait for (all bits in WHOLE mode, any bit in OR mode).
+ * @param[in] timeout_tick 0 (non-blocking), MINI_OS_WAIT_FOREVER, or max ticks to block.
+ * @param[out] out_event Optional pointer receiving matched bits of @p mask (may be MINI_OS_NULL).
+ * @return MINI_OS_OK, MINI_OS_ERR_INVAL, MINI_OS_ERR_AGAIN (unmatched and timeout 0),
+ *         MINI_OS_ERR_TIMEOUT, MINI_OS_ERR_DEAD (deleted while parked), or
+ *         MINI_OS_ERR_REJECT (already destroyed).
  */
 mini_os_err_t mini_os_event_group_wait(mini_os_event_group_t* event_group, mini_os_uint32_t mask, mini_os_tick_t timeout_tick, mini_os_uint32_t* out_event);
 

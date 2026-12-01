@@ -36,7 +36,7 @@ The bare-metal backend (`CONFIG_OS_BARE`) picks one scheduler from the "bare-met
 - **Cooperative** (default, `XTASK_COOP`) — `time_slice/task/xtask_coop.c`, round-robin time slices, non-preemptive.
 - **Preemptive** (`XTASK_PREEMPT`) — `time_slice/task/xtask_preempt.c`, N+1 linked-list multi-priority (grouped priority + CLZ lookup; delayable / sleepable / preemptible; precise WFI to the earliest deadline when idle); **finished & compilable.**
 
-The public surface is `core/include/mini_backend.h`. Business code and VFS should depend on this header only.
+`core/include/mini_backend.h` is an **internal portability layer**, not a public API: it only lets in-tree code (board / VFS / bus / core / system / net) be dispatched at compile time across the four backends. Application code should use the backend's native interface instead (xtask / mini-os / FreeRTOS / RT-Thread) — it is semantically complete and does not get flattened by a thin abstraction.
 
 Current `lib/` state: **mini-os (in-tree), FreeRTOS (v11.3.0), RT-Thread (v5.3.0), and ETL** are vendored; TinyUSB / lwIP are config-time FetchContent, and the rest (littlefs, FatFs, MultiButton, MCUBoot, coreMQTT, LVGL, u8g2, FlashDB, SFUD, EasyFlash, EasyLogger) are link-time FetchContent (`mini_tree_link_*`).
 

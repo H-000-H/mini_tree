@@ -1,10 +1,10 @@
 /**
  * @file system_init.c
  * @author H-000-H
- * @brief system init 实现
- * @note system_init (C 实现) — 两阶段启动流程
- * @note Phase 1 (Pre-OS): 关中断 → bootloop 检查 → IWDG → 设备树 → EventBus
- * @note Phase 2 (Start-Tasks): 驱动探测 → TWDT → scrubber → seal EventBus → AMP 副核
+ * @brief 系统初始化与调度启动实现
+ * @note  mini_tree_init()                : Phase 1 + Phase 2 初始化, EventBus 保持可订阅
+ * @note  mini_tree_start()               : 封禁 EventBus + 开中断后返回, 用户自管调度
+ * @note  mini_tree_start_with_schedule() : 封禁 EventBus + 框架自动启动后端调度/裸机主循环
  * @copyright SPDX-License-Identifier: Apache-2.0
  */
 
@@ -25,13 +25,8 @@
 #include "system_wdt.h"
 
 #include "compiler_compat_poison.h"
-#if defined(CONFIG_OS_BARE)
+#if defined(CONFIG_OS_BARE) && !defined(CONFIG_XTASK_NONE)
 #include "xtask.h"
-#elif defined(CONFIG_OS_FREERTOS)
-#include "FreeRTOS.h"
-#include "task.h"
-#elif defined(CONFIG_OS_RTTHREAD)
-#include <rtthread.h>
 #endif
 #ifdef CONFIG_USB
 void usb_bus_task(void); /* TinyUSB 事件轮询 (声明见 bus/usb/usb_bus.h) */
@@ -41,7 +36,7 @@ void usb_bus_task(void); /* TinyUSB 事件轮询 (声明见 bus/usb/usb_bus.h) *
 /* 启动期全局中断控制 */
 /* -------------------------------------------------------------------------- */
 #if defined(__ARM_ARCH_7EM__) || defined(__CORTEX_M) || defined(__ARM_ARCH_6M__) || \
-	defined(__ARM_ARCH_8M_BASE__)
+	defined(__ARM_ARCH_8M_BASE__) || defined(__ARM_ARCH_8M_MAIN__)
 #define IRQ_DISABLE() __asm__ volatile("cpsid i" ::: "memory")
 #define IRQ_ENABLE() __asm__ volatile("cpsie i" ::: "memory")
 #elif defined(__riscv)
@@ -58,7 +53,7 @@ void usb_bus_task(void); /* TinyUSB 事件轮询 (声明见 bus/usb/usb_bus.h) *
 
 static const char *tag = "SysInit";
 
-/*禁止全局构造函数偷跑 */
+/* 框架 Phase 1 完成标记 (对外只读状态位) */
 volatile bool system_os_initialized = false;
 
 #ifndef SYSTEM_IWDG_TIMEOUT_MS
@@ -78,11 +73,31 @@ volatile bool system_os_initialized = false;
 #endif
 
 /**
- * @brief Phase1 Pre-OS 初始化
+ * @brief 启动收口: 确保 EventBus 已启动、广播 EVENT_SYS_READY 并冻结订阅表 (幂等)
+ * @note  放在业务对象创建之后、调度器/中断放行之前, 保证 mini_tree_init() 返回后
+ *        业务侧仍可调用 event_bus_subscribe()。
+ */
+static void system_finalize_boot(void)
+{
+	static bool finalized = false;
+
+	if (finalized)
+		return;
+	finalized = true;
+
+#ifdef CONFIG_EVENT_BUS
+	event_bus_start();
+	MINI_IGNORE_RESULT(event_bus_post(EVENT_SYS_READY, 0));
+	event_bus_seal();
+#endif
+}
+
+/**
+ * @brief Phase 1 Pre-OS 初始化
  */
 void mini_tree_pre_os_init(void)
 {
-	IRQ_DISABLE(); /* 关全局中断 — ISR 不得在框架就绪前触发 */
+	IRQ_DISABLE(); /* 关全局中断: 防止 probe 期间外设 ISR 在框架就绪前抢跑 */
 	MT_LOG_INFO(tag, "=== mini_tree Phase 1: Pre-OS Init ===");
 
 	if (!safe_state_check_bootloop()) {
@@ -114,7 +129,7 @@ void mini_tree_pre_os_init(void)
 }
 
 /**
- * @brief Phase2 启动任务
+ * @brief Phase 2 驱动探测与框架任务启动 (不封禁 EventBus, 留给业务初始化阶段订阅)
  */
 void mini_tree_start_tasks(void)
 {
@@ -138,13 +153,6 @@ void mini_tree_start_tasks(void)
 
 	safe_state_clear_bootloop();
 
-#ifdef CONFIG_EVENT_BUS
-	MINI_IGNORE_RESULT(event_bus_post(EVENT_SYS_READY, 0));
-
-	/* 封表: 此后 subscribe() 全部失败, 分派侧无锁遍历只读表 */
-	event_bus_seal();
-#endif
-
 #if CONFIG_CPU_CORES > 1
 	/* AMP: 启动副核心 (Core 1 跑 hal_cpu_baremetal_entry) */
 	hal_cpu_secondary_startup();
@@ -163,31 +171,21 @@ void mini_tree_system_loop(void)
 	system_wdt_feed_iwdg();
 #endif
 #ifdef CONFIG_VIRQ
-	interrupt_bottom_half_poll(); /**< 执行下半部队列 (裸机 + OS 后端均需轮询) */
+	interrupt_bottom_half_poll();
 #endif
 #if defined(CONFIG_EVENT_BUS) && defined(CONFIG_OS_BARE)
-	MINI_IGNORE_RESULT(event_bus_poll()); /**< 裸机排空并分发 EventBus 队列 */
+	MINI_IGNORE_RESULT(event_bus_poll());
 #endif
 #ifdef CONFIG_USB
-	usb_bus_task(); /**< TinyUSB 事件轮询 (枚举 / CDC 收发推进) */
+	usb_bus_task();
 #endif
-#ifdef CONFIG_OS_BARE
-	x_scheduler_poll(); /**< 裸机调度器轮询 (coop/preempt 各实现同名函数) */
+#if defined(CONFIG_OS_BARE) && !defined(CONFIG_XTASK_NONE)
+	x_scheduler_poll();
 #endif
 }
 
 /**
- * @brief 系统初始化完成, 释放全局中断
- */
-void system_init_complete(void)
-{
-	IRQ_ENABLE();
-}
-
-/**
- * @brief 一步完成框架初始化 (调度器仍未启动)
- * @details 三段固定顺序: 板级前置 -> 设备树驱动注册 -> 框架任务,
- *          各工程不必再抄一遍这串调用
+ * @brief 一步完成框架初始化 (调度器未启动, EventBus 未封表)
  */
 void mini_tree_init(void)
 {
@@ -197,32 +195,51 @@ void mini_tree_init(void)
 }
 
 /**
- * @brief 释放全局中断并启动后端调度器 (正常不返回)
- * @details 后端入口按编译配置选择; 若某个后端意外返回, 退化到裸机
- *          super-loop 继续跑框架任务, 而不是让 CPU 跑飞
+ * @brief 完成收尾并释放全局中断后返回, 由调用方自行启动调度或进入主循环
  */
 void mini_tree_start(void)
 {
-	system_init_complete();
+	system_finalize_boot();
+	IRQ_ENABLE();
+}
 
-#if defined(CONFIG_OS_MINI_OS)
-	(void)mini_scheduler_start();
-#elif defined(CONFIG_OS_FREERTOS)
-	vTaskStartScheduler();
-#elif defined(CONFIG_OS_RTTHREAD)
-	rt_system_scheduler_start();
-#elif defined(CONFIG_OS_BARE)
-#if defined(CONFIG_SYSTEM_START_OWNS_LOOP) && CONFIG_SYSTEM_START_OWNS_LOOP
-	xscheduler_start(); /* 明确要求框架接管主循环: 启动 xtask 调度, 不返回 */
-#else
-	/* 纯裸机默认行为: 主循环归用户, 这里只把中断放开就交还控制权,
-	 * 用户自己 while (1) { ... } , 需要框架任务时调 mini_tree_system_loop() */
+/**
+ * @brief 收尾并释放全局中断 (兼容保留, 等价于 mini_tree_start)
+ */
+void system_init_complete(void)
+{
+	mini_tree_start();
+}
+
+/**
+ * @brief 收尾并由框架自动启动后端调度器 / 接管裸机主循环 (正常不返回, ESP-IDF 除外)
+ * @note  RTOS 内核在切换至首个线程时自行原子开中断, 此处不在调度器启动前提前裸开中断,
+ *        避免 PSP 未就绪窗口被外设 ISR 抢入; 若调度器意外返回则兜底进入 super-loop。
+ */
+void mini_tree_start_with_schedule(void)
+{
+	system_finalize_boot();
+
+#if defined(ESP_PLATFORM)
+	/* ESP-IDF: app_main 已运行在 FreeRTOS 任务中, 放开中断后直接交还 */
+	IRQ_ENABLE();
 	return;
+#elif defined(CONFIG_OS_BARE)
+#if !defined(CONFIG_XTASK_NONE)
+	mt_err_t sched_ret = xscheduler_start();
+	if (sched_ret != MINI_OK)
+		MT_LOG_ERROR(tag,
+			     "xscheduler_start failed (%d): no tick source (SysTick absent and no "
+			     "scheduler-tim in DTS), tasks will never run",
+			     (int)sched_ret);
 #endif
+	IRQ_ENABLE();
+#else
+	MINI_IGNORE_RESULT(mini_scheduler_start());
+	IRQ_ENABLE();
 #endif
 
-	for (;;)
-	{
+	for (;;) {
 		mini_tree_system_loop();
 	}
 }

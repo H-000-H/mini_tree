@@ -1,0 +1,24 @@
+set(COMMON_COMPONENT_NAME common_component)
+
+set(COMMON_COMPONENT_SRC
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/test-assert.cc
+)
+
+set(COMMON_COMPONENT_INC
+    ${CMAKE_CURRENT_SOURCE_DIR}/inc
+)
+
+set(COMMON_COMPONENT_HEADS
+    ${CMAKE_CURRENT_SOURCE_DIR}/inc/test-assert.hh
+    ${CMAKE_CURRENT_SOURCE_DIR}/inc/test-case.hh
+    ${CMAKE_CURRENT_SOURCE_DIR}/inc/hw-spin.hh
+)
+
+add_library(${COMMON_COMPONENT_NAME} STATIC
+    ${COMMON_COMPONENT_SRC}
+    ${COMMON_COMPONENT_HEADS}
+)
+
+target_include_directories(${COMMON_COMPONENT_NAME} PUBLIC
+    ${COMMON_COMPONENT_INC}
+)

@@ -1,24 +1,18 @@
 /**
  * @file spinlock.h
  * @author H-000-H
- * @brief Header-only spinlock (two modes, selected by MINI_OS_SPINLOCK_ATOMIC)
- * @note Off by default (MINI_OS_SPINLOCK = 0): when off, this header defines no
- *       entity at all. Enable it with CONFIG_MINI_OS_SPINLOCK=1 (injected from
- *       config/Kconfig) or by predefining it externally.
- * @note Atomic mode (MINI_OS_SPINLOCK_ATOMIC = 1): TAS spinning for multi-core /
- *       cross-core use. Not reentrant - recursive locking self-deadlocks - and
- *       the critical section must be extremely short. The retry path is a plain
- *       delay + schedule_yield by default; CONFIG_MINI_OS_SPINLOCK_YIELD=1 turns
- *       on the for-yield polling loop.
- * @note Single-core mode (default): IRQ-masked critical section + nesting count,
- *       equivalent to a reentrant critical-section lock.
+ * @brief Header-only spinlock (compiled only when MINI_OS_SPINLOCK == 1).
+ * @details Two modes selected by MINI_OS_SPINLOCK_ATOMIC:
+ *  - Atomic (SMP, 1): non-reentrant TAS spinlock; pauses (or polls MINI_OS_SPINLOCK_NUM
+ *    iterations when MINI_OS_SPINLOCK_YIELD == 1) and yields on contention.
+ *  - Single-core (default, 0): reentrant IRQ-masked critical section with nesting count.
  * @copyright SPDX-License-Identifier: Apache-2.0
  */
 #ifndef SPINLOCK_H
 #define SPINLOCK_H
 #include <mini_config.h>
 
-#if MINI_OS_SPINLOCK /* default 0: compiled only with CONFIG_MINI_OS_SPINLOCK=1 (or an external predefinition) */
+#if MINI_OS_SPINLOCK
 #ifdef __cplusplus
 extern "C"
 {
@@ -33,18 +27,13 @@ typedef struct mini_os_spinlock mini_os_spinlock_t;
 struct mini_os_spinlock
 {
 #if MINI_OS_SPINLOCK_ATOMIC
-    mini_os_atomic_int8_t locked; /**< 0 = unlocked, 1 = locked (atomic mode) */
+    mini_os_atomic_int8_t locked; /**< 0 = unlocked, 1 = locked */
 #else
-    mini_os_irq_t   irq;  /**< interrupt state saved at the outermost lock (single-core mode) */
-    mini_os_uint8_t nest; /**< nesting depth (single-core mode) */
+    mini_os_irq_t   irq;  /**< interrupt state saved at outermost lock */
+    mini_os_uint8_t nest; /**< nesting depth */
 #endif /* MINI_OS_SPINLOCK_ATOMIC */
 };
 
-/**
- * @brief Initialize a spinlock
- * @param[in] spinlock spinlock to initialize
- * @return MINI_OS_OK on success; MINI_OS_ERR_INVAL when the argument is NULL
- */
 MINI_OS_STATIC_INLINE mini_os_err_t mini_os_spinlock_init(mini_os_spinlock_t* spinlock)
 {
     if (spinlock == MINI_OS_NULL)
@@ -59,13 +48,9 @@ MINI_OS_STATIC_INLINE mini_os_err_t mini_os_spinlock_init(mini_os_spinlock_t* sp
 }
 
 /**
- * @brief Acquire the lock
- * @param[in] spinlock target spinlock
- * @return MINI_OS_OK on success (atomic mode: possibly only after spinning/yielding)
- * @note Atomic mode TAS convention: TRUE means the lock was already taken; the
- *       loop exits only once the lock is acquired (FALSE). Single-core mode is
- *       reentrant (nesting count) and saves the interrupt restore point at the
- *       outermost level.
+ * @brief Acquire spinlock.
+ * @note In atomic mode, TEST_AND_SET returns non-zero while already held; single-core
+ *       mode is reentrant and records the restore state only at nest == 0.
  */
 MINI_OS_STATIC_INLINE mini_os_err_t mini_os_spinlock_lock(mini_os_spinlock_t* spinlock)
 {
@@ -74,38 +59,33 @@ MINI_OS_STATIC_INLINE mini_os_err_t mini_os_spinlock_lock(mini_os_spinlock_t* sp
 #if MINI_OS_SPINLOCK_ATOMIC
     while (MINI_OS_ATOMIC_TEST_AND_SET(&spinlock->locked, MINI_OS_ACQUIRE))
     {
-#if MINI_OS_SPINLOCK_YIELD /* default 0: with for-yield off, a plain delay + schedule_yield is enough */
+#if MINI_OS_SPINLOCK_YIELD
         mini_os_uint32_t i;
 
         for (i = 0; i < MINI_OS_SPINLOCK_NUM; i++)
         {
             if (MINI_OS_ATOMIC_LOAD(&spinlock->locked, MINI_OS_RELAXED) == 0)
-                break;       /* looks released: go back to the TAS retry */
-            mini_os_pause(); /* spin-wait hint (port.S: yield instruction) */
+                break;
+            mini_os_pause();
         }
 #else
-        mini_os_pause(); /* plain delay (port.S: yield instruction), no polling */
-#endif                                  /* MINI_OS_SPINLOCK_YIELD */
-        (void)mini_os_schedule_yield(); /* yield the CPU so the lock holder is not starved */
+        mini_os_pause();
+#endif /* MINI_OS_SPINLOCK_YIELD */
+        (void)mini_os_schedule_yield();
     }
 #else
     {
         mini_os_irq_t irq = mini_os_irq_save();
 
         if (spinlock->nest == 0u)
-            spinlock->irq = irq; /* only the outermost level needs to remember the restore point */
+            spinlock->irq = irq;
         spinlock->nest++;
     }
 #endif /* MINI_OS_SPINLOCK_ATOMIC */
     return MINI_OS_OK;
 }
 
-/**
- * @brief Release the lock
- * @param[in] spinlock target spinlock
- * @return MINI_OS_OK on success; MINI_OS_ERR_INVAL when the argument is NULL or
- *         the lock is not held (single-core mode)
- */
+/** Release spinlock (returns MINI_OS_ERR_INVAL in single-core mode if unheld). */
 MINI_OS_STATIC_INLINE mini_os_err_t mini_os_spinlock_unlock(mini_os_spinlock_t* spinlock)
 {
     if (spinlock == MINI_OS_NULL)
@@ -114,7 +94,7 @@ MINI_OS_STATIC_INLINE mini_os_err_t mini_os_spinlock_unlock(mini_os_spinlock_t* 
     MINI_OS_ATOMIC_STORE(&spinlock->locked, 0, MINI_OS_RELEASE);
 #else
     if (spinlock->nest == 0u)
-        return MINI_OS_ERR_INVAL; /* unlock without a matching lock */
+        return MINI_OS_ERR_INVAL;
     spinlock->nest--;
     if (spinlock->nest == 0u)
         mini_os_irq_restore(spinlock->irq);
@@ -122,12 +102,6 @@ MINI_OS_STATIC_INLINE mini_os_err_t mini_os_spinlock_unlock(mini_os_spinlock_t* 
     return MINI_OS_OK;
 }
 
-/**
- * @brief Report whether the spinlock is held
- * @param[in] spinlock target spinlock
- * @param[out] locked receives the result: MINI_OS_TRUE = held
- * @return MINI_OS_OK on success; MINI_OS_ERR_INVAL when an argument is NULL
- */
 MINI_OS_STATIC_INLINE mini_os_err_t mini_os_spinlock_is_locked(mini_os_spinlock_t* spinlock, mini_os_bool_t* locked)
 {
     if (spinlock == MINI_OS_NULL || locked == MINI_OS_NULL)
