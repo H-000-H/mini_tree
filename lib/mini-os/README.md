@@ -15,7 +15,7 @@ architecture means adding one assembly file — the scheduler and synchronisatio
 
 | Subsystem | What is supported |
 | :--- | :--- |
-| Scheduler | 32-level priority preemption; round-robin time slicing among equal priorities (optional); ready bitmap + CTZ for O(1) next-thread selection; layered tick wheel; deadline scheduling (optional) |
+| Scheduler | priority 0 is the **highest** (smaller wins, RT-Thread style), `MINI_OS_PRIORITY - 1` (31) is the idle thread, valid range `0..31`; 32-level priority preemption; round-robin time slicing among equal priorities (optional); ready bitmap + CTZ for O(1) next-thread selection; layered tick wheel; deadline scheduling (optional) |
 | Thread | dynamic / static creation; suspend / resume; runtime priority change (with PI roll-back); `yield`; tick / millisecond / absolute-tick delays; exit cleanup callback; dedicated idle thread and idle hook; detach / join (optional, one switch) |
 | Semaphore | counting / binary; `give` / `take` plus `*_isr` variants; `kill` support — a parked taker wakes with `MINI_OS_ERR_DEAD` |
 | Mutex | recursive (optional); priority / deadline inheritance with chained propagation; `kill_held` force-releases the locks of a deleted thread |

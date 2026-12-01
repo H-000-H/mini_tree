@@ -238,6 +238,9 @@ mini_os_uint32_t mini_os_tick_until(mini_os_uint32_t deadline);
  *       blocking a DL task does NOT release it
  */
 mini_os_err_t mini_os_dl_bandwidth_reserve(mini_os_tick_t runtime, mini_os_tick_t period);
+/** @brief Link/unlink a real DL task into the scheduler's all-task list (used by thread.c) */
+void mini_os_dl_all_list_add(mini_os_thread_t* thread);
+void mini_os_dl_all_list_remove(mini_os_thread_t* thread);
 
 /**
  * @brief Release the DL bandwidth reserved by a task that is going away

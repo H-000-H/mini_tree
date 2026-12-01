@@ -82,7 +82,7 @@ Thread delays / sync timeouts use a layered time wheel (`s_wheel[MINI_OS_TICK_WH
 
 | Entity | Priority | Notes |
 | :--- | :--- | :--- |
-| idle thread | `MINI_OS_PRIORITY - 1` | Fixed lowest level; also patrols the MSP stack sentinel |
+| idle thread | `MINI_OS_PRIORITY - 1` (= 31) | Fixed lowest level; also patrols the MSP stack sentinel. Priority numbering is RT-Thread style: **0 = highest**, `MINI_OS_PRIORITY-1` = lowest, legal user range `0..MINI_OS_PRIORITY-1` |
 | SOFT timer service thread | `MINI_OS_PRIORITY - 2` | One step above idle (never shares the lowest level), spawned lazily |
 | FPU-enable constructor | 100 | `0-100` reserved for system constructors, runs first |
 | CPUID probe constructor | 101 | See §6 |
@@ -109,7 +109,17 @@ mini-os has two independent deadline-scheduling facilities, each behind its own 
 
 **B. SCHED_DEADLINE class (`MINI_OS_THREAD_DEADLINE`, Linux-like)**
 
-- `mini_os_deadline_thread_create(_static)(name, stack_size, deadline, period, runtime, entry, param)`;
+- `mini_os_deadline_thread_create(_static)(name, stack_size, deadline, period, runtime, entry, param)` —
+  parameters follow the Linux constraint **`0 < runtime <= deadline <= period`**, anything else returns
+  `MINI_OS_NULL` at create time and `MINI_OS_ERR_INVAL` from `mini_os_deadline_thread_set_bandwidth()`;
+- **miss accounting**: a task that reaches its absolute deadline without calling
+  `mini_os_deadline_job_finish()` increments `dl_miss_count`, whether it is runnable **or parked**.
+  The tick sweep walks `s_dl_all_list` — every real DL task, linked once at create and unlinked at
+  teardown — instead of the ready list, so a task that sleeps (or blocks forever) through its deadline
+  is still reported. Blocking time counts against the deadline (non-deferrable CBS); the DL class
+  outranks every priority level, so it is the strict one. Cost: one extra list node per TCB (`+8 B`,
+  only with `MINI_OS_THREAD_DEADLINE`) and O(N_dl) per tick (8 DL tasks at 1 kHz ≈ 0.1% CPU), with no
+  dependency on `MINI_OS_TIMER`;
 - **the class sits above all 32 priorities**: DL threads live on a separate global ready list `s_dl_ready_list` and are **not reflected in the `g_priority` bitmap**; within the class they are selected by global EDF (earliest absolute deadline); `priority` does not affect DL ordering itself (Linux ignores `rt_priority` too), but it **is used by mutex priority inheritance** — so the DL placeholder priority is the **highest** (`0`, like Linux's `MAX_DL_PRIO-1`), not the lowest: with the lowest value a DL waiter could not boost its blocker at all;
 - **CBS (budget enforcement)**: `runtime` is the per-period budget; when it is spent the thread is throttled (unlinked and parked in the thread time wheel for the time left), and at its absolute deadline a new job starts (`deadline += period`, budget refilled);
 - **non-deferrable**: blocking time counts against the deadline; waking before the deadline keeps the residual budget, while waking after it starts a new job (wake refresh);

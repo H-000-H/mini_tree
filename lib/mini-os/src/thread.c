@@ -229,6 +229,7 @@ static mini_os_err_t mini_os_thread_init(mini_os_thread_t* thread, const char* n
     thread->dl_miss_count = 0u;
     thread->dl_finish_count = 0u;
     thread->dl_throttle_count = 0u;
+    mini_os_list_init(&thread->dl_all_node);
 #endif
 
     return MINI_OS_OK;
@@ -242,8 +243,10 @@ static mini_os_err_t mini_os_thread_init(mini_os_thread_t* thread, const char* n
  */
 static void mini_os_dl_thread_release(mini_os_thread_t* thread)
 {
-    if (thread != MINI_OS_NULL && thread->sched_policy == MINI_OS_SCHED_DEADLINE)
-        mini_os_dl_bandwidth_release(thread->dl_run_time, (mini_os_tick_t)thread->dl_period);
+    if (thread == MINI_OS_NULL || thread->sched_policy != MINI_OS_SCHED_DEADLINE)
+        return; /* not a DL task: nothing reserved, nothing linked */
+    mini_os_dl_bandwidth_release(thread->dl_run_time, (mini_os_tick_t)thread->dl_period);
+    mini_os_dl_all_list_remove(thread);
 }
 
 /**
@@ -303,6 +306,7 @@ static mini_os_err_t mini_os_deadline_thread_init(mini_os_thread_t* thread, mini
     thread->dl_miss_count = 0u;
     thread->dl_finish_count = 0u;
     thread->dl_throttle_count = 0u;
+    mini_os_dl_all_list_add(thread); /* visible to the tick sweep, ready or parked */
     return MINI_OS_OK;
 }
 #endif /* MINI_OS_THREAD_DEADLINE */

@@ -51,6 +51,9 @@ static mini_os_list_t s_wheel[MINI_OS_TICK_WHEEL];
  * @note the DL class sits above every priority level, so it has its own list and is
  *       deliberately NOT reflected in the g_priority bitmap; see mini_os_schedule_switch() */
 static mini_os_list_t s_dl_ready_list;
+/** @brief Every real DL task, ready or parked: the tick sweep walks it so a
+ *         deadline missed while blocked is still accounted for */
+static mini_os_list_t s_dl_all_list;
 
 /**
  * @brief Does a thread belong to the DL ready list?
@@ -198,6 +201,7 @@ mini_os_err_t mini_os_schedule_init(void)
         mini_os_list_init(&s_wheel[i]);
 #if MINI_OS_THREAD_DEADLINE
     mini_os_list_init(&s_dl_ready_list);
+    mini_os_list_init(&s_dl_all_list);
     s_dl_this_bw = 0u;
     s_dl_running_bw = 0u;
 #endif
@@ -399,7 +403,16 @@ mini_os_err_t mini_os_add_thread_to_ready_running_list(mini_os_thread_t* thread)
              * (deadline advanced by whole periods, budget refilled) instead of
              * resuming with an expired deadline */
             if ((mini_os_int32_t)((mini_os_tick_t)g_global_tick - thread->dl_deadline_time) >= 0)
+            {
+                /* A parked task is not on the DL ready list, so the tick sweep
+                 * cannot see its deadline go by. Account for it here, otherwise
+                 * a sleeping DL task could slip past every deadline unnoticed -
+                 * the DL class outranks every priority level, so it must be the
+                 * strict one: no job_finish means the job overran */
+                if (thread->dl_job_done == MINI_OS_FALSE)
+                    mini_os_dl_report_miss(thread);
                 mini_os_dl_new_job(thread, g_global_tick);
+            }
         }
         mini_os_dl_list_insert(thread);
         if (thread->sched_policy == MINI_OS_SCHED_DEADLINE)
@@ -546,6 +559,35 @@ static void mini_os_dl_new_job(mini_os_thread_t* thread, mini_os_uint32_t now)
 }
 
 /**
+ * @brief Link a real DL task into the all-task list
+ * @param[in] thread DL thread being created
+ * @note called once from mini_os_deadline_thread_init(); the node stays linked
+ *       while the task is parked, so the tick sweep can see its deadline too
+ */
+void mini_os_dl_all_list_add(mini_os_thread_t* thread)
+{
+    mini_os_irq_t irq = mini_os_irq_save();
+
+    mini_os_list_tail(&thread->dl_all_node, &s_dl_all_list);
+    mini_os_irq_restore(irq);
+}
+
+/**
+ * @brief Unlink a DL task from the all-task list
+ * @param[in] thread DL thread going away
+ * @note called from mini_os_dl_thread_release(), i.e. on every teardown path
+ *       (normal exit, live delete, static delete); removing an already
+ *       initialised-but-unlinked node is a no-op
+ */
+void mini_os_dl_all_list_remove(mini_os_thread_t* thread)
+{
+    mini_os_irq_t irq = mini_os_irq_save();
+
+    mini_os_list_remove(&thread->dl_all_node);
+    mini_os_irq_restore(irq);
+}
+
+/**
  * @brief Start a new job for every contending DL thread whose deadline was reached
  * @details the whole ready list is scanned: it is ordered by the effective
  *          deadline, so a thread boosted by an inherited deadline may sit ahead
@@ -563,20 +605,32 @@ static void mini_os_dl_replenish_due(void)
     mini_os_list_t*  node;
     mini_os_list_t*  next;
 
-    for (node = s_dl_ready_list.next; node != &s_dl_ready_list; node = next)
+    for (node = s_dl_all_list.next; node != &s_dl_all_list; node = next)
     {
-        mini_os_thread_t* thread = mini_os_container_of(node, mini_os_thread_t, list_node);
+        mini_os_thread_t* thread  = mini_os_container_of(node, mini_os_thread_t, dl_all_node);
+        mini_os_bool_t    on_ready;
 
-        next = node->next; /* captured first: the re-insert below re-links nodes */
+        next = node->next; /* captured first: a re-insert below re-links nodes */
         if (thread->sched_policy != MINI_OS_SCHED_DEADLINE)
             continue; /* promoted holder: no CBS job, its own deadline is not a boundary */
         if ((mini_os_int32_t)((mini_os_tick_t)now - thread->dl_deadline_time) < 0)
             continue; /* own deadline still ahead: the job is not due yet */
-        mini_os_list_remove(&thread->list_node);
+
+        /* A parked task keeps its TCB on this list but its list_node belongs to
+         * the wait list / time wheel, so only a contending task may be re-linked
+         * into the DL ready list. A parked one still gets the miss and the new
+         * job: blocking time counts against the deadline (non-deferrable CBS),
+         * and the DL class outranks every priority level, so a task that sleeps
+         * through its deadline must be reported here rather than on wake. */
+        on_ready = (mini_os_bool_t)(thread->state == MINI_OS_THREAD_STATE_READY ||
+                                    thread->state == MINI_OS_THREAD_STATE_RUNNING);
         if (thread->dl_job_done == MINI_OS_FALSE)
-            mini_os_dl_report_miss(thread); /* still runnable at its deadline: the job overran */
+            mini_os_dl_report_miss(thread); /* deadline reached without job_finish */
+        if (on_ready != MINI_OS_FALSE)
+            mini_os_list_remove(&thread->list_node);
         mini_os_dl_new_job(thread, now);
-        mini_os_dl_list_insert(thread);
+        if (on_ready != MINI_OS_FALSE)
+            mini_os_dl_list_insert(thread);
     }
 }
 

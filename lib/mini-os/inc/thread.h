@@ -114,6 +114,7 @@ struct mini_os_thread
     mini_os_uint32_t       dl_miss_count;                       /**< DEADLINE: deadlines missed so far */
     mini_os_uint32_t       dl_finish_count;                     /**< DEADLINE: jobs finished via mini_os_deadline_job_finish() */
     mini_os_uint32_t       dl_throttle_count;                   /**< DEADLINE: times the budget ran out (throttled) */
+    mini_os_list_t         dl_all_node;                          /**< DEADLINE: links every real DL task into s_dl_all_list (ready or parked) so a deadline missed while blocked is still counted */
 #endif
 #if MINI_OS_TIME_SLICE
     mini_os_tick_t init_tick_num;                               /**< Initial tick for time-slice */
@@ -450,6 +451,10 @@ mini_os_err_t mini_os_thread_get_user_data(mini_os_thread_t* thread, mini_os_use
  * @param[in] cleanup Cleanup function run inside mini_os_thread_exit() (MINI_OS_NULL = clear)
  * @param[in] arg Argument passed to cleanup
  * @return MINI_OS_OK on success, MINI_OS_ERR_INVAL when thread is MINI_OS_NULL
+ * @note the hook runs only when the thread exits through its entry (or
+ *       mini_os_thread_exit()); a thread removed with mini_os_thread_delete()
+ *       is torn down without running it, because that path must stay bounded
+ *       and cannot execute arbitrary user code
  */
 mini_os_err_t mini_os_thread_set_cleanup(mini_os_thread_t* thread, void (*cleanup)(void*), void* arg);
 
