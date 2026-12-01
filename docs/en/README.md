@@ -73,6 +73,7 @@
 | [debug_monitor.md](debug_monitor.md) | Logging, generated artifacts, clangd |
 | [keil_integration.md](keil_integration.md) | Keil Studio (supported) / µVision (not recommended) · IDE |
 | [problem_summary.md](problem_summary.md) | Historical problem timeline |
+| [../../test/TEST.md](../../test/TEST.md) | Renode integration tests: build, reproduce, per-case coverage |
 
 ### Planning & Index
 

@@ -306,10 +306,23 @@ if(MINI_TREE_USB)
         "${MINI_TREE_DIR}/vfs/usb")
 endif()
 
-# ETL：优先板级 FetchContent / managed；若本地 lib/etl 存在则加入 include（兑底）
+# ETL：ESP 组件里没有 FetchContent 的 etl 目标，必须给出一条真实头路径。
+# 注意不能用 FetchContent —— 组件依赖分析阶段是 `cmake -P` 脚本模式，
+# FetchContent 里的 define_property 在脚本模式会直接报错。
+# 顺序：vendor 的 lib/etl → 环境变量 MINI_TREE_ETL_LOCAL_DIR → 报错并给出提示。
 set(_ETL_INC "")
 if(IS_DIRECTORY "${MINI_TREE_DIR}/lib/etl/include")
     set(_ETL_INC "${MINI_TREE_DIR}/lib/etl/include")
+elseif(DEFINED ENV{MINI_TREE_ETL_LOCAL_DIR} AND IS_DIRECTORY "$ENV{MINI_TREE_ETL_LOCAL_DIR}/include")
+    set(_ETL_INC "$ENV{MINI_TREE_ETL_LOCAL_DIR}/include")
+elseif(DEFINED MINI_TREE_ETL_LOCAL_DIR AND IS_DIRECTORY "${MINI_TREE_ETL_LOCAL_DIR}/include")
+    set(_ETL_INC "${MINI_TREE_ETL_LOCAL_DIR}/include")
+else()
+    message(FATAL_ERROR
+        "ESP 组件需要 ETL 头文件（system_cpp / event_bus 依赖）。三种给法任选其一：\n"
+        "  1) 把 ETL vendor 到 <mini-tree>/lib/etl（需含 include/etl）\n"
+        "  2) export MINI_TREE_ETL_LOCAL_DIR=/path/to/etl 再 idf.py build\n"
+        "  3) idf.py -DMINI_TREE_ETL_LOCAL_DIR=/path/to/etl build")
 endif()
 
 idf_component_register(

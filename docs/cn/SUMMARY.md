@@ -5,7 +5,7 @@
 | 项 | 内容 |
 | :--- | :--- |
 | **读者** | 所有人（尤其首次接入者） |
-| **相关** | [docs/cn/README.md](README.md)（全量索引） · [README.md](../README.md)（仓库入口） |
+| **相关** | [docs/cn/README.md](README.md)（全量索引） · [README.md](../README.md)（仓库入口） · [test/TEST.md](../../test/TEST.md)（集成测试：构建与复现） |
 
 ---
 

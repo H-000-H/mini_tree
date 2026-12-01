@@ -73,6 +73,7 @@
 | [debug_monitor.md](debug_monitor.md) | 日志、生成物、clangd |
 | [keil_integration.md](keil_integration.md) | Keil Studio（支持）/ µVision（不推荐）· IDE |
 | [problem_summary.md](problem_summary.md) | 历史问题轴 |
+| [../../test/TEST.md](../../test/TEST.md) | Renode 集成测试：构建完整工程、复现全量/筛选、逐用例覆盖说明 |
 
 ### 规划与索引
 

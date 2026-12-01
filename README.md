@@ -148,9 +148,9 @@ The `main` branch keeps the full ESP-IDF build path (`cmake/esp_idf.cmake`, `Kco
   ```
   或在工程目录执行 / or run `idf.py add-dependency "h-000-h/mini_tree"` in the project directory to let `idf-component-manager` 自动拉取 / fetch it automatically.
 
-注册表上的 `h-000-h/mini-tree` 组件就是从 `esp` 分支同一份源码树打包发布的：组件包与分支逐文件对应，唯一的差别是打包时按 `idf_component.yml` 的 `files.exclude` 省掉了 ESP-IDF 已内置的 RTOS 内核（FreeRTOS / RT-Thread / mini-os）与 FetchContent 依赖。两边都是下载即可用 —— 无需额外移植或补齐板级文件。/ The `h-000-h/mini-tree` component on the registry is packaged from the very same source tree as the `esp` branch: files map one-to-one, the only difference being that packaging drops the RTOS kernels (FreeRTOS / RT-Thread / mini-os) and FetchContent deps that ESP-IDF already provides, per `files.exclude` in `idf_component.yml`. Either way it works right after download — no extra porting and no missing board-level files.
+注册表上的 `h-000-h/mini-tree` 组件直接从 `main` 源码树打包：ESP-IDF 支持已内置在 `main`（`CMakeLists.txt` 的 `if(ESP_PLATFORM)` 分支 + `cmake/esp_idf.cmake`），按 `idf_component.yml` 的 `files.exclude` 省掉 ESP-IDF 已内置的 RTOS 内核（FreeRTOS / RT-Thread / mini-os）与 FetchContent 依赖。原来的 `esp` / `espidf-branch` 分支已删除，不需要单独 checkout。/ The `h-000-h/mini-tree` component on the registry is packaged directly from `main`: ESP-IDF support lives in `main` (`if(ESP_PLATFORM)` in `CMakeLists.txt` plus `cmake/esp_idf.cmake`), with RTOS kernels and FetchContent deps that ESP-IDF already provides dropped per `files.exclude`. The old `esp` / `espidf-branch` branches are gone — no separate checkout needed.
 
-ESP 完整移植指南见 `esp` 分支的 `docs/` 或 / See the `esp` branch `docs/` or [getting_started.md](docs/en/getting_started.md) §4.2 for the full ESP porting guide.
+ESP 组件需要 ETL 头文件（system_cpp / event_bus 依赖）：可 vendor 到 `lib/etl`，或构建前 `export MINI_TREE_ETL_LOCAL_DIR=/path/to/etl`。完整移植指南见 [getting_started.md](docs/en/getting_started.md) §4.2。/ The ESP component needs ETL headers: vendor them at `lib/etl`, or set `MINI_TREE_ETL_LOCAL_DIR` before building. Full porting guide: [getting_started.md](docs/en/getting_started.md) §4.2.
 
 ---
 
@@ -170,6 +170,7 @@ Root keeps only entry & legal files; all topics live in [`docs/`](docs/en/README
 | 移植板级 / Port a board | [docs/en/device_tree_porting.md](docs/en/device_tree_porting.md) · [docs/en/driver_guide.md](docs/en/driver_guide.md) |
 | 编写应用 / Write apps | [docs/en/service_spec.md](docs/en/service_spec.md) · [docs/en/peripherals.md](docs/en/peripherals.md) |
 | 查找文件 / Find files | [docs/en/file_index.md](docs/en/file_index.md) |
+| 跑集成测试 / Run integration tests | [test/TEST.md](test/TEST.md) |
 | 常见问题 / FAQ | [docs/en/faq.md](docs/en/faq.md) |
 
 中文文档 / Chinese docs: [docs/cn/README.md](docs/cn/README.md)
