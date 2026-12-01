@@ -1,5 +1,5 @@
 /build/
-/test/
+/test/qemu/build/
 config.h
 *.o
 *.obj
