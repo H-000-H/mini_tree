@@ -59,7 +59,7 @@ python3 tools/dtc-lite.py board/dts/board.dts <build>/generated <driver_dirs...>
 | 位置 | 路径 | 说明 |
 | :--- | :--- | :--- |
 | 中间件占位（本仓） | `board/dts/board.dts`、`board/dtsi/example-soc.dtsi`、`board/dtsi/drivers/*.dtsi`、`board/dtsi/vfs/*.dtsi` | 通用模板，无真实外设；`board.dts` 无节点也能走通流水线 |
-| 平台工程（正式） | 由 `BOARD_DTS` / `BOARD_DTSI_DIR` / `MINI_TREE_BOARD_PORT` 指向 | **真实 SoC / 板级文件放这里**，覆盖中间件占位 |
+| 平台工程（正式） | 由 `mini_tree_register(DTS/DTSI ...)` / `MINI_TREE_BOARD_PORT` 指向 | **真实 SoC / 板级文件放这里**，覆盖中间件占位 |
 | dt-bindings 常量 | `board/dt-bindings/<bus>/*.h` | `#include <dt-bindings/...>` 的宏定义（如 `DTS_GPIO_DEFAULT_INTR`） |
 
 > **核心约定**：中间件本仓只保留占位示例；正式板级文件放平台工程，通过 CMake 变量覆盖。不要往本仓 `board/dtsi/` 塞厂商专用 dtsi（用 `VENDOR_INC_DIRS` 引入厂商宏）。
@@ -70,7 +70,7 @@ python3 tools/dtc-lite.py board/dts/board.dts <build>/generated <driver_dirs...>
 
 ### 4.1 SoC 骨架模板
 
-`board/dtsi/example-soc.dtsi` 给出标准骨架：`cpus` / `soc`（带 `compatible = "simple-bus"`、`ranges`）/ `gpio` / `uart`。平台把它复制为 `<soc>.dtsi`，把数值换成厂商宏，再用 `BOARD_DTSI_DIR` 指向。
+`board/dtsi/example-soc.dtsi` 给出标准骨架：`cpus` / `soc`（带 `compatible = "simple-bus"`、`ranges`）/ `gpio` / `uart`。平台把它复制为 `<soc>.dtsi`，把数值换成厂商宏，再用 `mini_tree_register(DTSI ...)` 指向。
 
 ```dts
 // 平台工程 my_soc.dtsi（从 example-soc.dtsi 复制改名）
@@ -140,7 +140,7 @@ bmp280: bmp280@0 {
 // 平台工程 boards/my_board/board.dts
 /dts-v1/;
 
-/include/ "my_soc.dtsi"          // 平台 SoC 骨架（BOARD_DTSI_DIR 指向 boards/my_board/dtsi/）
+/include/ "my_soc.dtsi"          // 平台 SoC 骨架（DTSI 注册指向 boards/my_board/dtsi/）
 /include/ "bmp280.dtsi"          // 产品驱动模板（中间件 board/dtsi/drivers/，或平台自带）
 
 / {
@@ -344,23 +344,24 @@ DRIVER_REGISTER(bmp280, "mt-bmp280", bmp280_probe, bmp280_remove);
 
 ### 8.3 CMake 注入（平台工程）
 
-平台工程通过以下变量把板级树注入 mini_tree（通常在 `add_subdirectory(mini_tree)` 之前 set）：
+平台工程在 `add_subdirectory(mini_tree)` 之前调用统一注册函数：
 
 ```cmake
-set(MINI_TREE_BOARD_PORT   ${CMAKE_CURRENT_SOURCE_DIR}/boards/my_board)
-set(BOARD_DTS              ${MINI_TREE_BOARD_PORT}/board.dts)
-set(BOARD_DTSI_DIR         ${MINI_TREE_BOARD_PORT}/dtsi)   # 含 my_soc.dtsi
-# 若需厂商宏：
-# set(VENDOR_INC_DIRS      ${MINI_TREE_BOARD_PORT}/vendor_inc)
-
+include(${MINI_TREE_DIR}/cmake/mini_tree.cmake)
+mini_tree_register(
+    DTS             ${CMAKE_CURRENT_SOURCE_DIR}/boards/my_board/board.dts
+    DTSI            ${CMAKE_CURRENT_SOURCE_DIR}/boards/my_board/dtsi
+    DRIVERS         ${CMAKE_CURRENT_SOURCE_DIR}/boards/my_board/drivers
+    VENDOR_INC_DIRS ${CMAKE_CURRENT_SOURCE_DIR}/boards/my_board/vendor_inc)
 ```
 
-| 变量 | 作用 |
+| 参数 / 变量 | 作用 |
 | :--- | :--- |
-| `BOARD_DTS` | 完整板级 `.dts` 入口路径 |
-| `BOARD_DTSI_DIR` | 板级 `dtsi/` 目录（SoC 骨架等） |
-| `MINI_TREE_BOARD_PORT` | 板级端口根目录 |
+| `DTS` | 完整板级 `.dts` 入口（可多个，第一个生效） |
+| `DTSI` | 板级 `dtsi/` 目录或文件（SoC 骨架等） |
+| `DRIVERS` | 平台自有 vfs / 产品驱动扫描目录 |
 | `VENDOR_INC_DIRS` | 厂商头（dt-bindings 之外的宏）额外 `-I` |
+| `MINI_TREE_BOARD_PORT` | 可选：指向调用 `mini_tree_register()` 的 `.cmake` |
 
 ---
 
@@ -401,7 +402,7 @@ set(BOARD_DTSI_DIR         ${MINI_TREE_BOARD_PORT}/dtsi)   # 含 my_soc.dtsi
 
 #### 9.2.1 SysTick 的 DTS 配置（无 VFS 层，靠 dtc-lite 宏注入）
 
-`dtc-lite` 从非设备节点读属性生成宏到 `dt_config_gen.h`（不走 VFS，理由见 §9.2.3）。在你的 `<soc>.dtsi`（`BOARD_DTSI_DIR` 指向）里：
+`dtc-lite` 从非设备节点读属性生成宏到 `dt_config_gen.h`（不走 VFS，理由见 §9.2.3）。在你的 `<soc>.dtsi`（`DTSI` 注册指向）里：
 
 ```dts
 / {

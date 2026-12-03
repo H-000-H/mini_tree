@@ -117,7 +117,7 @@ tcpip_init(NULL, NULL);         /* 内部完成 lwip_init + 创建 tcpip 线程 
 - **判据：只有 `magic == 0xDEADBEEF` 才是真 HardFault。** magic 不变说明是死锁 /
   `configASSERT` / 栈溢出钩子这类"停机不是异常"，不要去追寄存器里的衍生地址
   （例如 `0xFFFFFFE0` 就是 `0 - 32`，典型的空基址减结构体偏移，不是真实 fault 地址）；
-- `lib/freeRTOS/FreeRTOSConfig.h` 的 `configASSERT` 打印 `file:line` 后关中断死循环。
+- `cmake/config/freertos/FreeRTOSConfig.h` 的 `configASSERT` 打印 `file:line` 后关中断死循环。
 
 **未覆盖**：`pppif` / `usbethif` 需要 4G 模组 / USB 硬件。
 

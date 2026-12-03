@@ -26,10 +26,25 @@ def main(argv: Optional[List[str]] = None) -> None:
         help='额外头文件搜索路径 (可多个, 命中时用 cpp 提取 #define 与 enum)',
     )
     parser.add_argument(
+        '--include-file', action='append', default=[], metavar='FILE',
+        help='从头文件路径列表读取额外 -I: 每行一个目录, 空行与 # 开头忽略 (可多个文件)',
+    )
+    parser.add_argument(
         '-D', '--define', action='append', default=[], metavar='NAME[=VAL]',
         help='预定义宏 (可多个, 同时对内置预处理与 cpp 生效)',
     )
     args = parser.parse_intermixed_args(argv)
+
+    extra_inc_dirs = list(args.include)
+    for inc_file in args.include_file:
+        path = Path(inc_file)
+        if not path.is_file():
+            print(f'ERROR: include file not found: {inc_file}', file=sys.stderr)
+            sys.exit(1)
+        for line in path.read_text(encoding='utf-8').splitlines():
+            line = line.strip()
+            if line and not line.startswith('#'):
+                extra_inc_dirs.append(line)
 
     if not Path(args.dts_path).is_file():
         print(f'ERROR: DTS file not found: {args.dts_path}', file=sys.stderr)
@@ -39,15 +54,15 @@ def main(argv: Optional[List[str]] = None) -> None:
     print(f'  output: {args.output_dir}')
     if args.driver_dirs:
         print(f'  driver scan: {", ".join(args.driver_dirs)}')
-    if args.include:
-        print(f'  extra -I: {", ".join(args.include)}')
+    if extra_inc_dirs:
+        print(f'  extra -I: {", ".join(extra_inc_dirs)}')
     if args.define:
         print(f'  extra -D: {", ".join(args.define)}')
 
     compiler = DTSCompiler(
         args.dts_path,
         args.driver_dirs,
-        extra_inc_dirs=args.include,
+        extra_inc_dirs=extra_inc_dirs,
         extra_defines=args.define,
         out_dir=Path(args.output_dir),
     )

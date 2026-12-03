@@ -92,7 +92,7 @@ In the DTSI, `#include <vendor_header>` → expanded by `cpp` → properties bec
 | `can_hook/` | CAN hook extensions | — |
 | `net/` | Network protocol stack glue (MQTT client / PPP netif / USB netif), via lwIP + coreMQTT etc., hardware access only through device/VFS model | `mqtt_client_*`, `pppif_*`, `usbethif_*` |
 | `ui/` | UI library glue layer (LVGL / u8g2 display bridge), hardware access only through device/VFS model (`DISPLAY_CMD_*`) | `display_lvgl_flush_callback`, `display_u8g2_flush_frame_buffer` |
-| `lib/` + `cmake/*.cmake` | vendored: mini-os / FreeRTOS / RT-Thread; TinyUSB / lwIP are config-time FetchContent, the rest link-time | the unified interface kernels per Kconfig; the rest via `mini_tree_link_*` (see [ecosystem.md](ecosystem.md)) |
+| `lib/` (mini-os / mini-ota submodules only) + `cmake/*.cmake` | external OS and third-party libraries are registered by the board with local paths | `mini_tree_register(LIB ...)` (see [ecosystem.md](ecosystem.md)) |
 
 ### 2.1 Peripheral Coverage (Current)
 
@@ -165,19 +165,19 @@ Publish/subscribe in `core`; module switch `CONFIG_EVENT_BUS` (off by default, d
 | Input | Tool | Output Directory (Typical) |
 | :--- | :--- | :--- |
 | `Kconfig` + `.config` | `tools/genconfig.py` | `generated/kconfig/mini_tree/config.h` |
-| `BOARD_DTS` + dtsi + `VENDOR_INC_*` | `tools/dtc-lite.py` | `generated/board/mini_tree/*` |
+| `DTS` + `DTSI` + `VENDOR_INC_*` (registration args) | `tools/dtc-lite.py` | `generated/board/mini_tree/*` |
 | scrubber stub | CMake copy | `generated/scrubber/.../system_scrubber_crc_gen.h` |
 | root `compile_flags.txt` | `tools/gen_compile_db.py` | `compile_commands.json` (including header entries) |
 
 Kconfig menus: Platform, Multi-core/AMP, the unified interface, Spinlock, System Log, System Runtime (`SYSTEM` master switch + C/CPP backend), Components (USB), Board Features (WDT/Scrubber/…), Runtime Capacity (`EVENT_BUS` master switch + capacity), Compiler, Build.
 
-Key CMake cache variables: `BOARD_DTS`, `BOARD_DTSI_DIR`, `VENDOR_INC_DIRS`, `VENDOR_DEFINES`.
+Key `mini_tree_register` arguments: `DTS`, `DTSI`, `LIB`, `VENDOR_INC_DIRS`, `VENDOR_DEFINES`.
 
 ---
 
 ## 6. Interrupt Model
 
-`interrupt/interrupt.h`:
+`bh/work_queue.h`:
 
 - **VIRQ**: divided into blocks (system/tim/gpio/adc/uart/spi/i2c/i2s/…), block size `VIRTUAL_IRQ_BLOCK_SIZE` (a power of two).
 - **Top half**: `top_half` inside the ISR, can auto-submit the bottom half.

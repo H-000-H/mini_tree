@@ -60,14 +60,14 @@
 
 ## 2. VIRQ 与上下半部
 
-头：`interrupt/interrupt.h`。
+头：`bh/work_queue.h`。
 
 ```text
 硬件 IRQ
   → 平台 ISR（尽量短）
   → interrupt_virtual_dispatch(virq) / top_half
   → 自动 submit 下半部
-  → interrupt_bottom_half_poll() 或 bottom_half 任务
+  → bh_work_queue_poll() 或 bottom_half 任务
   → bottom_half 回调（可 device_ioctl / EventBus / 协议）
 
 ```
@@ -76,14 +76,14 @@
 | :--- | :--- |
 | 虚拟块 | `system` / `tim` / `gpio` / `adc` / `uart` / `spi` / `i2c` / `i2s` / `user` 等 |
 | 块大小 | `VIRTUAL_IRQ_BLOCK_SIZE`（须为 2 的幂） |
-| 裸机 | 主循环调 `interrupt_bottom_half_poll`（常经 `mini_tree_system_loop`） |
+| 裸机 | 主循环调 `bh_work_queue_poll`（常经 `mini_tree_system_loop`） |
 | RTOS | 下半部任务 + sem 唤醒（实现条件编译） |
 
 ISR 禁止：`printf`、长时间锁、无界工作 — [fast_path.md](fast_path.md)。
 
 ### 2.1 关闭 VIRQ
 
-总开关 `CONFIG_VIRQ`（默认开）；关闭后 `interrupt/interrupt.c` 不编入，系统主循环不再 poll 下半部。
+总开关 `CONFIG_VIRQ`（默认开）；关闭后 `bh/work_queue.c` 不编入，系统主循环不再 poll 下半部。
 
 **关闭前请确认以下功能不需要（关闭后不可用，板级/驱动需同步裁剪）：**
 

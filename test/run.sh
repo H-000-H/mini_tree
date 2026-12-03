@@ -116,6 +116,24 @@ if [ "$LIST" = 1 ]; then
     exit 0
 fi
 
+MT_PARENT=$(cd "$MT_ROOT/.." && pwd)
+FREERTOS_SOURCE_DIR="${FREERTOS_SOURCE:-}"
+if [ -z "$FREERTOS_SOURCE_DIR" ] && [ -f "$MT_PARENT/FreeRTOS/FreeRTOS/Source/tasks.c" ]; then
+    FREERTOS_SOURCE_DIR="$MT_PARENT/FreeRTOS/FreeRTOS/Source"
+fi
+RTTHREAD_SOURCE_DIR="${RTTHREAD_SOURCE:-}"
+if [ -z "$RTTHREAD_SOURCE_DIR" ] && [ -f "$MT_PARENT/rt-thread/src/thread.c" ]; then
+    RTTHREAD_SOURCE_DIR="$MT_PARENT/rt-thread"
+fi
+LWIP_SOURCE_DIR="${LWIP_SOURCE:-}"
+if [ -z "$LWIP_SOURCE_DIR" ] && [ -n "${IDF_PATH:-}" ] \
+   && [ -f "$IDF_PATH/components/lwip/lwip/src/include/lwip/init.h" ]; then
+    LWIP_SOURCE_DIR="$IDF_PATH/components/lwip/lwip"
+fi
+COREMQTT_SOURCE_DIR="${COREMQTT_SOURCE:-$MT_PARENT/coreMQTT}"
+COREHTTP_SOURCE_DIR="${COREHTTP_SOURCE:-$MT_PARENT/coreHTTP}"
+MBEDTLS_SOURCE_DIR="${MBEDTLS_SOURCE:-$MT_PARENT/mbedtls}"
+
 MT_BUILD="$HERE/build/mt-$OS_NAME"
 FW_BUILD="$HERE/build/fw-$OS_NAME"
 ELF="$FW_BUILD/mini_tree_test.elf"
@@ -126,14 +144,21 @@ JOBS_ARG=''; [ -n "$JOBS" ] && JOBS_ARG="-j$JOBS"
 step() { printf '%s==>%s %s\n' "$C_BLUE" "$C_RESET" "$*"; }
 
 if [ "$DO_BUILD" = 1 ]; then
-    step "配置 mini-tree 库（backend=$OS_NAME, dts=board/dts/board.dts）"
+    step "配置 mini-tree 库（backend=$OS_NAME, board_port=board_port.cmake）"
     if ! cmake -S "$MT_ROOT" -B "$MT_BUILD" \
         -DCMAKE_C_COMPILER=arm-none-eabi-gcc \
         -DCMAKE_CXX_COMPILER=arm-none-eabi-g++ \
         -DCMAKE_ASM_COMPILER=arm-none-eabi-gcc \
         -DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY \
         -DKCONFIG_DOT="$CONFIG" \
-        -DBOARD_DTS="$HERE/board/dts/board.dts" \
+        -DMINI_TREE_BOARD_PORT="$HERE/board_port.cmake" \
+        -DMINI_TREE_TEST_OS="$OS_NAME" \
+        -DMINI_TREE_TEST_FREERTOS_SOURCE="$FREERTOS_SOURCE_DIR" \
+        -DMINI_TREE_TEST_RTTHREAD_SOURCE="$RTTHREAD_SOURCE_DIR" \
+        -DMINI_TREE_TEST_LWIP_SOURCE="$LWIP_SOURCE_DIR" \
+        -DMINI_TREE_TEST_COREMQTT_SOURCE="$COREMQTT_SOURCE_DIR" \
+        -DMINI_TREE_TEST_COREHTTP_SOURCE="$COREHTTP_SOURCE_DIR" \
+        -DMINI_TREE_TEST_MBEDTLS_SOURCE="$MBEDTLS_SOURCE_DIR" \
         -DCMAKE_C_FLAGS="$CPU_FLAGS -Os -g" \
         -DCMAKE_CXX_FLAGS="$CPU_FLAGS -Os -g -fno-exceptions -fno-rtti -fno-use-cxa-atexit" \
         -DCMAKE_ASM_FLAGS="$CPU_FLAGS" > /tmp/mt_lib_cfg.log 2>&1; then

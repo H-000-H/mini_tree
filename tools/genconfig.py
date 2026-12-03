@@ -246,6 +246,12 @@ def main() -> None:
     parser.add_argument("kconfig_path", type=Path, help="Kconfig 文件路径")
     parser.add_argument("output_dir", type=Path, help="config.h 存放目录")
     parser.add_argument("--config", type=Path, default=None, help=".config 文件路径")
+    parser.add_argument(
+        "--os",
+        choices=["bare", "mini-os", "freertos", "rtthread"],
+        default=None,
+        help="强制 OS 后端 (覆盖 .config 里的 OS choice)",
+    )
     args = parser.parse_args()
 
     kconfig_path: Path = args.kconfig_path
@@ -261,18 +267,35 @@ def main() -> None:
 
     kconf: Kconfig = Kconfig(str(kconfig_path), warn=False)
 
+    # Force the OS choice from the registration (mini_tree_register).
+    load_file = config_file
+    _os_tmp: Optional[Path] = None
+    if args.os is not None:
+        base = config_file.read_text(encoding="utf-8") if config_file.exists() else ""
+        lines = [
+            line
+            for line in base.splitlines()
+            if not (line.startswith("CONFIG_OS_") or line.startswith("# CONFIG_OS_"))
+        ]
+        lines.append(f"CONFIG_OS_{args.os.upper().replace('-', '_')}=y")
+        _os_tmp = config_file.with_name(config_file.name + ".os_tmp")
+        _os_tmp.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        load_file = _os_tmp
+
     preserved: Path = _preserved_path(config_file)
-    if config_file.exists():
+    if config_file.exists() or _os_tmp is not None:
         if preserved.exists():
             # 先载入暂存的不可见符号, 再合并 .config; .config 后载入故优先
             kconf.load_config(str(preserved))
-            kconf.load_config(str(config_file), replace=False)
+            kconf.load_config(str(load_file), replace=False)
         else:
-            kconf.load_config(str(config_file))
+            kconf.load_config(str(load_file))
         # 回写求值结果, 补齐 default / select 产生但 .config 里缺失的符号
         _refresh_dotconfig(kconf, config_file)
     else:
         kconf.write_config(str(config_file))
+    if _os_tmp is not None:
+        _os_tmp.unlink(missing_ok=True)
 
     output_file: Path = output_dir / "config.h"
     new_content: str = _build_config_h(kconf)

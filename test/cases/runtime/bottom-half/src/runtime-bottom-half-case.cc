@@ -4,7 +4,7 @@
  * @note  本用例专测 ``interrupt.c`` 里那套"优先级桶 + 同级无锁链表"的边界语义,
  *        和 Phase 12 里顺带跑的 burst 场景互补:
  *        - 同级节点数**超过优先级级数**(40 个 > 8/32) 仍严格 FIFO, 证明链表不封顶;
- *        - 遍历全部 ``BOTTOM_HALF_PRIO_LEVELS`` 级, 验证 CLZ 从高到低 + 同级保序;
+ *        - 遍历全部 ``BH_WORK_QUEUE_PRIO_LEVELS`` 级, 验证 CLZ 从高到低 + 同级保序;
  *        - 越界优先级钳位到最高级;
  *        - 重复 submit 去重 (coalesce), null / 未绑定句柄拒绝;
  *        - 回调执行期间再次 submit -> RERUN 补跑, 且更高优节点立即插队。
@@ -14,7 +14,7 @@
 #include "runtime-bottom-half-case.hh"
 
 #include "config.h"
-#include "interrupt.h"
+#include "work_queue.h"
 #include "mini_critical.h"
 #include "status.h"
 
@@ -31,7 +31,7 @@
 
 #include <cstdint>
 
-#if defined(CONFIG_BOTTOM_HALF) && !(defined(CONFIG_OS_BARE) && defined(CONFIG_XTASK_NONE))
+#if defined(CONFIG_BH_WORK_QUEUE) && !(defined(CONFIG_OS_BARE) && defined(CONFIG_XTASK_NONE))
 
 namespace
 {
@@ -69,33 +69,33 @@ class BhBatchGuard
 	mini_irq_state_t state_;
 };
 
-bottom_half_node_t     g_many[kManyNodes]{};
-bottom_half_node_t     g_lvl_a[BOTTOM_HALF_PRIO_LEVELS]{};
-bottom_half_node_t     g_lvl_b[BOTTOM_HALF_PRIO_LEVELS]{};
-bottom_half_node_t     g_self{};
-bottom_half_node_t     g_peer{};
-bottom_half_node_t     g_urgent{};
-bottom_half_node_t     g_clamp{};
-bottom_half_node_t     g_reject{};
-bottom_half_handle_t   g_self_h	     = nullptr;
-bottom_half_handle_t   g_peer_h	     = nullptr;
-bottom_half_handle_t   g_urgent_h    = nullptr;
-bottom_half_handle_t   g_clamp_h     = nullptr;
+bh_work_queue_node_t     g_many[kManyNodes]{};
+bh_work_queue_node_t     g_lvl_a[BH_WORK_QUEUE_PRIO_LEVELS]{};
+bh_work_queue_node_t     g_lvl_b[BH_WORK_QUEUE_PRIO_LEVELS]{};
+bh_work_queue_node_t     g_self{};
+bh_work_queue_node_t     g_peer{};
+bh_work_queue_node_t     g_urgent{};
+bh_work_queue_node_t     g_clamp{};
+bh_work_queue_node_t     g_reject{};
+bh_work_queue_handle_t   g_self_h	     = nullptr;
+bh_work_queue_handle_t   g_peer_h	     = nullptr;
+bh_work_queue_handle_t   g_urgent_h    = nullptr;
+bh_work_queue_handle_t   g_clamp_h     = nullptr;
 volatile std::uint32_t g_rerun_fired = 0u;
 
 /* 多级交错压测: 4 级 × 8 个, 模拟中断里连发不同优先级的活 */
 constexpr std::uint32_t kMixedLevels = 4u;
 constexpr std::uint32_t kMixedPerLvl = 8u;
 
-bottom_half_node_t   g_mixed[kMixedLevels][kMixedPerLvl]{};
-bottom_half_node_t   g_chain_a{};
-bottom_half_node_t   g_chain_b{};
-bottom_half_node_t   g_chain_c{};
-bottom_half_handle_t g_chain_a_h = nullptr;
-bottom_half_handle_t g_chain_b_h = nullptr;
-bottom_half_handle_t g_chain_c_h = nullptr;
-bottom_half_node_t   g_storm{};
-bottom_half_handle_t g_storm_h	      = nullptr;
+bh_work_queue_node_t   g_mixed[kMixedLevels][kMixedPerLvl]{};
+bh_work_queue_node_t   g_chain_a{};
+bh_work_queue_node_t   g_chain_b{};
+bh_work_queue_node_t   g_chain_c{};
+bh_work_queue_handle_t g_chain_a_h = nullptr;
+bh_work_queue_handle_t g_chain_b_h = nullptr;
+bh_work_queue_handle_t g_chain_c_h = nullptr;
+bh_work_queue_node_t   g_storm{};
+bh_work_queue_handle_t g_storm_h	      = nullptr;
 volatile std::uint32_t g_storm_count = 0u;
 
 /**
@@ -103,7 +103,7 @@ volatile std::uint32_t g_storm_count = 0u;
  * @note  防御性写法: submit 在 RTOS 后端可能触发 worker 抢占/上下文切换,
  *        避免编译器把 &base[i] 缓存成靠指针递增维护的寄存器, 每轮重新算地址。
  */
-MINI_NO_INLINE bottom_half_node_t *bh_node_at(bottom_half_node_t *base, std::uint32_t i) noexcept
+MINI_NO_INLINE bh_work_queue_node_t *bh_node_at(bh_work_queue_node_t *base, std::uint32_t i) noexcept
 {
 	return base + i;
 }
@@ -128,9 +128,9 @@ void rerun_cb(void *arg) noexcept
 
 	if (g_rerun_fired == 0u) {
 		g_rerun_fired = 1u;
-		MINI_IGNORE_RESULT(interrupt_bottom_half_submit(g_peer_h));
-		MINI_IGNORE_RESULT(interrupt_bottom_half_submit(g_self_h));
-		MINI_IGNORE_RESULT(interrupt_bottom_half_submit(g_urgent_h));
+		MINI_IGNORE_RESULT(bh_work_queue_submit(g_peer_h));
+		MINI_IGNORE_RESULT(bh_work_queue_submit(g_self_h));
+		MINI_IGNORE_RESULT(bh_work_queue_submit(g_urgent_h));
 	}
 }
 
@@ -139,14 +139,14 @@ void chain_a_cb(void *arg) noexcept
 {
 	(void)arg;
 	log_push(1u);
-	MINI_IGNORE_RESULT(interrupt_bottom_half_submit(g_chain_b_h));
+	MINI_IGNORE_RESULT(bh_work_queue_submit(g_chain_b_h));
 }
 
 void chain_b_cb(void *arg) noexcept
 {
 	(void)arg;
 	log_push(2u);
-	MINI_IGNORE_RESULT(interrupt_bottom_half_submit(g_chain_c_h));
+	MINI_IGNORE_RESULT(bh_work_queue_submit(g_chain_c_h));
 }
 
 /* 首跑回调里连续提交自己 4 次, 后 3 次应被 RERUN 合并, 只补跑一次 */
@@ -158,7 +158,7 @@ void storm_cb(void *arg) noexcept
 	if (g_storm_count == 0u) {
 		g_storm_count = 1u;
 		for (std::uint32_t i = 0u; i < 4u; ++i)
-			MINI_IGNORE_RESULT(interrupt_bottom_half_submit(g_storm_h));
+			MINI_IGNORE_RESULT(bh_work_queue_submit(g_storm_h));
 	}
 }
 
@@ -230,13 +230,13 @@ class RuntimeBottomHalfCase final : public TestCase
 	void reject_invalid()
 	{
 		check("bh17: null handle rejected",
-		      interrupt_bottom_half_submit(nullptr) == MINI_ERR_INVAL);
+		      bh_work_queue_submit(nullptr) == MINI_ERR_INVAL);
 		check("bh17: unbound handle rejected",
-		      interrupt_bottom_half_submit(&g_reject.tok) == MINI_ERR_INVAL);
+		      bh_work_queue_submit(&g_reject.tok) == MINI_ERR_INVAL);
 		check("bh17: bind null node returns NULL",
-		      interrupt_bottom_half_bind(nullptr, record_cb, nullptr, 0u) == nullptr);
+		      bh_work_queue_bind(nullptr, record_cb, nullptr, 0u) == nullptr);
 		check("bh17: bind null fn returns NULL",
-		      interrupt_bottom_half_bind(&g_reject, nullptr, nullptr, 0u) == nullptr);
+		      bh_work_queue_bind(&g_reject, nullptr, nullptr, 0u) == nullptr);
 	}
 
 	/* 40 个节点压在同一优先级: 超出任何级数, 仍须严格 FIFO 且重复提交只执行一次 */
@@ -249,8 +249,8 @@ class RuntimeBottomHalfCase final : public TestCase
 
 		auto run_batch = [&](bool duplicate) {
 			for (std::uint32_t i = 0u; i < kManyNodes; ++i) {
-				bottom_half_node_t  *node = bh_node_at(g_many, i);
-				bottom_half_handle_t h	  = interrupt_bottom_half_bind(
+				bh_work_queue_node_t  *node = bh_node_at(g_many, i);
+				bh_work_queue_handle_t h	  = bh_work_queue_bind(
 					node, record_cb,
 					reinterpret_cast<void *>(
 						static_cast<std::uintptr_t>(1000u + i)),
@@ -260,13 +260,13 @@ class RuntimeBottomHalfCase final : public TestCase
 					bind_ok = false;
 					return;
 				}
-				if (interrupt_bottom_half_submit(h) != MINI_OK) {
+				if (bh_work_queue_submit(h) != MINI_OK) {
 					submit_ok = false;
 					return;
 				}
 				/* 攒批模型下再提一次, 验证队列内去重; 立即消费模型下已回到 IDLE,
 				 * 不提 */
-				if (duplicate && interrupt_bottom_half_submit(h) != MINI_OK) {
+				if (duplicate && bh_work_queue_submit(h) != MINI_OK) {
 					submit_ok = false;
 					return;
 				}
@@ -297,21 +297,21 @@ class RuntimeBottomHalfCase final : public TestCase
 		{
 			BhBatchGuard guard;
 
-			for (std::uint32_t p = 0u; p < BOTTOM_HALF_PRIO_LEVELS; ++p) {
-				bottom_half_handle_t ha = interrupt_bottom_half_bind(
+			for (std::uint32_t p = 0u; p < BH_WORK_QUEUE_PRIO_LEVELS; ++p) {
+				bh_work_queue_handle_t ha = bh_work_queue_bind(
 					bh_node_at(g_lvl_a, p), record_cb,
 					reinterpret_cast<void *>(
 						static_cast<std::uintptr_t>(p * 10u + 1u)),
 					static_cast<std::uint8_t>(p));
-				bottom_half_handle_t hb = interrupt_bottom_half_bind(
+				bh_work_queue_handle_t hb = bh_work_queue_bind(
 					bh_node_at(g_lvl_b, p), record_cb,
 					reinterpret_cast<void *>(
 						static_cast<std::uintptr_t>(p * 10u + 2u)),
 					static_cast<std::uint8_t>(p));
 
 				if (ha == nullptr || hb == nullptr ||
-				    interrupt_bottom_half_submit(ha) != MINI_OK ||
-				    interrupt_bottom_half_submit(hb) != MINI_OK) {
+				    bh_work_queue_submit(ha) != MINI_OK ||
+				    bh_work_queue_submit(hb) != MINI_OK) {
 					all_submitted = false;
 					break;
 				}
@@ -320,14 +320,14 @@ class RuntimeBottomHalfCase final : public TestCase
 
 		check("bh17: bind+submit every prio level", all_submitted);
 
-		const std::uint32_t expect = BOTTOM_HALF_PRIO_LEVELS * 2u;
+		const std::uint32_t expect = BH_WORK_QUEUE_PRIO_LEVELS * 2u;
 		bh_wait_for(expect);
 		check_eq("bh17: all levels total", g_log_len, expect);
 
 		bool order_ok = true;
-		for (std::uint32_t i = 0u; i < BOTTOM_HALF_PRIO_LEVELS; ++i) {
+		for (std::uint32_t i = 0u; i < BH_WORK_QUEUE_PRIO_LEVELS; ++i) {
 			/* 攒批后按 CLZ 从最高级往下跑 */
-			const std::uint32_t p = BOTTOM_HALF_PRIO_LEVELS - 1u - i;
+			const std::uint32_t p = BH_WORK_QUEUE_PRIO_LEVELS - 1u - i;
 			if ((i * 2u + 1u) >= g_log_len || (i * 2u) >= g_log_len) {
 				order_ok = false;
 				break;
@@ -344,11 +344,11 @@ class RuntimeBottomHalfCase final : public TestCase
 	{
 		g_log_len = 0u;
 
-		bottom_half_handle_t legal = interrupt_bottom_half_bind(
+		bh_work_queue_handle_t legal = bh_work_queue_bind(
 			&g_reject, record_cb,
 			reinterpret_cast<void *>(static_cast<std::uintptr_t>(7u)),
-			static_cast<std::uint8_t>(BOTTOM_HALF_PRIO_HIGHEST));
-		g_clamp_h = interrupt_bottom_half_bind(
+			static_cast<std::uint8_t>(BH_WORK_QUEUE_PRIO_HIGHEST));
+		g_clamp_h = bh_work_queue_bind(
 			&g_clamp, record_cb,
 			reinterpret_cast<void *>(static_cast<std::uintptr_t>(8u)),
 			static_cast<std::uint8_t>(200u)); /* 远超上限 */
@@ -356,8 +356,8 @@ class RuntimeBottomHalfCase final : public TestCase
 		check("bh17: clamp handle valid", legal != nullptr && g_clamp_h != nullptr);
 		if (legal != nullptr && g_clamp_h != nullptr) {
 			BhBatchGuard guard;
-			MINI_IGNORE_RESULT(interrupt_bottom_half_submit(legal));
-			MINI_IGNORE_RESULT(interrupt_bottom_half_submit(g_clamp_h));
+			MINI_IGNORE_RESULT(bh_work_queue_submit(legal));
+			MINI_IGNORE_RESULT(bh_work_queue_submit(g_clamp_h));
 		}
 
 		bh_wait_for(2u);
@@ -374,19 +374,19 @@ class RuntimeBottomHalfCase final : public TestCase
 		g_log_len     = 0u;
 		g_rerun_fired = 0u;
 
-		g_self_h = interrupt_bottom_half_bind(&g_self, rerun_cb, nullptr, 2u);
-		g_peer_h = interrupt_bottom_half_bind(
+		g_self_h = bh_work_queue_bind(&g_self, rerun_cb, nullptr, 2u);
+		g_peer_h = bh_work_queue_bind(
 			&g_peer, record_cb,
 			reinterpret_cast<void *>(static_cast<std::uintptr_t>(202u)), 2u);
-		g_urgent_h = interrupt_bottom_half_bind(
+		g_urgent_h = bh_work_queue_bind(
 			&g_urgent, record_cb,
 			reinterpret_cast<void *>(static_cast<std::uintptr_t>(999u)),
-			static_cast<std::uint8_t>(BOTTOM_HALF_PRIO_HIGHEST));
+			static_cast<std::uint8_t>(BH_WORK_QUEUE_PRIO_HIGHEST));
 
 		check("bh17: rerun handles valid",
 		      g_self_h != nullptr && g_peer_h != nullptr && g_urgent_h != nullptr);
 
-		MINI_IGNORE_RESULT(interrupt_bottom_half_submit(g_self_h));
+		MINI_IGNORE_RESULT(bh_work_queue_submit(g_self_h));
 		bh_wait_for(4u);
 
 		check_eq("bh17: rerun total 4 runs", g_log_len, 4u);
@@ -409,15 +409,15 @@ class RuntimeBottomHalfCase final : public TestCase
 
 			for (std::uint32_t round = 0u; (round < kMixedPerLvl) && ok; ++round) {
 				for (std::uint32_t p = 0u; p < kMixedLevels; ++p) {
-					bottom_half_node_t *node = bh_node_at(&g_mixed[p][0], round);
-					bottom_half_handle_t h	 = interrupt_bottom_half_bind(
+					bh_work_queue_node_t *node = bh_node_at(&g_mixed[p][0], round);
+					bh_work_queue_handle_t h	 = bh_work_queue_bind(
 						node, record_cb,
 						reinterpret_cast<void *>(static_cast<std::uintptr_t>(
 							p * 100u + round)),
 						static_cast<std::uint8_t>(p));
 
 					if ((h == nullptr) ||
-					    (interrupt_bottom_half_submit(h) != MINI_OK)) {
+					    (bh_work_queue_submit(h) != MINI_OK)) {
 						ok = false;
 						break;
 					}
@@ -451,11 +451,11 @@ class RuntimeBottomHalfCase final : public TestCase
 	void chain_trigger()
 	{
 		g_log_len   = 0u;
-		g_chain_a_h = interrupt_bottom_half_bind(&g_chain_a, chain_a_cb, nullptr, 0u);
-		g_chain_b_h = interrupt_bottom_half_bind(
+		g_chain_a_h = bh_work_queue_bind(&g_chain_a, chain_a_cb, nullptr, 0u);
+		g_chain_b_h = bh_work_queue_bind(
 			&g_chain_b, chain_b_cb, nullptr,
-			static_cast<std::uint8_t>(BOTTOM_HALF_PRIO_HIGHEST));
-		g_chain_c_h = interrupt_bottom_half_bind(
+			static_cast<std::uint8_t>(BH_WORK_QUEUE_PRIO_HIGHEST));
+		g_chain_c_h = bh_work_queue_bind(
 			&g_chain_c, record_cb,
 			reinterpret_cast<void *>(static_cast<std::uintptr_t>(3u)), 1u);
 
@@ -465,7 +465,7 @@ class RuntimeBottomHalfCase final : public TestCase
 		if ((g_chain_a_h == nullptr) || (g_chain_b_h == nullptr) || (g_chain_c_h == nullptr))
 			return;
 
-		MINI_IGNORE_RESULT(interrupt_bottom_half_submit(g_chain_a_h));
+		MINI_IGNORE_RESULT(bh_work_queue_submit(g_chain_a_h));
 		bh_wait_for(3u);
 
 		check_eq("bh17: chain total", g_log_len, 3u);
@@ -480,13 +480,13 @@ class RuntimeBottomHalfCase final : public TestCase
 	{
 		g_log_len     = 0u;
 		g_storm_count = 0u;
-		g_storm_h     = interrupt_bottom_half_bind(&g_storm, storm_cb, nullptr, 5u);
+		g_storm_h     = bh_work_queue_bind(&g_storm, storm_cb, nullptr, 5u);
 
 		check("bh17: storm handle", g_storm_h != nullptr);
 		if (g_storm_h == nullptr)
 			return;
 
-		MINI_IGNORE_RESULT(interrupt_bottom_half_submit(g_storm_h));
+		MINI_IGNORE_RESULT(bh_work_queue_submit(g_storm_h));
 		bh_wait_for(2u);
 
 		check_eq("bh17: rerun storm coalesced to 2", g_log_len, 2u);
@@ -497,7 +497,7 @@ class RuntimeBottomHalfCase final : public TestCase
 	{
 		g_log_len = 0u;
 
-		bottom_half_handle_t h = interrupt_bottom_half_bind(
+		bh_work_queue_handle_t h = bh_work_queue_bind(
 			bh_node_at(g_many, 0u), record_cb,
 			reinterpret_cast<void *>(static_cast<std::uintptr_t>(55u)), 0u);
 
@@ -505,9 +505,9 @@ class RuntimeBottomHalfCase final : public TestCase
 		if (h == nullptr)
 			return;
 
-		MINI_IGNORE_RESULT(interrupt_bottom_half_submit(h));
-		interrupt_bottom_half_poll();
-		interrupt_bottom_half_poll();
+		MINI_IGNORE_RESULT(bh_work_queue_submit(h));
+		bh_work_queue_poll();
+		bh_work_queue_poll();
 
 		bh_wait_for(1u);
 		check_eq("bh17: poll executes once", g_log_len, 1u);
@@ -521,7 +521,7 @@ TestCase &runtime_bottom_half_case() noexcept
 }
 } // namespace test
 
-#else /* 未启用 BOTTOM_HALF, 或裸机且无 xtask: 本阶段无可用 worker */
+#else /* 未启用 WORK_QUEUE, 或裸机且无 xtask: 本阶段无可用 worker */
 
 namespace test
 {

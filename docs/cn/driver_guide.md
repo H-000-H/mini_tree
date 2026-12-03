@@ -36,8 +36,8 @@
 
 | 路径 | 说明 |
 | :--- | :--- |
-| `board/dts/board.dts` | **占位**根节点（仅 `mini-tree,placeholder`，无外设）；板级用 `BOARD_DTS` 覆盖 |
-| `board/dtsi/` | **节点模板库**：`example-soc.dtsi`（SoC 骨架：cpus/gpio/uart）+ `vfs/`（11 个 VFS 各一文件）+ `drivers/`（39 个产品驱动各一文件）；参数全 0 占位 + 用法注释，板级拷走填值；`BOARD_DTSI_DIR` 可指向平台自有 dtsi |
+| `board/dts/board.dts` | **占位**根节点（仅 `mini-tree,placeholder`，无外设）；板级用 `mini_tree_register(DTS ...)` 覆盖 |
+| `board/dtsi/` | **节点模板库**：`example-soc.dtsi` + `vfs/` + `drivers/` 模板；参数全 0 占位，板级拷走填值；`mini_tree_register(DTSI ...)` 可指向平台自有 dtsi |
 | `board/dt-bindings/{gpio,spi,uart,tim}/` | 通用 `#define`，供 dtsi `#include <dt-bindings/...>` |
 | `drivers/<chip>/{include,src}` | 产品驱动（39 个）；CMake / `dtc-lite` GLOB 扫描 |
 
@@ -47,16 +47,16 @@
 
 ```text
 # ESP 参考：components/board_esp32s3/
-dts/board.dts                      # BOARD_DTS 入口
+dts/board.dts                      # DTS 注册入口
 dtsi/<soc>.dtsi                    # SoC / 总线 / 产品片段
 dtsi/<soc>-product-drivers.dtsi
 …
 # HAL 强符号：components/hal_esp32s3/
 ```
 
-> 上例：`BOARD_DTS` 入口、SoC/产品 dtsi 片段、HAL 强符号与例外驱动均位于平台工程（ESP 参考）。
+> 上例：`DTS` 注册入口、SoC/产品 dtsi 片段、HAL 强符号与例外驱动均位于平台工程。
 
-CMake：`BOARD_DTS`、`BOARD_DTSI_DIR`；厂商头搜索：`VENDOR_INC_DIRS` / `VENDOR_DEFINES`。
+CMake：`mini_tree_register` 的 `DTS` / `DTSI`；厂商头搜索：`VENDOR_INC_DIRS` / `VENDOR_DEFINES`。
 
 产品驱动与 ESP 接线见 [getting_started.md](getting_started.md) §4.2。
 
@@ -125,15 +125,19 @@ dtc-lite 把它们收进静态表；**运行期不再 `strcmp` 匹配驱动名**
 - `MINI_MAGIC_REGISTER(NAME)`：组内号从 0 向上自动分配；
 - `MINI_MAGIC_REGISTER(NAME, GROUP)`：显式指定组内号（占魔数低字节）；
 - 宏展开为 `MINI_IOTCAL_MAGIC_<NAME>`；真实数值在 CMake configure 期由 `tools/gen_magic_defs.py` 按注册点文件路径（ASCII 折叠，占高位）+ 组内号（低字节）生成，冲突自动消解，并以 `-DMINI_IOTCAL_MAGIC_<NAME>=<value>` 注入，不需要生成头文件；
-- 外部工程在 `add_subdirectory(mini_tree)` **之前**注册自己的扫描目录：
+- 外部工程在 `add_subdirectory(mini_tree)` **之前**用同一个函数注册设备树与扫描目录：
 
 ```cmake
-include(${MINI_TREE_DIR}/cmake/mini_tree_scan.cmake)
-mini_tree_register_scan(DIRS ${CMAKE_CURRENT_SOURCE_DIR}/my_vfs
-                             ${CMAKE_CURRENT_SOURCE_DIR}/my_drivers)
+include(${MINI_TREE_DIR}/cmake/mini_tree.cmake)
+mini_tree_register(
+    DTS     ${CMAKE_CURRENT_SOURCE_DIR}/board.dts     # 入口 dts（可多个）
+    DTSI    ${CMAKE_CURRENT_SOURCE_DIR}/dtsi          # 外部 dtsi 文件或目录
+    DRIVERS ${CMAKE_CURRENT_SOURCE_DIR}/my_vfs        # vfs 与产品驱动合并扫描
+            ${CMAKE_CURRENT_SOURCE_DIR}/my_drivers)
 ```
 
-同一份扫描列表同时供 dtc-lite 的 `DRIVER_REGISTER` 扫描和魔数生成使用。
+- `DTS` 第一个文件作为入口，其余仅作为依赖；`DTSI` 接受文件或目录（目录展开为 `*.dtsi`），都可以在仓库外。
+- `DRIVERS` 不区分 vfs 与产品驱动，两者使用同一套 `DRIVER_REGISTER` / `MINI_MAGIC_REGISTER` 扫描。
 
 命名全小写 `snake_case`，**不加 `s_`/`g_`/`k_` 前缀**（Linux 内核命名，`.clang-tidy` 的 `readability-identifier-naming` 强制，函数以模块名作前缀）：`x_task` / `list_node` / `struct event` 等；文件作用域静态对象直接起名（`client_pool_ctrl`）。代码风格即 **Linux 内核风**（Tab=8 缩进、100 列、函数大括号换行、指针靠右），见 [coding_style.md](coding_style.md)。app 层为建议，app 以下为强规定。
 

@@ -38,8 +38,8 @@
 | **the unified interface** | a thin backend interface (`mini_backend.h`: IPC + task family, compile-time dispatch) for **in-tree** code only (board/vfs/bus/core/system/net); application code is recommended to use each kernel's native API directly, not forced | `core/include/mini_backend.h` |
 | **VIRQ** | virtual IRQ number + top/bottom halves | `interrupt/` |
 | **status / MINI_ERR_*** | unified error codes | `core/include/status.h` |
-| **Brick** | optional open-source capability block (GUI/network/FS…) | [ecosystem.md](ecosystem.md); `mini_tree_link_*` |
-| **vendor / Fetch** | only mini-os / FreeRTOS / RT-Thread live permanently in `lib/`; TinyUSB / lwIP are config-time FetchContent, the rest link-time | [ecosystem.md](ecosystem.md) §0 |
+| **External library** | optional open-source capability block (GUI/network/FS…) | [ecosystem.md](ecosystem.md); `mini_tree_register(LIB ...)` |
+| **In-tree** | only the mini-os / mini-ota git submodules; every other library is registered locally | [ecosystem.md](ecosystem.md) §0 |
 | **two-phase ignition** | pre-os → start-tasks → complete → scheduler | `system_init.h` |
 
 ---

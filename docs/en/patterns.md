@@ -40,7 +40,7 @@
 
 | Priority | Registration point | Initialization |
 | :---: | :--- | :--- |
-| `170` | `interrupt/interrupt.c` | Global bottom-half poller (FIFO + pending_drain) |
+| `170` | `bh/work_queue.c` | Global bottom-half poller (FIFO + pending_drain) |
 | `161` | `time_slice/task/xtask_preempt.c` | N+1 preemptive scheduler (grouped priority + CLZ lookup, delayable/sleepable/preemptible, precise WFI when idle) |
 | `160` | `time_slice/task/xtask_coop.c` | Cooperative scheduler `scheduler` (default) |
 | `152` | `core/src/mini_backend_bare.c` | Bare-metal queue pool |
@@ -230,7 +230,7 @@ Key points:
 
 ### Mechanism
 
-`interrupt/interrupt.h` provides **VIRQ virtual IRQ numbers + integrated bottom-half work queue**.
+`bh/work_queue.h` provides **VIRQ virtual IRQ numbers + integrated bottom-half work queue**.
 
 **VIRQ numbering**: blocks with `VIRTUAL_IRQ_BLOCK_SIZE = 8` (power of two); `VIRQ(block, idx)` computes the virtual IRQ number:
 
@@ -258,7 +258,7 @@ Two consumer adapters:
 
 | Path | Structure | Wake-up |
 | :--- | :--- | :--- |
-| Bare-metal (`CONFIG_OS_BARE`) | `bottom_half_poller`: fifo + `pending_drain` flag | main loop `interrupt_bottom_half_poll()`; ISR sets the flag, the main loop clears it before `run_pending` so a new ISR re-sets it - no lost wake-ups |
+| Bare-metal (`CONFIG_OS_BARE`) | `bottom_half_poller`: fifo + `pending_drain` flag | main loop `bh_work_queue_poll()`; ISR sets the flag, the main loop clears it before `run_pending` so a new ISR re-sets it - no lost wake-ups |
 | RTOS | `bottom_half_task`: fifo + binary semaphore | dedicated task blocks on `mini_sem_wait`, ISR posts `post_from_isr` |
 
 ### The Full Pattern (how to do long work in ISRs)
@@ -312,7 +312,7 @@ struct fifo_spsc {
 | :--- | :--- | :--- |
 | ISR → main loop | ISR top half | main loop (bottom-half poll) |
 | DMA → CPU | DMA-complete interrupt | business task |
-| Bottom-half queue | internal to `interrupt.h` | `bottom_half_run_pending` |
+| Bottom-half queue | internal to `work_queue.h` | `bottom_half_run_pending` |
 
 ### Double Buffer (`double_buffer_spsc`)
 
@@ -322,7 +322,7 @@ Read/write separation with swap switching: **DMA capture runs in parallel with C
 
 - **Violating SPSC is undefined behavior**: multiple producers lose data / break ordering; multiple consumers double-consume. For multi-producer/multi-consumer use the unified interface queues (locked).
 - `fifo_init` requires `size` to be a power of two (`(size & (size-1)) != 0` is rejected); wrong values return `BUFF_ERR_INVAL`.
-- `fifo_data_type` is `uintptr_t`: it can hold 16-bit ADC samples or bottom-half work pointers (`interrupt.h` reuses it exactly that way).
+- `fifo_data_type` is `uintptr_t`: it can hold 16-bit ADC samples or bottom-half work pointers (`work_queue.h` reuses it exactly that way).
 - All buffer-family APIs return `BUFF_*` error codes (a self-contained set wrapping errno: `BUFF_OK` / `BUFF_ERR_INVAL` / `BUFF_ERR_FULL` / `BUFF_ERR_EMPTY`); length results come back through pointer arguments.
 - Block operations (`fifo_write_block/read_block`) handle cross-boundary memcpy around the ring; when `len` exceeds free space they truncate to the remaining space and report the actual count via `p_actual`.
 

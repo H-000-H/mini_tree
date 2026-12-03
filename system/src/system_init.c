@@ -16,8 +16,8 @@
 #include "driver.h"
 #include "event_bus.h"
 #include "hal_amp.h"
-#if defined(CONFIG_BOTTOM_HALF) && !(defined(CONFIG_OS_BARE) && defined(CONFIG_XTASK_NONE))
-#include "interrupt.h"
+#if defined(CONFIG_BH_WORK_QUEUE) && !(defined(CONFIG_OS_BARE) && defined(CONFIG_XTASK_NONE))
+#include "work_queue.h"
 #endif
 #include "mini_backend.h"
 #include "safe_state.h"
@@ -145,8 +145,8 @@ void mini_tree_start_tasks(void)
 	MINI_IGNORE_RESULT(system_wdt_init(SYSTEM_TWDT_TIMEOUT_MS));
 #endif
 
-#if defined(CONFIG_BOTTOM_HALF) && !(defined(CONFIG_OS_BARE) && defined(CONFIG_XTASK_NONE))
-	MINI_IGNORE_RESULT(interrupt_bottom_half_start());
+#if defined(CONFIG_BH_WORK_QUEUE) && !(defined(CONFIG_OS_BARE) && defined(CONFIG_XTASK_NONE))
+	MINI_IGNORE_RESULT(bh_work_queue_start());
 #endif
 
 #ifdef CONFIG_EVENT_BUS

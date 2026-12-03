@@ -59,7 +59,10 @@ static void rtt_kernel_init_once(void)
 	rt_system_timer_init();
 	rt_system_scheduler_init();
 	rt_thread_idle_init();
+#if defined(RT_SCHED_CTX)
+	/* RT-Thread v5 has a separate defunct queue; Nano v4 does not. */
 	rt_thread_defunct_init();
+#endif
 }
 
 mini_pre_execution(MINI_PRE_EXEC_PRIO_SCHEDULER) static void mini_backend_kernel_boot(void)
@@ -539,7 +542,11 @@ bool mini_task_is_running(mini_task_handle_t task)
 {
 	if (!task)
 		return false;
+#if defined(RT_SCHED_CTX)
 	rt_uint8_t stat = RT_SCHED_CTX((rt_thread_t)task).stat & RT_THREAD_STAT_MASK;
+#else
+	rt_uint8_t stat = ((rt_thread_t)task)->stat & RT_THREAD_STAT_MASK;
+#endif
 	return stat != RT_THREAD_CLOSE && stat != RT_THREAD_INIT;
 }
 

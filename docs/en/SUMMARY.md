@@ -13,7 +13,7 @@
 
 - **English**: Platform-agnostic embedded middleware using a Linux-style Device Tree & Driver Model to provide consistent peripheral access across Bare-Metal / mini-os / FreeRTOS / RT-Thread; no forced OS abstraction (upper layers use each kernel's native API); zero vendor SDK lock-in.
 
-Key terms kept verbatim: `Device Tree (DTS/DTSI)`, `DRIVER_REGISTER`, `dtc-lite`, `the unified interface (mini_backend.h; backends CONFIG_OS_BARE / CONFIG_OS_MINI_OS / CONFIG_OS_FREERTOS / CONFIG_OS_RTTHREAD)`, `VFS`, `BUS`, `HAL`, `EventBus`, `VIRQ`.
+Key terms kept verbatim: `Device Tree (DTS/DTSI)`, `DRIVER_REGISTER`, `dtc-lite`, `the unified interface (mini_backend.h; backends selected with LIB freertos / rt-thread / rt-nano / mini-os, no registration = bare-metal)`, `VFS`, `BUS`, `HAL`, `EventBus`, `VIRQ`.
 
 ---
 
@@ -28,19 +28,19 @@ Key terms kept verbatim: `Device Tree (DTS/DTSI)`, `DRIVER_REGISTER`, `dtc-lite`
 | `faq.md` | FAQ (regenerate artifacts, magic-number injection, …) | P2 | [en](faq.md) |
 | `architecture.md` | Layering `app→board→vfs→bus→hal(weak)→vendor`, data flow, boot sequence | **P0** | [en](architecture.md) |
 | `patterns.md` | Key mechanisms anatomy: mini_pre_execution chain / two-phase boot / compile-time probe table / xtask scheduling / VIRQ top-bottom halves / SPSC lock-free channel / dev_lifecycle / non-blocking state machines | P1 | [en](patterns.md) |
-| `ecosystem.md` | Brick-style linking: `lib/` vendors only mini-os / FreeRTOS / RT-Thread; TinyUSB/lwIP are **config-time** FetchContent, rest link-time; OSS libs with versions | **P0** | [en](ecosystem.md) |
+| `ecosystem.md` | Explicit external-library registration: `mini_tree_register(LIB ...)`; `lib/` keeps only the mini-os / mini-ota submodules; no network fetching | **P0** | [en](ecosystem.md) |
 
 ### 1.2 Porting
 
 | Document | English Title / Key Points | Priority | Links |
 | :--- | :--- | :---: | :--- |
-| `device_tree_porting.md` | **Device-tree porting guide (consolidated, full examples)**: dtc-lite pipeline, node templates, board DTS, generated-artifacts, driver wiring, CMake injection (`BOARD_DTS`/`BOARD_DTSI_DIR`/`MINI_TREE_BOARD_PORT`), verification, troubleshooting. In practice porting usually needs only DTS + HAL changes | **P0** | [en](device_tree_porting.md) |
+| `device_tree_porting.md` | **Device-tree porting guide (consolidated, full examples)**: dtc-lite pipeline, node templates, board DTS, generated-artifacts, driver wiring, CMake injection (`mini_tree_register(DTS/DTSI/LIB ...)` / `MINI_TREE_BOARD_PORT`), verification, troubleshooting. In practice porting usually needs only DTS + HAL changes | **P0** | [en](device_tree_porting.md) |
 | `driver_guide.md` | DTS layout, `dtc-lite` pipeline, `DRIVER_REGISTER`, compatible props, `board_*` runtime API, remove lifecycle | **P0** | [en](driver_guide.md) |
 | `peripherals.md` | Peripheral compatible / ioctl overview | P1 | [en](peripherals.md) |
 | `usb_tusb_port.md` | TinyUSB board-level contract (`usb_tusb_port`) | P1 (USB) | [en](usb_tusb_port.md) |
 | `amp.md` | Dual-core heterogeneous AMP | P2 | [en](amp.md) |
 | `lib/mini-os/docs/mini-os.md` | In-tree mini-os kernel: scheduler/time wheels/PI/heap/port/three-tier config/integration wiring/memory figures | P1 | [en](../../lib/mini-os/docs/mini-os.md) |
-| `backend_switching.md` | OS backend switching (CONFIG_OS_BARE / CONFIG_OS_MINI_OS / CONFIG_OS_FREERTOS / CONFIG_OS_RTTHREAD; priority semantics vary by backend) | P1 | [en](backend_switching.md) |
+| `backend_switching.md` | OS backend switching (`LIB freertos` / `rt-thread` / `rt-nano` / `mini-os`; no registration means bare-metal; priority semantics vary by backend) | P1 | [en](backend_switching.md) |
 | `net.md` | Network protocol stack glue: coreMQTT v5 thin wrapper / TCP / transport adapter / PPP·USB NIC / `NET_*` error codes | P1 (network) | [en](net.md) |
 
 ### 1.3 Application & Coding
@@ -91,7 +91,7 @@ Key terms kept verbatim: `Device Tree (DTS/DTSI)`, `DRIVER_REGISTER`, `dtc-lite`
 | Topic | English |
 | :--- | :--- |
 | Product drivers | 39, in `drivers/<chip>/{include,src}`, GLOB-scanned |
-| OS backends | `CONFIG_OS_BARE` (bare-metal, default) / `CONFIG_OS_MINI_OS` (in-tree lib/mini-os, Cortex-M only) / `CONFIG_OS_FREERTOS` (v11.3.0) / `CONFIG_OS_RTTHREAD` (v5.3.0) |
+| OS backends | bare-metal (default, `XTASK_COOP`) / `LIB mini-os` / `LIB freertos` / `LIB rt-thread` / `LIB rt-nano` |
 | Targets | Cortex-M0/M0+/M3/M4F/M7 · RISC-V 32-bit · dual-core AMP |
 | Peripheral coverage | Bus-based 6 (SPI/I2C/I2S/UART/CAN/USB) · Bus-less 7 (GPIO/ADC/DAC/TIM/RTC/IWDG/WWDG) · HAL-Only: AMP/Storage/Platform Safety/**SDIO (reserved)** |
 | Error codes | `MINI_OK=0`; `MINI_ERR_*` (full name, see `status.h`); `device_find` failure returns `ERR_PTR` not `NULL` |

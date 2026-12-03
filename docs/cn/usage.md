@@ -38,8 +38,8 @@
 | **统一接口** | 极薄后端接口（`mini_backend.h`：IPC + 任务族，编译期分发），仅面向仓内代码（board/vfs/bus/core/system/net）；应用业务层建议直接使用各内核原生 API，非强制 | `core/include/mini_backend.h` |
 | **VIRQ** | 虚拟中断号 + 上/下半部 | `interrupt/` |
 | **status / MINI_ERR_*** | 统一错误码 | `core/include/status.h` |
-| **积木 / Brick** | 可选开源能力块（GUI/网络/FS…） | [ecosystem.md](ecosystem.md)；`mini_tree_link_*` |
-| **vendor / Fetch** | 仅 mini-os / FreeRTOS / RT-Thread 常驻 `lib/`；TinyUSB / lwIP 为配置期 FetchContent，其余链接期 | [ecosystem.md](ecosystem.md) §0 |
+| **外部库 / External library** | 可选开源能力块（GUI/网络/FS…） | [ecosystem.md](ecosystem.md)；`mini_tree_register(LIB ...)` |
+| **内置 / In-tree** | 仅 mini-os / mini-ota 两个 git 子模块；其它库全部本地注册 | [ecosystem.md](ecosystem.md) §0 |
 | **两段式点火** | pre-os → start-tasks → complete → 调度 | `system_init.h` |
 
 ---

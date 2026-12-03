@@ -60,14 +60,14 @@ Capacity: `CONFIG_EVENT_BUS_*` (see Kconfig Runtime); master switch `CONFIG_EVEN
 
 ## 2. VIRQ & Top/Bottom Halves
 
-Header: `interrupt/interrupt.h`.
+Header: `bh/work_queue.h`.
 
 ```text
 HW IRQ
   → platform ISR (keep short)
   → interrupt_virtual_dispatch(virq) / top_half
   → auto-submit bottom half
-  → interrupt_bottom_half_poll() or a bottom-half task
+  → bh_work_queue_poll() or a bottom-half task
   → bottom-half callback (device_ioctl / EventBus / protocol)
 
 ```
@@ -76,14 +76,14 @@ HW IRQ
 | :--- | :--- |
 | Virtual blocks | `system` / `tim` / `gpio` / `adc` / `uart` / `spi` / `i2c` / `i2s` / `user` etc. |
 | Block size | `VIRTUAL_IRQ_BLOCK_SIZE` (power of two) |
-| Bare-metal | Main loop polls `interrupt_bottom_half_poll` (usually via `mini_tree_system_loop`) |
+| Bare-metal | Main loop polls `bh_work_queue_poll` (usually via `mini_tree_system_loop`) |
 | RTOS | Bottom-half task + semaphore wake (compile-time) |
 
 ISR forbidden: `printf`, long-held locks, unbounded work — [fast_path.md](fast_path.md).
 
 ### 2.1 Disabling VIRQ
 
-Master switch `CONFIG_VIRQ` (on by default); when off, `interrupt/interrupt.c` is not compiled and the system loop stops polling the bottom half.
+Master switch `CONFIG_VIRQ` (on by default); when off, `bh/work_queue.c` is not compiled and the system loop stops polling the bottom half.
 
 **Confirm these are unneeded before disabling (trim board/driver code accordingly):**
 

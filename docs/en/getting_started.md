@@ -91,7 +91,7 @@ The root `CMakeLists.txt` runs the same logic during the configure stage (the ES
 
 `SYSTEM` is an optional module **enabled by default**; `EVENT_BUS` and `SYSTEM_CMD` are **off by default**: turning off `SYSTEM` trims `system/` and EventBus together (the command module `system_cmd` follows `SYSTEM_CMD`); turning on `EVENT_BUS` adds the pub/sub bus while keeping the two-phase boot and watchdogs.
 
-The repository's bundled `.config` uses common defaults: `OS_BARE` + `SYSTEM` + `SYSTEM_WDT` + `SYS_LOG_USE_MINI_LOG` (`EVENT_BUS` / `SYSTEM_CMD` / `SYSTEM_SCRUBBER` off).
+The repository's bundled `.config` is a minimal default: bare-metal + `XTASK_COOP` cooperative polling scheduler, with `SYSTEM` / `EVENT_BUS` / `USB` / `MINI_OTA` / `LWIP` and other optional features off.
 
 ---
 
@@ -99,7 +99,15 @@ The repository's bundled `.config` uses common defaults: `OS_BARE` + `SYSTEM` + 
 
 ```cmake
 # example platform project CMakeLists.txt
-add_subdirectory(third_party/mini_tree)
+# 1) register first: device tree, OS kernel, other external libraries (local paths)
+include(${MINI_TREE_DIR}/cmake/mini_tree.cmake)
+mini_tree_register(
+    DTS "${CMAKE_SOURCE_DIR}/board/dts/my_board.dts"
+    LIB freertos "/opt/FreeRTOS-Kernel"
+    LIB cjson    "/opt/cJSON")
+
+# 2) then build
+add_subdirectory(${MINI_TREE_DIR} third_party/mini_tree)
 
 add_executable(my_fw
     Core/Src/main.c
@@ -109,35 +117,33 @@ add_executable(my_fw
 )
 
 target_link_libraries(my_fw PRIVATE mini_tree)
-
-# override device tree (required)
-set(BOARD_DTS      "${CMAKE_SOURCE_DIR}/board/dts/my_board.dts" CACHE FILEPATH "" FORCE)
-set(BOARD_DTSI_DIR "${CMAKE_SOURCE_DIR}/board/dtsi" CACHE PATH "" FORCE)
-
-# vendor-header -I for dtsi #include macro expansion (as needed)
-set(VENDOR_INC_DIRS "${CUBE_INC};${HAL_INC}" CACHE STRING "" FORCE)
 ```
 
 ### 4.1 Platform CACHE Variables / Options
 
 | Variable | Type | Purpose |
 | :--- | :--- | :--- |
-| `BOARD_DTS` | `FILEPATH` | board-level entry `.dts` (**must** override the default placeholder) |
-| `BOARD_DTSI_DIR` | `PATH` | dtsi search directory |
-| `VENDOR_INC_DIRS` | `STRING` | vendor-header `-I` for dtc/cpp macro expansion |
-| `VENDOR_DEFINES` | `STRING` | extra `-D` (rarely used) |
-| Other open-source bricks | — | TinyUSB / lwIP are **config-time** FetchContent (root CMake directly `include`s their `cmake/*.cmake`); the rest (LVGL, u8g2, littlefs, FatFs, SFUD, coreMQTT, MCUBoot, MultiButton, EasyFlash, EasyLogger, FlashDB) use link-time FetchContent, enabled via `mini_tree_link_*`, fetching over the network on first use, see [ecosystem.md](ecosystem.md) |
+| `DTS` (registration arg) | — | board entry `.dts`; may repeat (first one is compiled) |
+| `DTSI` (registration arg) | — | dtsi files or directories, may live outside the repo |
+| `DRIVERS` (registration arg) | — | merged vfs + product-driver scan roots |
+| `VENDOR_INC_DIRS` (registration arg) | — | vendor-header `-I` for dtc/cpp macro expansion |
+| `VENDOR_DEFINES` (registration arg) | — | extra `-D` (rarely used) |
+| `LIB` (registration arg) | — | `LIB <name> <local-path>`; OS names: `freertos` / `rt-thread` / `rt-nano` / `mini-os`; other libraries are `add_subdirectory`'d and their target is linked |
+| `MINI_TREE_BOARD_PORT` | `FILEPATH` | optional: `.cmake` file that calls `mini_tree_register()` |
+| External libraries | — | all registered by `LIB` with a local path; no network fetching. mini-tree keeps internal adapters only for lwIP / coreMQTT / coreHTTP / Mbed TLS / TinyUSB |
 | `mini_tree_add_rust_crate` | — | optional; see `cmake/rust.cmake` |
 | `CONFIG_BUILD_DISASM` | Kconfig | adds a disassembly post-build step when enabled (`cmake/disasm.cmake`) |
 
-Set `... CACHE ... FORCE` **before** `add_subdirectory(mini_tree)` to avoid locking in the default placeholder DTS on the first configure.
+`LIB` may repeat: OS names are `freertos` / `rt-thread` / `rt-nano` / `mini-os`; no OS means bare-metal. Other libraries are `add_subdirectory`'d and their `<name>` or `<name>::<name>` target is linked. Local paths only; no network fetching.
+
+Call `mini_tree_register(...)` (or set `MINI_TREE_BOARD_PORT` to a registration script) **before** `add_subdirectory(mini_tree)` to avoid locking in the default placeholder DTS on the first configure.
 
 The `mini_tree` target will:
 
 1. Run `genconfig.py`
 2. Run dtc-lite (scan `DRIVER_REGISTER` in vfs/bus/drivers for the compile-time probe table) and `gen_magic_defs.py` (scan `MINI_MAGIC_REGISTER`, inject `-DMINI_IOTCAL_MAGIC_*`)
-3. Pick the unified interface / SYSTEM sources per `.config`; link the vendored kernels in `lib/` (mini-os / FreeRTOS v11.3.0 / RT-Thread v5.3.0)
-4. Config-time bricks (TinyUSB / lwIP) are directly `include`d by the root CMake via their `cmake/*.cmake`; the rest are enabled at link time by the product side via `mini_tree_link_*` (may fetch over the network on first use)
+3. Build and link the OS kernel from `mini_tree_register(LIB ...)` (no registration means bare-metal); Kconfig only configures that kernel's features
+4. Other registered libraries use their own top-level `CMakeLists.txt` (`add_subdirectory` + target lookup); nothing is bundled or fetched
 
 System runtime backend: [runtime_services.md](runtime_services.md#3-system-runtime-backend); USB board-level contract: [usb_tusb_port.md](usb_tusb_port.md); brick list: [ecosystem.md](ecosystem.md).
 

@@ -23,8 +23,8 @@
 
 | Resource | Description |
 | :--- | :--- |
-| FreeRTOS official docs | reference for `CONFIG_OS_FREERTOS` backend |
-| RT-Thread official docs | reference for `CONFIG_OS_RTTHREAD` backend |
+| FreeRTOS official docs | reference for the `LIB freertos` backend |
+| RT-Thread official docs | reference for the `LIB rt-thread` / `LIB rt-nano` backend |
 | the unified interface four-backend design | `core/src/mini_backend_{bare,mini_os,freertos,rtthread}.c` |
 
 ---
@@ -33,7 +33,7 @@
 
 | Resource | Description |
 | :--- | :--- |
-| TinyUSB | USB device/host stack (`lib/tinyusb`, Fetch) |
+| TinyUSB | USB device/host stack (`LIB tinyusb <local-path>`) |
 | lwIP | networking stack (Fetch) |
 | FreeRTOS / RT-Thread | vendored (see [ecosystem.md](ecosystem.md)) |
 

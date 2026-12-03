@@ -1,9 +1,6 @@
-# net 本地扩展 (不入库, 见 .gitignore)
-# 承载本地新增模块 (tls/https/mqtts/http/broker) 的源文件与链接逻辑,
-# 由 net/CMakeLists.txt 末尾的 optional include 加载; 文件不存在时主树构建不受影响。
+# Optional local net extensions (tls/https/mqtts/http/broker), included by
+# net/CMakeLists.txt when present.
 
-# mini_tree 根: 与 net/CMakeLists.txt 同算法, 不依赖 CMAKE_SOURCE_DIR (被上层工程
-# add_subdirectory() 包含时它指向上层根)。独立加载本文件时也能自洽。
 if(NOT DEFINED MINI_TREE_ROOT)
     set(MINI_TREE_ROOT "${CMAKE_CURRENT_LIST_DIR}/..")
 endif()
@@ -21,17 +18,11 @@ else()
     set(MINI_TREE_NET_DOTCONFIG "${CMAKE_CURRENT_SOURCE_DIR}/../.config")
 endif()
 if(EXISTS "${MINI_TREE_NET_DOTCONFIG}")
-    file(STRINGS "${MINI_TREE_NET_DOTCONFIG}" _net_local_corehttp_off REGEX "^# CONFIG_NET_HTTP_USE_COREHTTP is not set$")
-    file(STRINGS "${MINI_TREE_NET_DOTCONFIG}" _net_local_altcp_tls_off REGEX "^# CONFIG_LWIP_ALTCP_TLS is not set$")
-    file(STRINGS "${MINI_TREE_NET_DOTCONFIG}" _net_local_altcp_tls_mbedtls_off REGEX "^# CONFIG_LWIP_ALTCP_TLS_MBEDTLS is not set$")
     file(STRINGS "${MINI_TREE_NET_DOTCONFIG}" _net_local_mqtt_on REGEX "^CONFIG_NET_MQTT_USE_COREMQTT=y$")
     file(STRINGS "${MINI_TREE_NET_DOTCONFIG}" _net_local_corehttp_on REGEX "^CONFIG_NET_HTTP_USE_COREHTTP=y$")
     file(STRINGS "${MINI_TREE_NET_DOTCONFIG}" _net_local_altcp_tls_on REGEX "^CONFIG_LWIP_ALTCP_TLS=y$")
     file(STRINGS "${MINI_TREE_NET_DOTCONFIG}" _net_local_altcp_tls_mbedtls_on REGEX "^CONFIG_LWIP_ALTCP_TLS_MBEDTLS=y$")
 else()
-    set(_net_local_corehttp_off "")
-    set(_net_local_altcp_tls_off "")
-    set(_net_local_altcp_tls_mbedtls_off "")
     set(_net_local_mqtt_on "")
     set(_net_local_corehttp_on "")
     set(_net_local_altcp_tls_on "")
@@ -73,8 +64,7 @@ if(_net_local_altcp_tls_on)
     if(_net_local_altcp_tls_mbedtls_on)
         mini_tree_link_mbedtls(mini_tree_net "${CMAKE_CURRENT_SOURCE_DIR}/port/tls")
 
-        # 握手缓冲大小: 从 .config 读 CONFIG_TLS_CONTENT_LEN, 注入给 net 与 mbedtls
-        # 两侧 (mbedtls_config.h 未定义 MBEDTLS_SSL_MAX_CONTENT_LEN 时取本值)
+        # Handshake buffer size from CONFIG_TLS_CONTENT_LEN, applied to both sides.
         set(_tls_content_len 2048)
         if(EXISTS "${MINI_TREE_NET_DOTCONFIG}")
             file(STRINGS "${MINI_TREE_NET_DOTCONFIG}" _tls_content_line

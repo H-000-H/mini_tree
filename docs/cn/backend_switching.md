@@ -24,12 +24,12 @@
 
 ## 1. 后端对照表
 
-| 宏 | 实现文件 | 链接依赖 | 任务模型 |
+| 后端 / 注册名 | 实现文件 | 链接依赖 | 任务模型 |
 | :--- | :--- | :--- | :--- |
-| `CONFIG_OS_BARE` | `core/src/mini_backend_bare.c` | `time_slice/task`（`xtask_coop.c` 或 `xtask_preempt.c`, 由 `Kconfig.mini_tree` 裸机调度器 choice 三选一 `XTASK_NONE`/`XTASK_COOP`/`XTASK_PREEMPT`; 共用 `xtask.h` API） | 无调度（`XTASK_NONE`, 自写 while）<br>**或** 协作式时间片（裸机, 默认 `XTASK_COOP`）<br>**或** N+1 抢占式（多优先级, `XTASK_PREEMPT`） |
-| `CONFIG_OS_MINI_OS` | `core/src/mini_backend_mini_os.c` | `lib/mini-os`（自研内核，仅 Cortex-M；详见 [mini-os.md](../../lib/mini-os/docs/mini-os.md)） | 抢占（32 级就绪位图 O(1)） |
-| `CONFIG_OS_FREERTOS` | `core/src/mini_backend_freertos.c` | `lib/freeRTOS`（v11.3.0） | 抢占 |
-| `CONFIG_OS_RTTHREAD` | `core/src/mini_backend_rtthread.c` | `lib/rtthread`（v5.3.0） | 抢占 |
+| 裸机（不注册 RTOS） | `core/src/mini_backend_bare.c` | `time_slice/task`（`xtask_coop.c` 或 `xtask_preempt.c`，Kconfig 裸机调度器三选一 `XTASK_NONE`/`XTASK_COOP`/`XTASK_PREEMPT`） | 无调度 / 协作式（默认 `XTASK_COOP`）/ N+1 抢占式 |
+| `LIB mini-os <path>` | `core/src/mini_backend_mini_os.c` | `lib/mini-os` 子模块或外部路径 | 抢占（32 级就绪位图 O(1)） |
+| `LIB freertos <path>` | `core/src/mini_backend_freertos.c` | 外部 FreeRTOS-Kernel | 抢占 |
+| `LIB rt-thread <path>` / `LIB rt-nano <path>` | `core/src/mini_backend_rtthread.c` | 外部 RT-Thread 或 RT-Thread Nano | 抢占 |
 
 裸机后端 (`CONFIG_OS_BARE`) 的任务调度器由 `Kconfig.mini_tree` 的「裸机调度器」choice 三选一（`XTASK_NONE` / `XTASK_COOP` / `XTASK_PREEMPT`）, CMake 据 `.config` 注入 `MINI_TREE_XTASK_*` 宏决定编译 `xtask_coop.c` 或 `xtask_preempt.c`, 源码 `#ifdef` 双重互斥:
 - **无调度**（`XTASK_NONE`）— 不编入任何调度器, 应用层自写 `while(1)` 大循环; `CONFIG_XTASK_PREEMPT` 由 Kconfig 自动关闭, core/system 层依赖 xtask 接口无法链接, 固件退化为裸闭包.
@@ -40,14 +40,14 @@
 
 内部可移植层：`core/include/mini_backend.h`。它只为仓内代码（board / VFS / bus / core / system / net）在四后端间做编译期分发，**不是对外 API**；业务层推荐直接使用后端原生接口（xtask / mini-os / FreeRTOS / RT-Thread），语义更全，也不会在薄抽象里二次失真。
 
-`lib/` 现状：随仓 vendor 仅 **mini-os（自研）、FreeRTOS（v11.3.0）、RT-Thread（v5.3.0）**；TinyUSB / lwIP 为配置期 FetchContent，其余（littlefs、FatFs、MultiButton、MCUBoot、coreMQTT、LVGL、u8g2、FlashDB、SFUD、EasyFlash、EasyLogger）为链接期 FetchContent（`mini_tree_link_*`）。
+`lib/` 现状：只保留 **mini-os** 与 **mini-ota** 两个 git 子模块；FreeRTOS、RT-Thread（含 Nano）以及其它第三方库全部由板级 `mini_tree_register(LIB <name> <本地路径>)` 注册，mini-tree 不内置、不联网拉取。
 
 ---
 
 ## 2. 切换步骤
 
-1. 改 `mini_tree/.config` 中 OS choice（互斥）。
-2. 重新 `genconfig.py` / 重跑 CMake。
+1. 在顶层 `mini_tree_register(LIB ...)` 中注册目标 RTOS（`freertos` / `rt-thread` / `rt-nano` / `mini-os`）；移除全部注册即回到裸机。
+2. 重新 configure。
 3. **全量重编**（勿混用旧 `config.h`）。
 4. 按下文复查优先级、启动、栈、ISR。
 5. 跑一遍关键外设与安全路径。
@@ -134,6 +134,7 @@ __weak void PendSV_Handler(void) { }
 ## 7. 检查清单
 
 - [ ] `.config` 与生成 `config.h` 一致
+- [ ] 注册的 RTOS 与链接的内核 target 一致（无注册即裸机）
 - [ ] 无同时编入两个后端 `.c`
 - [ ] 裸机后端下「裸机调度器」choice 与预期一致 (`XTASK_NONE` / `XTASK_COOP` / `XTASK_PREEMPT` 三选一; `xtask_coop.c` 与 `xtask_preempt.c` 互斥)
 - [ ] 优先级表已按后端换算 (NULL 抢占式: 数值越大越优先)

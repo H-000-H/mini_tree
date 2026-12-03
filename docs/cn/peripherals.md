@@ -48,7 +48,7 @@
 | ADC 设备 | `vfs/adc/vfs-adc.c` | `hal/adc` |
 | SPI 从设备 | `vfs/spi/vfs-spi.{c,h}` | `hal/spi` + `bus/spi` |
 | I2C 从设备 | `vfs/i2c/vfs-i2c.{c,h}` | `hal/i2c` + `bus/i2c` |
-| USB 设备/主机 | `vfs/usb/vfs-usb.{c,h}` | `lib/tinyusb`（Fetch 积木） |
+| USB 设备/主机 | `vfs/usb/vfs-usb.{c,h}` | TinyUSB（`mini_tree_register(LIB tinyusb <本地路径>)`） |
 
 > VFS 层驱动（`vfs/`）因池重置需显式再绑定（见 [driver_guide.md](driver_guide.md) §7）。
 
@@ -70,7 +70,7 @@
 2. 写 `hal/<name>/hal_<name>.{h,c}`（含 weak 空实现）。
 3. 写 `vfs/<name>/vfs-<name>.{c,h}`（如经 VFS 暴露）。
 4. 写 `drivers/<chip>/` 产品驱动（`DRIVER_REGISTER` + dtc-lite 探针）。
-5. 板级 `dtsi/` 加节点（或平台设 `BOARD_DTSI_DIR`）。
+5. 板级 `dtsi/` 加节点（或平台用 `mini_tree_register(DTSI ...)` 指向）。
 6. 跑 `dtc-lite` 验证编译期探针命中。
 
 详见 [driver_guide.md](driver_guide.md)。

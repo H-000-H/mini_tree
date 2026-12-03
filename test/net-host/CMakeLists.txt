@@ -1,8 +1,7 @@
 cmake_minimum_required(VERSION 3.16)
 project(mini_tree_net_host C)
 
-# lwIP 源码: 默认复用 mini-tree 测试构建里 FetchContent 拉下来的那份。
-# 换机器时若没有, 先在 test/ 下跑一次 ./run.sh --os net 18, 或用 -DLWIP_DIR=... 指定。
+# Reuse the lwIP checkout from a previous test build, or pass -DLWIP_DIR=...
 set(LWIP_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../build/mt-net/_deps/mini_tree_fc_lwip-src"
     CACHE PATH "lwIP 源码目录")
 if(NOT EXISTS "${LWIP_DIR}/src/include/lwip/init.h")
@@ -16,7 +15,7 @@ set(LWIP_CONTRIB_DIR "${LWIP_DIR}/contrib")
 
 include("${LWIP_DIR}/src/Filelists.cmake")
 
-# NO_SYS=1 只需要 core + ipv4 + ethernet netif; api/ 依赖 sys_arch, ppp 需要额外配置
+# NO_SYS=1: core + ipv4 + ethernet only.
 list(FILTER lwipcore_SRCS EXCLUDE REGEX "/src/api/")
 list(FILTER lwipnetif_SRCS EXCLUDE REGEX "/ppp/")
 list(FILTER lwipnetif_SRCS EXCLUDE REGEX "/lowpan6")

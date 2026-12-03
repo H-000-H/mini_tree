@@ -44,7 +44,7 @@ Cold paths (probe, deinit, error recovery, user-config ioctls) **may** do full c
 | Unbounded HW polls | use timeouts or DMA/interrupts |
 | Calling HAL past the bus `poison` | breaks layering, hard to review |
 
-`interrupt.h` also states: no printf / locking / long blocking inside ISRs.
+`work_queue.h` also states: no printf / locking / long blocking inside ISRs.
 
 ---
 

@@ -25,7 +25,7 @@
 | `README.md` / `CHANGELOG.md` / `CONTRIBUTING.md` | entry, changelog, contributing (kept at root per OSS convention) |
 | `docs/` | all topical docs (see README.md) |
 
-> Build is generic CMake: HAL ships weak empty implementations, and the board is injected via `MINI_TREE_BOARD_PORT` / `BOARD_DTS` / `BOARD_DTSI_DIR`. The ESP-IDF component path (`cmake/esp_idf.cmake`) keeps its full build path in the `main` branch but requires the IDF component mode (see [getting_started.md](getting_started.md) §4.2).
+> Build is generic CMake: HAL ships weak empty implementations, and the board injects its device tree and external libraries via `mini_tree_register(DTS/DTSI/LIB ...)`. ESP-IDF component path: [getting_started.md](getting_started.md) §4.2.
 
 ---
 
@@ -44,8 +44,8 @@
 | `src/dev_lifecycle.c` | lifecycle implementation |
 | `src/config_store.c` | config storage |
 | `src/task_config.c` · `task_utils.c` | task helpers |
-| `dts/board.dts` | **placeholder** DTS (no real peripherals); override with `BOARD_DTS`; builds even with no board nodes |
-| `dtsi/example-soc.dtsi` | generic example (cpus/soc/gpio/uart template, no SoC-specific fragments); override with `BOARD_DTSI_DIR` |
+| `dts/board.dts` | **placeholder** DTS; override with `mini_tree_register(DTS ...)` |
+| `dtsi/example-soc.dtsi` | generic example (cpus/soc/gpio/uart template); override with `mini_tree_register(DTSI ...)` |
 | `dt-bindings/` | parameter macros shared by middleware |
 
 ---
@@ -76,7 +76,7 @@ Also: `hal/amp`, `hal/storage`, `hal/system`, `hal/hal_if_dummy.c` (HAL weak emp
 | `core/src/*.c` | implementations above |
 | `core/include/mini_backend.h` | the unified interface master header |
 | `core/src/mini_backend_{bare,mini_os,freertos,rtthread}.c` | four backends |
-| `interrupt/interrupt.{c,h}` | VIRQ |
+| `bh/work_queue.{c,h}` | VIRQ |
 | `system/` | init, wdt, scrubber, safe_state, task_manager (system layer, pure C) |
 | `system/` | cmd only (`SystemCmd`, C++, `CONFIG_SYSTEM_CMD`, off by default) |
 | `time_slice/task/xtask*.{c,h}` | bare-metal scheduler |
@@ -95,7 +95,7 @@ Also: `hal/amp`, `hal/storage`, `hal/system`, `hal/hal_if_dummy.c` (HAL weak emp
 | `drivers/<chip>/` | **39** product drivers (`include/` + `src/`, `DRIVER_REGISTER` + dtc-lite compile-time probe); e.g. `w25qxx`, `st7789`, `ssd1306`…; no legacy `drivers/flash` |
 | `can_hook/` | CAN protocol superset hooks |
 | `algorithm/buffer/` | ring & double buffers |
-| `cmake/*.cmake` | `dep_fetch` + `mini_tree_link_*` helpers; also `disasm` / `rust` / `esp_idf` |
+| `cmake/*.cmake` | `mini_tree` (registration/codegen), `dep_fetch` (local path resolution), `freertos` / `rtthread`, net/USB internal adapters, `esp_idf` |
 
 ---
 
@@ -121,7 +121,7 @@ Also: `hal/amp`, `hal/storage`, `hal/system`, `hal/hal_if_dummy.c` (HAL weak emp
 > `ui/` no longer lives in mini_tree; it sits at the **project top level** (`<project>/ui/`):
 > the unified bridge header `ui/display/display_ui_bridge.h` plus concrete ports such as
 > `ui/lvgl/`, touching display hardware only through `device_ioctl(DISPLAY_CMD_*)`.
-> The middleware keeps only generic link helpers (e.g. `mini_tree_link_lvgl`).
+> Other libraries are registered by the board with `mini_tree_register(LIB ...)`; the middleware is not aware of the UI layer.
 
 > `lib/` status: only **mini-os, FreeRTOS, RT-Thread** are vendored, plus the in-tree **mini-ota** OTA/bootloader (`CONFIG_MINI_OTA`); **TinyUSB / lwIP** are fetched at config time, all other bricks at link time.
 

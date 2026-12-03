@@ -36,8 +36,8 @@
 
 | Path | Description |
 | :--- | :--- |
-| `board/dts/board.dts` | **Placeholder** root node (`mini-tree,placeholder` only, no peripherals); boards override via `BOARD_DTS` |
-| `board/dtsi/` | **Node-template library**: `example-soc.dtsi` (SoC skeleton: cpus/gpio/uart) + `vfs/` (one file per VFS) + `drivers/` (one file per product driver); all-0 placeholders with usage comments; `BOARD_DTSI_DIR` may point at platform-owned dtsi |
+| `board/dts/board.dts` | **Placeholder** root node (`mini-tree,placeholder` only, no peripherals); boards override via `mini_tree_register(DTS ...)` |
+| `board/dtsi/` | **Node-template library**: `example-soc.dtsi` + `vfs/` + `drivers/` templates; all-0 placeholders; `mini_tree_register(DTSI ...)` may point at a platform-owned dtsi |
 | `board/dt-bindings/{gpio,spi,uart,tim}/` | Generic `#define`s for dtsi `#include <dt-bindings/...>` |
 | `drivers/<chip>/{include,src}` | Product drivers (39); GLOB-scanned by CMake / `dtc-lite` |
 
@@ -47,16 +47,16 @@
 
 ```text
 # ESP reference: components/board_esp32s3/
-dts/board.dts                      # BOARD_DTS entry
+dts/board.dts                      # DTS registration entry
 dtsi/<soc>.dtsi                    # SoC / bus / product fragments
 dtsi/<soc>-product-drivers.dtsi
 …
 # HAL strong symbols: components/hal_esp32s3/
 ```
 
-> Above: the `BOARD_DTS` entry, SoC/product dtsi fragments, HAL strong symbols, and the exception driver all live in the platform project (ESP reference).
+> Above: the `DTS` registration entry, SoC/product dtsi fragments, HAL strong symbols, and the exception driver all live in the platform project.
 
-CMake: `BOARD_DTS`, `BOARD_DTSI_DIR`; vendor header search: `VENDOR_INC_DIRS` / `VENDOR_DEFINES`.
+CMake: `mini_tree_register` `DTS` / `DTSI`; vendor header search: `VENDOR_INC_DIRS` / `VENDOR_DEFINES`.
 
 Product drivers and ESP wiring: see [getting_started.md](getting_started.md) §4.2.
 
@@ -125,15 +125,19 @@ Module headers declare their ioctl command base with a registration macro instea
 - `MINI_MAGIC_REGISTER(NAME)` — group number auto-assigned from 0 upward.
 - `MINI_MAGIC_REGISTER(NAME, GROUP)` — explicit group number (low byte of the magic).
 - The macro expands to `MINI_IOTCAL_MAGIC_<NAME>`; the real value is generated at CMake configure time by `tools/gen_magic_defs.py` from the registration site's file path (ASCII fold, high bits) plus the group number (low byte). Conflicts are resolved automatically; the result is injected as `-DMINI_IOTCAL_MAGIC_<NAME>=<value>`, so no generated header is needed.
-- External projects register their own scan roots **before** `add_subdirectory(mini_tree)`:
+- External projects register their device tree and scan roots **before** `add_subdirectory(mini_tree)` with the same function:
 
 ```cmake
-include(${MINI_TREE_DIR}/cmake/mini_tree_scan.cmake)
-mini_tree_register_scan(DIRS ${CMAKE_CURRENT_SOURCE_DIR}/my_vfs
-                             ${CMAKE_CURRENT_SOURCE_DIR}/my_drivers)
+include(${MINI_TREE_DIR}/cmake/mini_tree.cmake)
+mini_tree_register(
+    DTS     ${CMAKE_CURRENT_SOURCE_DIR}/board.dts     # entry dts (may repeat)
+    DTSI    ${CMAKE_CURRENT_SOURCE_DIR}/dtsi          # external dtsi files or dirs
+    DRIVERS ${CMAKE_CURRENT_SOURCE_DIR}/my_vfs        # vfs and product drivers
+            ${CMAKE_CURRENT_SOURCE_DIR}/my_drivers)
 ```
 
-The same scan list feeds dtc-lite's `DRIVER_REGISTER` scan and the magic-number generator.
+- `DTS` compiles the first file; any others are watched as dependencies. `DTSI` accepts files or directories (expanded to `*.dtsi`) and may live outside this repository.
+- `DRIVERS` does not distinguish vfs from product drivers; both use the same `DRIVER_REGISTER` / `MINI_MAGIC_REGISTER` scan.
 
 Identifiers are uniformly lowercase `snake_case` with **no `s_`/`g_`/`k_` prefixes** (Linux kernel naming, enforced by `.clang-tidy` `readability-identifier-naming`; functions carry the module name): `x_task` / `list_node` / `struct event`, etc. File-scope statics are named directly (`client_pool_ctrl`). The code style is **Linux kernel style** (tab = 8, 100 columns, function brace on its own line, pointer attached to the name); see [coding_style.md](coding_style.md). Recommended at `app`, mandatory below `app`.
 

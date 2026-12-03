@@ -4,7 +4,7 @@
 >
 > Capability expansion follows a **link-as-a-block** model: link in the needed open-source library on demand, and supply configuration plus hardware glue through a board-level port.
 >
-> **`lib/` holds only the vendors** (mini-os, FreeRTOS, RT-Thread); TinyUSB / lwIP are **config-time FetchContent** (the root CMake directly `include`s their `cmake/*.cmake`), and all other open-source blocks are **link-time FetchContent** (a local `lib/<Name>` still wins; clone manually for offline use). Closed-source middleware requiring paid commercial licenses is **not** integrated. Licenses live in each library and in [`NOTICE`](../NOTICE).
+> **`lib/` holds only the mini-os and mini-ota git submodules.** FreeRTOS, RT-Thread (including Nano) and every third-party library are registered by the board with `mini_tree_register(LIB <name> <local-path>)`; mini-tree does not bundle or fetch them. Closed-source middleware requiring paid commercial licenses is **not** integrated. Licenses live in each library and in [`NOTICE`](../NOTICE).
 
 | Item | Content |
 | :--- | :--- |
@@ -13,19 +13,15 @@
 
 ---
 
-## 0. Infrastructure Vendors vs. Fetched Blocks
+## 0. All External Libraries Are Registered Explicitly
 
 | Strategy | Behavior | Components |
 | :--- | :--- | :--- |
-| **Vendor (in git)** | Sources in `lib/`, committed with the repo | **mini-os**, **FreeRTOS**, **RT-Thread** |
-| **Config-time Fetch** | Root CMake directly `include`s `cmake/*.cmake`, local-or-fetch | **TinyUSB**, **lwIP** |
-| **Link-time Fetch** | Pulled only when `mini_tree_link_*` is called; clone to `lib/<Name>` for offline | littlefs, FatFs, MultiButton, MCUBoot, coreMQTT, LVGL, u8g2, FlashDB, SFUD, EasyFlash, EasyLogger… |
+| **Submodules (kept)** | Only mini-os / mini-ota under `lib/` | **mini-os**, **mini-ota** |
+| **Local registration** | `mini_tree_register(LIB <name> <local-path>)`; `add_subdirectory` and link the target it defines | FreeRTOS, RT-Thread / Nano, LVGL, cJSON, littlefs, FatFs, coreMQTT… |
+| **Internal adapters** | Only what mini-tree's net/USB/OTA really uses | lwIP, coreMQTT, coreHTTP, Mbed TLS, TinyUSB |
 
-Implementation: `mini_tree_dep_get()` in `cmake/dep_fetch.cmake` (uses the local copy when its marker file exists, otherwise `FetchContent`).
-
-Optional block paths are listed in the root [`.gitignore`](../.gitignore).
-
-> **Change**: `cmake/tinyusb.cmake` tolerates the offline case where `src/CMakeLists.txt` is not provided locally — the TinyUSB core sources are left empty instead of failing (the `mini_tree` static library does not link tinyusb by default; only the board-level USB port needs it).
+Implementation: `mini_tree_dep_get()` in `cmake/dep_fetch.cmake` looks up the `LIB`-registered path and fails clearly when missing. **No network fetching.**
 
 ---
 
@@ -34,19 +30,19 @@ Optional block paths are listed in the root [`.gitignore`](../.gitignore).
 | Principle | Meaning |
 | :--- | :--- |
 | **Open-source blocks** | All open source; re-check each library's `LICENSE` before commercial use |
-| **Vendors for infrastructure, Fetch for the rest** | Keeps the tree small; OS kernels are resident; every block needs network or a local copy at first link |
+| **All external libraries are explicit** | The board must provide a local path; nothing is built or fetched unless registered |
 | **Core stays lean** | The middleware never binds a vendor SDK, nor forces GUI / filesystems in |
-| **Link on demand** | Optional blocks are not built into firmware by default; they enter the image only when `mini_tree_link_*` (or the OS Kconfig) is used |
-| **One CMake entry per block** | Most libraries have a `cmake/<name>.cmake` exposing `mini_tree_link_<name>(target …)` |
+| **Link on demand** | Only registered libraries are `add_subdirectory`'d and linked |
+| **One entry point** | `mini_tree_register(LIB ...)`; no per-library `cmake/<name>.cmake` |
 | **Board supplies the port** | Config headers (e.g. `lv_conf.h`, `lwipopts.h`) and diskio/SPI/display-flush glue come from the platform |
 
 ```
 ┌──────────────────────────────────────────────────────────┐
 │  App / product strategy (pick blocks: net? GUI? OTA? FS?) │
 └────────────────────────────┬─────────────────────────────┘
-                             │ mini_tree_link_* / Kconfig
+                             │ mini_tree_register(LIB ...)
 ┌────────────────────────────▼─────────────────────────────┐
-│  Infrastructure lib/ (OS) + on-demand Fetch blocks         │
+│  OS kernel + external libraries (all local paths)          │
 └────────────────────────────┬─────────────────────────────┘
                              │ device / ioctl / EventBus
 ┌────────────────────────────▼─────────────────────────────┐
@@ -59,52 +55,50 @@ Optional block paths are listed in the root [`.gitignore`](../.gitignore).
 ```
 (Layering: app picks blocks → infrastructure lib/Fetch → core → board hardware.)
 
-You can keep adding more **open-source** libraries on this model: rely on Fetch or drop the sources into `lib/<Name>`, add a `cmake/<name>.cmake`, and call `mini_tree_link_*` from your product CMake.
+To add more **open-source** libraries, call `mini_tree_register(LIB <name> <local-path>)` from your product CMake. The library's own top-level `CMakeLists.txt` builds it; mini-tree only does `add_subdirectory` and links its target.
 
 ---
 
 ## 2. Integrated Open-Source Libraries
 
-Grouped by capability. Versions are pinned by `*_VERSION` / `GIT_TAG` in the matching `cmake/*.cmake`.
-
-A `lib/...` path is the conventional location; **fetched blocks may exist only in the build cache**.
+Grouped by capability. Versions come from the local sources registered by the board; mini-tree pins nothing and downloads nothing.
 
 ### 2.1 Kernels & Scheduling (Infrastructure)
 
 | Library | Path | Version | Role | Integration |
 | :--- | :--- | :--- | :--- | :--- |
-| mini-os | `lib/mini-os` | in-tree | Minimal RTOS kernel (Cortex-M only, freestanding) | `CONFIG_OS_MINI_OS` |
-| FreeRTOS | `lib/freeRTOS` | Kernel V11.3.0 | RTOS kernel | `CONFIG_OS_FREERTOS` |
-| RT-Thread | `lib/rtthread` | v5.3.0 | RTOS kernel | `CONFIG_OS_RTTHREAD` |
-| (Bare metal) | `time_slice/task` | — | Cooperative scheduling | `CONFIG_OS_BARE` |
+| mini-os | `lib/mini-os` submodule | from submodule | Minimal RTOS kernel (Cortex-M only) | `LIB mini-os <path>` |
+| FreeRTOS | local path | board-provided | RTOS kernel, uses its top-level CMake | `LIB freertos <path>` |
+| RT-Thread / Nano | local path | board-provided | RTOS kernel with standard/Nano auto-detection | `LIB rt-thread <path>` / `LIB rt-nano <path>` |
+| (Bare metal) | `time_slice/task` | — | Cooperative scheduling (default) | no RTOS registered |
 
 ### 2.2 Connectivity & Protocols
 
 | Library | Path | Version | Role | Integration |
 | :--- | :--- | :--- | :--- | :--- |
-| TinyUSB | Fetch / `lib/tinyusb` | 0.21.0 | USB device/host stack | Board-level `usb_tusb_port` |
-| lwIP | Fetch / `lib/lwip` | 2.2.1 | TCP/IP | `mini_tree_link_lwip` + `lwipopts.h` |
-| coreMQTT | Fetch / `lib/coreMQTT` | v5.0.2 | MQTT client | `mini_tree_link_coremqtt` + `core_mqtt_config.h` |
+| TinyUSB | local path | board-provided | USB device/host stack | `LIB tinyusb <path>` + board `usb_tusb_port` |
+| lwIP | local path | board-provided | TCP/IP | `LIB lwip <path>` + `lwipopts.h` |
+| coreMQTT | local path | board-provided | MQTT client | `LIB coremqtt <path>` + `core_mqtt_config.h` |
 
 ### 2.3 HMI & Input
 
 | Library | Path | Version | Role | Integration |
 | :--- | :--- | :--- | :--- | :--- |
-| LVGL | Fetch / `lib/lvgl` | master (local first) | Color GUI | `mini_tree_link_lvgl` + `lv_conf.h` |
-| u8g2 | Fetch / `lib/u8g2` | 2.37.1 | Monochrome/OLED | `mini_tree_link_u8g2` |
-| MultiButton | Fetch / `lib/MultiButton` | master | Multi-button state machine | `mini_tree_link_multibutton` |
+| LVGL | local path | board-provided | Color GUI | `LIB lvgl <path>` + `lv_conf.h` |
+| u8g2 | local path | board-provided | Monochrome/OLED | `LIB u8g2 <path>` |
+| MultiButton | local path | board-provided | Multi-button state machine | `LIB multibutton <path>` |
 
 ### 2.4 Logging
 
 | Library | Path | Version | Role | Integration |
 | :--- | :--- | :--- | :--- | :--- |
-| EasyLogger | Fetch / `lib/EasyLogger` | 2.2.0 | Logging | `mini_tree_link_easylogger` |
+| EasyLogger | local path | board-provided | Logging | `LIB easylogger <path>` |
 
 ### 2.5 OTA / Bootloader
 
 | Library | Path | Version | Role | Integration |
 | :--- | :--- | :--- | :--- | :--- |
-| mini-ota | `lib/mini-ota` | in-tree | Bootloader + OTA (`bootutil` download/verify/activate/rollback + `algorithm` CRC/SHA/AES) | `CONFIG_MINI_OTA` (Kconfig menu; crypto via `CONFIG_IMAGE_CRYPTO`) |
+| mini-ota | `lib/mini-ota` submodule | from submodule | Bootloader + OTA (`bootutil` + `algorithm` CRC/SHA/AES) | `LIB mini-ota <path>` or the submodule path + `CONFIG_MINI_OTA` |
 
 ---
 
@@ -120,12 +114,12 @@ A `lib/...` path is the conventional location; **fetched blocks may exist only i
 
 ## 4. Adding a New Block
 
-1. Prefer `mini_tree_dep_get()` + Fetch; clone into `lib/<Name>` only when offline.
-2. Add `cmake/<name>.cmake`: do **not** link it by default; provide `mini_tree_link_<name>(target …)`.
-3. `include` it in the root `CMakeLists.txt`; update `README` / this doc / [`NOTICE`](../NOTICE); add it to `.gitignore`.
-4. The product project provides the port, then calls the link function.
+1. Call `mini_tree_register(LIB <name> <local-path>)` from the top level; the directory must contain a top-level `CMakeLists.txt`.
+2. The library defines the target `<name>` or `<name>::<name>`; mini-tree does `add_subdirectory` and links it.
+3. Only libraries that mini-tree itself uses need an extra `cmake/<name>.cmake` adapter.
+4. Update `README` / this doc / [`NOTICE`](../NOTICE); the product project supplies the port.
 
-Policy: **open source only; prefer Fetch for everything except infrastructure; never commit bulk third-party sources.**
+Policy: **open source only; everything is registered locally, with no network fetch and no vendored third-party sources.**
 
 ---
 
@@ -134,7 +128,7 @@ Policy: **open source only; prefer Fetch for everything except infrastructure; n
 - **Allowed**: Call open-source library APIs from applications or board services; cooperate with the middleware via `device_*` / EventBus.
 - **Avoid**: Hard-binding a GUI implementation in `vfs/` / `bus/` public headers, or leaking vendor HAL typedefs into the middleware public API.
 - **Southbound**: Flash/display/NIC still touch hardware through board-level HAL or port callbacks, keeping "hardware direct-inject, middleware never binds an SDK".
-- **UI glue layer (not inside mini_tree)**: LVGL / u8g2 flush callbacks go through the unified entry point `<project>/ui/display/display_ui_bridge.h`, which calls `device_ioctl(DISPLAY_CMD_*)` to reach display hardware; no direct `bus_*` / `hal_*` calls — swapping displays only requires changing the device pointer. The middleware only ships generic link helpers such as `mini_tree_link_lvgl`.
+- **UI glue layer (not inside mini_tree)**: LVGL / u8g2 flush callbacks go through the unified entry point `<project>/ui/display/display_ui_bridge.h`, which calls `device_ioctl(DISPLAY_CMD_*)` to reach display hardware; no direct `bus_*` / `hal_*` calls — swapping displays only requires changing the device pointer. LVGL / u8g2 are registered by the board with `LIB`; the middleware is not aware of the UI layer.
 
 The 39 product drivers live in `drivers/<chip>/{include,src}`; they are part of the ecosystem but follow this repo's `DRIVER_REGISTER` contract and stay independent of the block libraries.
 

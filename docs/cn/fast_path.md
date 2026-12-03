@@ -44,7 +44,7 @@
 | 无界 for 循环等待硬件 | 应超时或改 DMA/中断 |
 | 绕过 bus `poison` 调 HAL | 破坏分层，难审查 |
 
-`interrupt.h` 亦明确：ISR 内禁止 printf / 上锁 / 长时间阻塞。
+`work_queue.h` 亦明确：ISR 内禁止 printf / 上锁 / 长时间阻塞。
 
 ---
 

@@ -23,8 +23,8 @@
 
 | 资源 | 说明 |
 | :--- | :--- |
-| FreeRTOS 官方文档 | `CONFIG_OS_FREERTOS` 后端参考 |
-| RT-Thread 官方文档 | `CONFIG_OS_RTTHREAD` 后端参考 |
+| FreeRTOS 官方文档 | `LIB freertos` 后端参考 |
+| RT-Thread 官方文档 | `LIB rt-thread` / `LIB rt-nano` 后端参考 |
 | OS 四后端设计 | `core/src/mini_backend_{bare,mini_os,freertos,rtthread}.c` |
 
 ---
@@ -33,7 +33,7 @@
 
 | 资源 | 说明 |
 | :--- | :--- |
-| TinyUSB | USB 设备/主机栈（`lib/tinyusb`，Fetch） |
+| TinyUSB | USB 设备/主机栈（`LIB tinyusb <本地路径>`） |
 | lwIP | 网络栈（Fetch） |
 | FreeRTOS / RT-Thread | 已 vendor（见 [ecosystem.md](ecosystem.md)） |
 

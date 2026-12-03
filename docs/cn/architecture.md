@@ -92,7 +92,7 @@ DTSI 中 `#include <厂商头>` → `cpp` 展开 → 属性写成整数 → VFS 
 | `can_hook/` | CAN 钩子扩展 | — |
 | `net/` | 网络协议栈胶水（MQTT 客户端 / PPP 网卡 / USB 网卡），经 lwIP + coreMQTT 等积木，只经 device/VFS 模型触硬件 | `mqtt_client_*`、`pppif_*`、`usbethif_*` |
 | `ui/`（**不在本仓**，在工程顶层） | UI 库胶水层（LVGL / u8g2 显示桥接），只经 device/VFS 模型（`DISPLAY_CMD_*`）触显示硬件 | `display_lvgl_flush_callback`、`display_u8g2_flush_frame_buffer` |
-| `lib/` + `cmake/*.cmake` | vendor：mini-os / FreeRTOS / RT-Thread；TinyUSB / lwIP 为配置期 FetchContent，其余积木链接期 FetchContent | OS 内核按 Kconfig；其余 `mini_tree_link_*`（见 [ecosystem.md](ecosystem.md)） |
+| `lib/`（仅 mini-os / mini-ota 子模块）+ `cmake/*.cmake` | 外部 OS 与第三方库由板级注册本地路径 | `mini_tree_register(LIB ...)`（见 [ecosystem.md](ecosystem.md)） |
 
 ### 2.1 外设覆盖（当前）
 
@@ -165,19 +165,19 @@ device_read/write/ioctl
 | 输入 | 工具 | 输出目录（典型） |
 | :--- | :--- | :--- |
 | `Kconfig` + `.config` | `tools/genconfig.py` | `generated/kconfig/mini_tree/config.h` |
-| `BOARD_DTS` + dtsi + `VENDOR_INC_*` | `tools/dtc-lite.py` | `generated/board/mini_tree/*` |
+| `DTS` + `DTSI` + `VENDOR_INC_*`（注册参数） | `tools/dtc-lite.py` | `generated/board/mini_tree/*` |
 | scrubber stub | CMake copy | `generated/scrubber/.../system_scrubber_crc_gen.h` |
 | 根 `compile_flags.txt` | `tools/gen_compile_db.py` | `compile_commands.json`（含 `.h/.hpp` 头文件条目） |
 
 Kconfig 菜单：Platform、Multi-core/AMP、OS 后端、Spinlock、System Log、System Runtime（`SYSTEM` 总开关 + C/CPP 后端）、Components（USB）、Board Features（WDT/Scrubber/…）、Runtime Capacity（`EVENT_BUS` 总开关 + 容量）、Compiler、Build。
 
-CMake 关键缓存变量：`BOARD_DTS`、`BOARD_DTSI_DIR`、`VENDOR_INC_DIRS`、`VENDOR_DEFINES`。
+`mini_tree_register` 关键参数：`DTS`、`DTSI`、`LIB`、`VENDOR_INC_DIRS`、`VENDOR_DEFINES`。
 
 ---
 
 ## 6. 中断模型
 
-`interrupt/interrupt.h`：
+`bh/work_queue.h`：
 
 - **VIRQ**：按 block 划分（system/tim/gpio/adc/uart/spi/i2c/i2s/…），块大小 `VIRTUAL_IRQ_BLOCK_SIZE`（2 的幂）。
 - **上半部**：ISR 内 `top_half`，可自动 submit 下半部。

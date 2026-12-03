@@ -28,19 +28,19 @@
 | `faq.md` | 常见问题（生成物重跑、魔数注入等） | P2 | [cn](faq.md) |
 | `architecture.md` | 分层 `app→board→vfs→bus→hal(weak)→vendor`、数据流、启动时序 | **P0** | [cn](architecture.md) |
 | `patterns.md` | 关键机制解剖：mini_pre_execution 注册链 / 两段式点火 / 编译期 probe 表 / xtask 调度 / VIRQ 上下半部 / SPSC 无锁通道 / dev_lifecycle / 非阻塞状态机 | P1 | [cn](patterns.md) |
-| `ecosystem.md` | 积木型链接：`lib/` 仅 vendor mini-os / FreeRTOS / RT-Thread；TinyUSB/lwIP 为 **config-time** FetchContent，其余为 link-time；已接入开源库版本清单 | **P0** | [cn](ecosystem.md) |
+| `ecosystem.md` | 外部库显式注册：`mini_tree_register(LIB ...)`，`lib/` 仅保留 mini-os / mini-ota 子模块；无网络拉取 | **P0** | [cn](ecosystem.md) |
 
 ### 1.2 平台移植
 
 | 文档 | 中文标题 / 关键点 | 优先级 | 链接 |
 | :--- | :--- | :---: | :--- |
-| `device_tree_porting.md` | **设备树移植大长文（集中版，含完整示例代码）**：dtc-lite 流水线、节点模板、板级 DTS、生成物详解、驱动对接、CMake 注入（`BOARD_DTS`/`BOARD_DTSI_DIR`/`MINI_TREE_BOARD_PORT`）、验证、排坑。实际移植通常只需改 DTS + HAL | **P0** | [cn](device_tree_porting.md) |
+| `device_tree_porting.md` | **设备树移植大长文（集中版，含完整示例代码）**：dtc-lite 流水线、节点模板、板级 DTS、生成物详解、驱动对接、CMake 注入（`mini_tree_register(DTS/DTSI/LIB ...)` / `MINI_TREE_BOARD_PORT`）、验证、排坑。实际移植通常只需改 DTS + HAL | **P0** | [cn](device_tree_porting.md) |
 | `driver_guide.md` | DTS 布局、`dtc-lite` 流水线、`DRIVER_REGISTER`、compatible 属性、`board_*` 运行期 API、remove 生命周期 | **P0** | [cn](driver_guide.md) |
 | `peripherals.md` | 外设 compatible / ioctl 一览 | P1 | [cn](peripherals.md) |
 | `usb_tusb_port.md` | TinyUSB 板级契约（`usb_tusb_port`） | P1（USB） | [cn](usb_tusb_port.md) |
 | `amp.md` | 双核 AMP（异构多核） | P2 | [cn](amp.md) |
 | `lib/mini-os/docs/mini-os.md` | mini-os 自研内核：调度器/时间轮/PI/堆/port/三层配置/集成接线/内存实测（**文档为英文，随内核存放**）| P1 | [en](../../lib/mini-os/docs/mini-os.md) |
-| `backend_switching.md` | OS 后端切换（CONFIG_OS_BARE / CONFIG_OS_MINI_OS / CONFIG_OS_FREERTOS / CONFIG_OS_RTTHREAD；优先级语义随后端变化） | P1 | [cn](backend_switching.md) |
+| `backend_switching.md` | OS 后端切换（`LIB freertos` / `rt-thread` / `rt-nano` / `mini-os`；不注册即裸机；优先级语义随后端变化） | P1 | [cn](backend_switching.md) |
 | `net.md` | 网络协议栈胶水：coreMQTT v5 薄包装 / TCP / 传输层适配 / PPP·USB 网卡 / `NET_*` 错误码 | P1（网络） | [cn](net.md) |
 
 ### 1.3 应用编写与编码
@@ -91,7 +91,7 @@
 | 主题 | 中文 |
 | :--- | :--- |
 | 产品驱动 | 39 个，在 `drivers/<chip>/{include,src}`，GLOB 扫描 |
-| OS 后端 | `CONFIG_OS_BARE`（裸机，默认）/ `CONFIG_OS_MINI_OS`（lib/mini-os 自研，Cortex-M 专用）/ `CONFIG_OS_FREERTOS`（v11.3.0）/ `CONFIG_OS_RTTHREAD`（v5.3.0） |
+| OS 后端 | 裸机（默认，`XTASK_COOP`）/ `LIB mini-os` / `LIB freertos` / `LIB rt-thread` / `LIB rt-nano` |
 | 目标架构 | Cortex-M0/M0+/M3/M4F/M7 · RISC-V 32-bit · 双核 AMP |
 | 外设覆盖 | 总线层 6（SPI/I2C/I2S/UART/CAN/USB）· 无总线层 7（GPIO/ADC/DAC/TIM/RTC/IWDG/WWDG）· HAL-Only：AMP/Storage/Platform Safety/**SDIO（预留 reserved）** |
 | 错误码 | `MINI_OK=0`；`MINI_ERR_*`（全名，见 `status.h`）；`device_find` 失败返回 `ERR_PTR` 而非 `NULL` |

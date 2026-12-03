@@ -40,7 +40,7 @@
 
 | 优先级 | 注册点 | 初始化内容 |
 | :---: | :--- | :--- |
-| `170` | `interrupt/interrupt.c` | 全局下半部 poller（FIFO + pending_drain） |
+| `170` | `bh/work_queue.c` | 全局下半部 poller（FIFO + pending_drain） |
 | `161` | `time_slice/task/xtask_preempt.c` | N+1 抢占式调度器（分组优先级 + CLZ 定位，可延迟/休眠/抢占，无就绪时精确 WFI） |
 | `160` | `time_slice/task/xtask_coop.c` | 协调式调度器 `scheduler`（默认） |
 | `152` | `core/src/mini_backend_bare.c` | 裸机队列池 |
@@ -231,7 +231,7 @@ static x_task led_task;
 
 ### 机制
 
-`interrupt/interrupt.h` 提供 **VIRQ 虚拟中断号 + 下半部工作队列一体化**。
+`bh/work_queue.h` 提供 **VIRQ 虚拟中断号 + 下半部工作队列一体化**。
 
 **VIRQ 编号**：按 block 划分，块大小 `VIRTUAL_IRQ_BLOCK_SIZE = 8`（2 的幂），`VIRQ(block, idx)` 计算虚拟中断号：
 
@@ -259,7 +259,7 @@ rerun     fn() 执行期间再次 trigger → 结束后补跑，事件不丢失
 
 | 路径 | 结构 | 唤醒方式 |
 | :--- | :--- | :--- |
-| 裸机（`CONFIG_OS_BARE`） | `bottom_half_poller`：fifo + `pending_drain` 标志 | 主循环 `interrupt_bottom_half_poll()`；ISR 置位，主循环先清标志再 `run_pending`，期间新 ISR 重新置位——防丢唤醒 |
+| 裸机（`CONFIG_OS_BARE`） | `bottom_half_poller`：fifo + `pending_drain` 标志 | 主循环 `bh_work_queue_poll()`；ISR 置位，主循环先清标志再 `run_pending`，期间新 ISR 重新置位——防丢唤醒 |
 | RTOS | `bottom_half_task`：fifo + 二值信号量 | 专用任务 `mini_sem_wait` 阻塞等待，ISR 侧 `post_from_isr` 唤醒 |
 
 ### 完整模式（ISR 里长事务怎么做）
@@ -313,7 +313,7 @@ struct fifo_spsc {
 | :--- | :--- | :--- |
 | ISR → 主循环 | ISR top_half | 主循环（下半部 poll） |
 | DMA → CPU | DMA 完成中断 | 业务任务 |
-| 下半部队列 | `interrupt.h` 内部 | `bottom_half_run_pending` |
+| 下半部队列 | `work_queue.h` 内部 | `bottom_half_run_pending` |
 
 ### 双缓冲（`double_buffer_spsc`）
 
@@ -323,7 +323,7 @@ struct fifo_spsc {
 
 - **违反 SPSC 是未定义行为**：多生产者会丢数据/破坏内存序，多消费者会重复消费。需要多对多就上 统一接口队列（带锁）。
 - `fifo_init` 强制 `size` 为 2 的幂（`(size & (size-1)) != 0` 拒绝），传错值返回 `BUFF_ERR_INVAL`。
-- `fifo_data_type` 是 `uintptr_t`：既能存 16 位 ADC 采样值，也能存下半部 work 指针（`interrupt.h` 正是这么复用的）。
+- `fifo_data_type` 是 `uintptr_t`：既能存 16 位 ADC 采样值，也能存下半部 work 指针（`work_queue.h` 正是这么复用的）。
 - buffer 家族全部接口返回 `BUFF_*` 错误码（自成一套, 包装 errno: `BUFF_OK` / `BUFF_ERR_INVAL` / `BUFF_ERR_FULL` / `BUFF_ERR_EMPTY`），长度类结果经指针参数回传。
 - 块读写（`fifo_write_block/read_block`）处理了环形回绕的跨边界 memcpy，`len` 超过空闲空间时按剩余空间截断，实际写入/读取个数经 `p_actual` 回传。
 

@@ -48,7 +48,7 @@ All peripherals are matched at compile time via dtc-lite using device-tree nodes
 | ADC device | `vfs/adc/vfs-adc.c` | `hal/adc` |
 | SPI slave | `vfs/spi/vfs-spi.{c,h}` | `hal/spi` + `bus/spi` |
 | I2C slave | `vfs/i2c/vfs-i2c.{c,h}` | `hal/i2c` + `bus/i2c` |
-| USB device/host | `vfs/usb/vfs-usb.{c,h}` | `lib/tinyusb` (Fetch brick) |
+| USB device/host | `vfs/usb/vfs-usb.{c,h}` | TinyUSB (`mini_tree_register(LIB tinyusb <local-path>)`) |
 
 > VFS-layer drivers (`vfs/`) need an explicit re-bind after the pool resets — see [driver_guide.md](driver_guide.md) §7.
 
@@ -70,7 +70,7 @@ All peripherals are matched at compile time via dtc-lite using device-tree nodes
 2. Write `hal/<name>/hal_<name>.{h,c}` (incl. weak empty implementation).
 3. Write `vfs/<name>/vfs-<name>.{c,h}` (if exposed via VFS).
 4. Write the `drivers/<chip>/` product driver (`DRIVER_REGISTER` + dtc-lite probe).
-5. Add the node in the board `dtsi/` (or set `BOARD_DTSI_DIR` for the platform).
+5. Add the node in the board `dtsi/` (or point to it with `mini_tree_register(DTSI ...)`).
 6. Run `dtc-lite` to verify the compile-time probe hits.
 
 See [driver_guide.md](driver_guide.md) for details.

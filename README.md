@@ -1,32 +1,27 @@
 # mini_tree
 
-> 平台无关的嵌入式中间件
-> 采用 Linux 风格设备树与驱动模型，为裸机 (Bare-Metal)、mini-os、FreeRTOS、RT-Thread 提供一致的外设访问，OS 层不强制抽象（上层走各内核原生 API）；零厂商 SDK 绑定 —— 芯片 HAL、引脚复用及板级 DTS 完全由您的平台工程提供。
+> 平台无关的嵌入式中间件：Linux 风格设备树与驱动模型，为裸机、mini-os、FreeRTOS、RT-Thread 提供一致的外设访问。OS 层不强制抽象，应用可直接使用各内核原生 API。
 
-> Platform-agnostic embedded middleware
-> Using a Linux-style Device Tree & Driver Model to provide consistent peripheral access across Bare-Metal, mini-os, FreeRTOS, and RT-Thread; no forced OS abstraction (upper layers use each kernel's native API); zero vendor SDK lock-in — chip HAL, pinmux, and board DTS are entirely supplied by your platform project.
+> Platform-agnostic embedded middleware with a Linux-style device tree and driver model, providing consistent peripheral access on bare-metal, mini-os, FreeRTOS and RT-Thread. The OS layer is not forced; applications may use each kernel's native API directly.
 
 ---
 
 ## 概述 / Overview
 
-mini_tree 是一个平台无关的嵌入式中间件，采用 Linux 风格设备树与驱动模型，为裸机 (Bare-Metal)、mini-os、FreeRTOS、RT-Thread 提供一致的外设访问，OS 层不强制抽象（上层走各内核原生 API）。零厂商 SDK 绑定 —— 芯片 HAL、引脚复用及板级 DTS 完全由您的平台工程提供。
+- **设备树**：DTS/DTSI 由 `dtc-lite` 在编译期生成静态探测表，运行时无字符串匹配、无解析开销。
+- **硬件参数直注**：厂商宏直接展开进配置结构体，无中间枚举映射。
+- **分层隔离**：`app → board → vfs → bus → hal(weak) → vendor SDK`。
+- **两阶段启动**：`mini_tree_init()` 建立框架；随后二选一：
+  - `mini_tree_start()` — 只广播就绪，调度器/主循环由应用自己启动；
+  - `mini_tree_start_with_schedule()` — 框架接管：RTOS 后端自动启动内核调度器，裸机启动 xtask 并进入主循环。
+- **Two-phase boot**: `mini_tree_init()` prepares the framework; then either `mini_tree_start()` (you start the scheduler / main loop) or `mini_tree_start_with_schedule()` (the framework starts the backend scheduler, or the bare-metal xtask + super-loop).
+- **外部库全部显式注册**：内核和第三方库都由板级通过本地路径注册，mini-tree 不内置、不联网拉取。
 
-mini_tree is a platform-agnostic embedded middleware using a Linux-style Device Tree & Driver Model to provide consistent peripheral access across Bare-Metal, mini-os, FreeRTOS, and RT-Thread; no forced OS abstraction (upper layers use each kernel's native API). Zero vendor SDK lock-in — chip HAL, pinmux, and board DTS are entirely supplied by your platform project.
-
----
-
-## 架构 / Architecture
-
-- **设备树**：DTS/DTSI 经 `dtc-lite` 编译为静态探测表；零运行时字符串匹配，零解析开销。
-- **硬件参数直注**：厂商宏直接展开到配置结构体；无中间枚举映射。
-- **分层隔离**：`app → board → vfs → bus → hal(weak) → vendor SDK`；严格分层，所有公共头文件对 `hal_*` 设有毒化保护。
-- **两阶段启动**：内部仍是 `pre_os_init` → `start_tasks` → `mini_tree_start`，对外收成两个调用：`mini_tree_init()`（框架就绪，可继续建线程）→ `mini_tree_start()`（开中断并启动调度器；裸机默认返回，主循环归用户）。
-
-- **Device Tree**: DTS/DTSI compiled via `dtc-lite` into static probe tables; zero runtime string matching, zero parsing overhead.
-- **Hardware Direct-Inject**: Vendor macros expand directly into config structs; no intermediate enum mapping.
-- **Layer Isolation**: `app → board → vfs → bus → hal(weak) → vendor SDK`; strict layering with poison guard on `hal_*` in all public headers.
-- **Two-Phase Boot**: Internally `pre_os_init` → `start_tasks` → `mini_tree_start`, exposed as two calls: `mini_tree_init()` (framework ready, create your threads next) → `mini_tree_start()` (unmask IRQs and start the scheduler; on bare metal it returns by default and the main loop stays yours).
+- **Device tree**: DTS/DTSI compiled by `dtc-lite` into static probe tables; no runtime string matching.
+- **Direct hardware injection**: vendor macros expand into config structs without intermediate enum mapping.
+- **Layered isolation**: `app → board → vfs → bus → hal(weak) → vendor SDK`.
+- **Two-phase boot**: `mini_tree_init()` prepares the framework, `mini_tree_start()` unmasks IRQs and starts the scheduler; bare-metal returns and keeps the main loop yours.
+- **Explicit external libraries**: kernels and third-party libraries are registered by the board with local paths. Nothing is bundled or fetched.
 
 ---
 
@@ -34,177 +29,145 @@ mini_tree is a platform-agnostic embedded middleware using a Linux-style Device 
 
 | 总线外设 / Bus-Based | 非总线外设 / Bus-Less | 仅 HAL / HAL-Only |
 |:---|:---|:---|
-| SPI、I2C、I2S、UART、CAN、USB | GPIO、ADC、DAC、TIM、RTC、IWDG、WWDG | AMP/CPU、Storage、Platform Safety、SDIO（预留 / HAL 槽位，尚未实现） |
+| SPI、I2C、I2S、UART、CAN、USB | GPIO、ADC、DAC、TIM、RTC、IWDG、WWDG | AMP/CPU、Storage、Platform Safety、SDIO |
 
 ---
 
-## 产品驱动（39 个）/ Product Drivers (39)
+## OS 后端 / OS Backends
 
-| 类别 / Category | 芯片 & 模块 / Chips & Modules |
+| 后端 / Backend | 说明 / Notes |
 |:---|:---|
-| 传感器 / Sensors (12) | AHT20、BME280、BMP280、BH1750、SHT30、SHT40、MPU6050、INA219、ADS1115、DS18B20、VL53L0X、NEO-M8N |
-| 显示屏 / Displays (5) | SSD1306、SH1106、ST7789、电子墨水屏 / E-paper、MAX7219 |
-| 触摸 / Touch (2) | FT5x06、XPT2046 |
-| 通信 / Communication (7) | NRF24L01、SX1278 (LoRa)、HC-05 (BT)、SN65HVD230 (CAN)、RS485 Modbus RTU、A7670 (4G)、Air780E (4G) |
-| 存储 & NFC / Storage & NFC (4) | W25Qxx (SPI NOR)、AT24C02 (EEPROM)、PN532、RC522 |
-| 执行器 / Actuators (6) | SG90、DRV8833、继电器 / Relay、蜂鸣器 / Buzzer、DFPlayer、MAX98357A |
-| 其他 / Other (3) | PCF8574 (GPIO 扩展器 / Expander)、display (通用显示框架 / generic display)、modem (通用 AT 模组 / generic AT modem) |
+| 裸机 / Bare-metal（默认） | 协调式时间片 `XTASK_COOP`（轮询），也可选 `XTASK_NONE` / `XTASK_PREEMPT` |
+| mini-os | 仓内子模块 `lib/mini-os`（Cortex-M） |
+| FreeRTOS | 外部 FreeRTOS-Kernel，使用其顶层 CMake |
+| RT-Thread / RT-Thread Nano | 外部 RT-Thread 源码，自动识别标准版与 Nano |
+
+OS 由 `mini_tree_register(LIB ...)` 显式选择；**没有注册任何 RTOS 就是裸机**。Kconfig 只保留所选内核的特性开关（堆大小、事件组等），不再负责选择后端。
+
+The OS is selected explicitly with `mini_tree_register(LIB ...)`; **no registered RTOS means bare-metal**. Kconfig only configures features of the selected kernel (heap size, event groups, ...), not the backend choice.
 
 ---
 
-## 统一后端接口 — 一套 API，四种后端 / Unified Backend Interface — One API, Four Backends
+## 构建与注册 / Build & Registration
 
-| 后端 / Backend | 模型 / Model | 依赖 / Dependency |
-|:---|:---|:---|
-| `CONFIG_OS_BARE` | 协作式时间片 / 抢占式（裸机）/ Cooperative Time-Slice / Preemptive (bare-metal) | 无 / None |
-| `CONFIG_OS_MINI_OS` | 抢占式（仅 Cortex-M）/ Preemptive (Cortex-M only) | `lib/mini-os`（自研，freestanding / in-tree, freestanding） |
-| `CONFIG_OS_FREERTOS` | 抢占式 / Preemptive | FreeRTOS v11.3.0 |
-| `CONFIG_OS_RTTHREAD` | 抢占式 / Preemptive | RT-Thread v5.3.0 |
-
-> 该统一接口仅面向**仓内代码**（board / vfs / bus / core / system / net），用于屏蔽后端差异；**应用业务层建议直接使用各内核原生 API**（FreeRTOS / RT-Thread / mini-os / 裸机），非强制。/ This unified interface targets in-tree code only; **application code is recommended to use each kernel's native API directly**, not forced.
-
-裸机后端 (`CONFIG_OS_BARE`) 从 `Kconfig.mini_tree` "裸机调度器" 选择中选取一种调度器（`XTASK_NONE` / `XTASK_COOP` / `XTASK_PREEMPT`，默认 `XTASK_COOP`）。两种实现共享同一套 `xtask.h` API 表面，且在 CMake (`MINI_TREE_XTASK_*`) 和 `#ifdef` 层面互斥 —— 调用方代码透明切换：
-
-The bare-metal backend (`CONFIG_OS_BARE`) picks one scheduler from the `Kconfig.mini_tree` "bare-metal scheduler" choice (`XTASK_NONE` / `XTASK_COOP` / `XTASK_PREEMPT`, default `XTASK_COOP`). Both implementations share the same `xtask.h` API surface and are mutually exclusive at both CMake (`MINI_TREE_XTASK_*`) and `#ifdef` level — caller code switches transparently:
-
-- `XTASK_NONE` — 无调度器；自行编写 `while(1)` 循环 / no scheduler; write your own `while(1)` loop
-- `xtask_coop.c`（协作式 / 轮转，默认）/ (cooperative / round-robin, default) — `XTASK_COOP`
-- `xtask_preempt.c`（抢占式，N+1 链表多优先级，已完成可编译）/ (preemptive, N+1 linked-list multi-priority, finished & compilable) — `XTASK_PREEMPT`
-
----
-
-## 运行时服务 / Runtime Services
-
-- **EventBus** — 范围订阅，ISR 安全投递，启动后密封。/ Range subscription, ISR-safe post, seal-after-boot.
-- **VIRQ** — 虚拟中断块，上半部 / 下半部（SPSC 延迟队列）。/ Virtual IRQ blocks, top-half / bottom-half (SPSC deferred queue).
-- **Buffer（fifo_spsc / double_buffer）** — 无锁 SPSC 环形 FIFO 与双缓冲。/ Lock-free SPSC ring FIFO & double buffer.
-- **Safe State** — 关机回调、看门狗、Flash 校验器（可选积木）。/ Shutdown callbacks, watchdogs, flash scrubber (optional brick).
-
----
-
-## 构建与工具链 / Build & Toolchain
-
-- **CMake ≥ 3.16** — `add_subdirectory(mini_tree)` + `mini_tree_link_*` 按需链接；通用芯片无关路径。/ on-demand linking; generic chip-agnostic path.
-- **Kconfig** — `.config` → `genconfig.py` → `config.h`；通过 `menuconfig.py` 交互式配置。官方 kconfiglib（作者 Ulf Magnusson，ISC 许可证）已内置于 `tools/_vendor/` —— 无需 `pip install`；由 `tools/_vendor_loader.py` 前置到 `sys.path`。三个 `.py` 文件与上游保持同步，未做修改。/ interactive configuration via `menuconfig.py`. Official kconfiglib (by Ulf Magnusson, ISC license) is vendored under `tools/_vendor/` — no `pip install` needed; prepended to `sys.path` by `tools/_vendor_loader.py`. The three `.py` files stay in sync with upstream, unmodified.
-- **dtc-lite** — 轻量级 DTS 编译器（**零第三方依赖**，手写递归下降解析），自动生成探测表与板级头文件。/ Lightweight DTS compiler (**no third-party deps**, hand-written recursive-descent parser), auto-generating probe tables & board headers.
-- **代码风格 / Coding style** — Linux 内核风（`.clang-format` = 内核官方配置：Tab=8、100 列、`BreakBeforeBraces: Linux`、指针靠右）+ `.clang-tidy`（命名）；`app/` 中推荐，其下层级强制。/ (Linux kernel style via `.clang-format`: tab = 8, 100 columns, `BreakBeforeBraces: Linux`, pointer attached to the name) + layered `.clang-tidy` (naming); recommended in `app/`, mandatory below.
-- **目标平台 / Targets** — ARM Cortex-M0 / M0+ / M3 / M4F / M7、RISC-V 32 位；支持双核异构 AMP —— 裸机 / FreeRTOS / RT-Thread 后端全平台可覆盖，mini-os 后端覆盖 Cortex-M（详见 [lib/mini-os/docs/mini-os.md](lib/mini-os/docs/mini-os.md)，英文）。/ ARM Cortex-M0 / M0+ / M3 / M4F / M7, RISC-V 32-bit; dual-core heterogeneous AMP supported — Bare-Metal / FreeRTOS / RT-Thread cover every target, while the mini-os backend covers Cortex-M (see [lib/mini-os/docs/mini-os.md](lib/mini-os/docs/mini-os.md)).
-
----
-
-## 生态 / Ecosystem
-
-核心保持精简；按需扩展：/ Core stays lean; extend on demand:
-
-> **FetchContent（按需拉取）/ (on demand)：**
-> TinyUSB · lwIP · cJSON · LVGL · u8g2 · littlefs · FatFs · SFUD · Mbed TLS · coreMQTT · coreHTTP · nanopb · miniz · MCUBoot · FreeModbus · libmodbus · CMSIS-DSP · MultiButton · EasyFlash · EasyLogger · FlashDB
-
-> **内置于仓内 / Vendored in-tree：**
-> **mini-os**（`lib/mini-os`，自研最小 RTOS 内核 / in-tree minimal RTOS kernel）· FreeRTOS（`lib/freeRTOS`）· RT-Thread（`lib/rtthread`）· **mini-log**（`mini-log/`，SPSC 环形缓冲 + 可选 flash 落盘的日志引擎 / SPSC ring-buffer logging engine with an optional flash sink）
-
----
-
-## 快速开始 / Getting Started
-
-```bash
-git clone https://github.com/H-000-H/mini_tree.git
-```
+`mini_tree_register()` 是唯一的注册入口，必须在 `add_subdirectory(mini_tree)`（ESP 下是 `project()`）之前调用。
 
 ```cmake
-add_subdirectory(path/to/mini_tree)
+include("${MINI_TREE_DIR}/cmake/mini_tree.cmake")
 
-# 链接中间件核心 / Link the middleware core
+mini_tree_register(
+    # 设备树（DTS 必填；DTSI / BINDINGS_DIR 可省略，自动从 DTS 推导）
+    DTS             "${CMAKE_CURRENT_SOURCE_DIR}/board/dts/board.dts"
+    DTSI            "${CMAKE_CURRENT_SOURCE_DIR}/board/dtsi"
+    BINDINGS_DIR    "${CMAKE_CURRENT_SOURCE_DIR}/board/dt-bindings"
+
+    # OS 内核：注册哪个就用哪个；一个都不注册 = 裸机
+    LIB freertos    "/opt/FreeRTOS-Kernel"
+
+    # 其它第三方库：给出包含顶层 CMakeLists.txt 的本地目录
+    LIB cjson       "/opt/cJSON"
+
+    # 可选：额外驱动扫描目录 / 厂商头与宏
+    DRIVERS         "${CMAKE_CURRENT_SOURCE_DIR}/drivers"
+    VENDOR_INC_DIRS "/opt/vendor/include"
+    VENDOR_DEFINES  SOC_MY_CHIP=1)
+
+add_subdirectory("${MINI_TREE_DIR}" mini_tree)
 target_link_libraries(your_firmware PUBLIC mini_tree)
-
-# 按需启用积木（示例）/ Opt-in bricks (examples)
-# mini_tree_link_cjson(your_firmware)
-# mini_tree_link_lwip(your_firmware "${CMAKE_CURRENT_SOURCE_DIR}/port")
 ```
 
-板级还需提供：板级 DTS、`hal_*` 强符号实现，以及各积木的移植头文件（如 `lwipopts.h`、`lv_conf.h`）。
+| 参数 | 必填 | 说明 |
+| :--- | :--- | :--- |
+| `DTS` | 是 | 板级入口 `.dts`；可传多个，第一个生效，其余作为依赖 |
+| `DTSI` | 否 | dtsi 文件或目录；缺省从 `DTS` 推导 `board/dtsi` 或同目录 |
+| `BINDINGS_DIR` | 否 | `dt-bindings/` 根；缺省推导 `board/dt-bindings`，再退回 mini-tree 自带 |
+| `LIB <name> <path>` | 否 | 可重复。`<path>` 必须是本地目录，不支持 URL / 自动下载 |
+| `DRIVERS` | 否 | vfs + 产品驱动统一扫描目录（同一套 `DRIVER_REGISTER`） |
+| `DRIVER_FILES` | 否 | 直接指定要扫描的源/头文件 |
+| `VENDOR_INC_DIRS` | 否 | dtc-lite 的厂商头 `-I` |
+| `VENDOR_DEFINES` | 否 | dtc-lite 的厂商宏 `-D` |
 
-Also required at board level: board DTS, strong-symbol `hal_*`, and per-brick port headers (e.g. `lwipopts.h`, `lv_conf.h`).
+`LIB` 的规则：
 
-分步指南 / Step-by-step: [docs/en/getting_started.md](docs/en/getting_started.md)
+- **OS 名称**：`freertos`、`rt-thread`、`rt-nano`、`mini-os`。没有注册任何 OS 就是裸机（默认 `XTASK_COOP` 轮询）。
+- **其它库**：自动 `add_subdirectory(<path>)`，然后链接它定义的 `<name>` 或 `<name>::<name>` target；两个都没有会直接报错。
+- **全部本地**：没有 FetchContent、没有网络拉取；路径不存在会给出明确错误。
+- 板级也可以把上面的调用写进一个文件，然后设置 `MINI_TREE_BOARD_PORT=<file.cmake>`。
+
+Common uses:
+
+```cmake
+# 裸机 + 最小构造
+mini_tree_register(DTS ".../board.dts")
+
+# FreeRTOS + 第三方库
+mini_tree_register(
+    DTS ".../board.dts"
+    LIB freertos "/opt/FreeRTOS-Kernel"
+    LIB cjson    "/opt/cJSON")
+
+# RT-Thread Nano
+mini_tree_register(
+    DTS ".../board.dts"
+    LIB rt-nano  "/opt/rt-thread-nano")
+```
 
 ---
 
-## ESP-IDF (ESP32)
+## 默认配置 / Defaults
 
-`main` 分支保留了完整的 ESP-IDF 构建路径（`cmake/esp_idf.cmake`、`Kconfig.projbuild`、`idf_component.yml`），但不能像普通平台一样直接 `add_subdirectory`——需要走 IDF 组件路径（由 `ESP_PLATFORM` 触发）。
+默认配置是最小构造：
 
-The `main` branch keeps the full ESP-IDF build path (`cmake/esp_idf.cmake`, `Kconfig.projbuild`, `idf_component.yml`), but it cannot be used with a plain `add_subdirectory` like other platforms — it requires the IDF component path (triggered by `ESP_PLATFORM`).
+- 裸机后端（不注册任何 RTOS）
+- 协调式轮询调度器（`XTASK_COOP`）
+- 系统运行时、事件总线、USB、OTA、lwIP 等可选功能全部关闭
 
-ESP 版本直接从 `main` 源码树使用：ESP-IDF 支持已内置在 `main`（`CMakeLists.txt` 的 `if(ESP_PLATFORM)` 分支 + `cmake/esp_idf.cmake`），不再维护单独的 `esp` / `espidf-branch` 分支。
+---
 
-Use the ESP version directly from `main`: ESP-IDF support is built into `main` (`if(ESP_PLATFORM)` in `CMakeLists.txt` plus `cmake/esp_idf.cmake`); there is no separate `esp` / `espidf-branch` branch anymore.
+## 内置内容 / What Stays In-Tree
 
-通过乐鑫组件注册表 / Via the ESP-IDF Component Registry —— 在 `idf_component.yml` 中声明 / declare in `idf_component.yml`：
+- `board/`、`core/`、`vfs/`、`bus/`、`hal/`、`system/`、`mini-log/`、`net/`
+- `lib/mini-os`、`lib/mini-ota`（git 子模块，特殊处理）
+- `tools/`、`cmake/`、Kconfig
 
-```yaml
-dependencies:
-  h-000-h/mini_tree: ">=1.5.0"
+其它库（FreeRTOS、RT-Thread、lwIP、cJSON、LVGL、Mbed TLS、coreMQTT、coreHTTP、TinyUSB…）全部由板级注册本地路径。
+
+---
+
+## ESP-IDF
+
+ESP-IDF 下由顶层工程直接注册，然后走组件构建：
+
+```cmake
+set(MINI_TREE_DIR "${CMAKE_CURRENT_LIST_DIR}/path/to/mini-tree")
+set(EXTRA_COMPONENT_DIRS ... "${MINI_TREE_DIR}" ...)
+
+include("${MINI_TREE_DIR}/cmake/mini_tree.cmake")
+mini_tree_register(
+    DTS "${CMAKE_CURRENT_LIST_DIR}/board/dts/board.dts")
+
+project(your_app)
 ```
 
-或在工程目录执行 / or run `idf.py add-dependency "h-000-h/mini_tree"`，由 `idf-component-manager` 自动拉取 / fetched automatically.
-
-注册表包按 `idf_component.yml` 的 `files.exclude` 省掉 ESP-IDF 已内置的 RTOS 内核（FreeRTOS / RT-Thread / mini-os）与 FetchContent 依赖。/ The registry package drops RTOS kernels and FetchContent deps already provided by ESP-IDF, per `files.exclude`.
+ESP 使用 IDF 自带 FreeRTOS；IDF 头路径与 `CONFIG_IDF_TARGET_*` 由 `cmake/esp_idf.cmake` 自动处理。
 
 ---
 
 ## 文档 / Documentation
 
-根目录仅保留入口与法律文件；所有主题见 [`docs/`](docs/en/README.md)。
-
-Root keeps only entry & legal files; all topics live in [`docs/`](docs/en/README.md).
-
 | 我想… / I want to… | 阅读 / Read |
 | :--- | :--- |
-| 了解概览 / Get an overview | [docs/en/usage.md](docs/en/usage.md) |
 | 集成使用 / Integrate | [docs/en/getting_started.md](docs/en/getting_started.md) |
-| 代码风格 / Coding style | [docs/en/coding_style.md](docs/en/coding_style.md) |
+| 板级移植 / Port a board | [docs/en/device_tree_porting.md](docs/en/device_tree_porting.md) |
+| 驱动指南 / Driver guide | [docs/en/driver_guide.md](docs/en/driver_guide.md) |
 | 架构设计 / Architecture | [docs/en/architecture.md](docs/en/architecture.md) |
-| 生态集成 / Ecosystem | [docs/en/ecosystem.md](docs/en/ecosystem.md) |
-| 移植板级 / Port a board | [docs/en/device_tree_porting.md](docs/en/device_tree_porting.md) · [docs/en/driver_guide.md](docs/en/driver_guide.md) |
-| 编写应用 / Write apps | [docs/en/service_spec.md](docs/en/service_spec.md) · [docs/en/peripherals.md](docs/en/peripherals.md) |
-| 查找文件 / Find files | [docs/en/file_index.md](docs/en/file_index.md) |
-| 跑集成测试 / Run integration tests | [test/TEST.md](test/TEST.md) |
-| 常见问题 / FAQ | [docs/en/faq.md](docs/en/faq.md) |
+| 文件索引 / File index | [docs/en/file_index.md](docs/en/file_index.md) |
+| 跑集成测试 / Run tests | [test/TEST.md](test/TEST.md) |
 
 中文文档 / Chinese docs: [docs/cn/README.md](docs/cn/README.md)
-
-工具链指南 / Toolchain: [docs/cn/tools_guide.md](docs/cn/tools_guide.md) · [docs/en/tools_guide.md](docs/en/tools_guide.md)
-
----
-
-## 开发 / Development
-
-欢迎提交 Issue 和 PR —— 详见 [CONTRIBUTING.md](CONTRIBUTING.md)。
-
-Issues & PRs welcome — see [CONTRIBUTING.md](CONTRIBUTING.md).
-
-- 变更日志 / Changelog: [CHANGELOG.md](CHANGELOG.md)
-- 设计决策 / Design decisions: [docs/en/design_decisions.md](docs/en/design_decisions.md)
-- 路线图 / Roadmap: [docs/en/roadmap.md](docs/en/roadmap.md)
 
 ---
 
 ## 许可证 / License
 
-基于 **Apache-2.0** 许可证（见 [LICENSE](LICENSE)）；每个源文件均带有 `SPDX-License-Identifier: Apache-2.0` 头部。
-
-Licensed under **Apache-2.0** (see [LICENSE](LICENSE)); every source file carries the `SPDX-License-Identifier: Apache-2.0` header.
-
-`lib/` 及拉取的积木保留各自许可证（见 [NOTICE](NOTICE)）。商业使用前请审查：libmodbus (LGPL)、Mbed TLS (Apache-2.0 OR GPL-2.0)、FatFs (ChaN 许可证)。
-
-`lib/` and fetched bricks keep their own licenses (see [NOTICE](NOTICE)). Review before commercial use: libmodbus (LGPL), Mbed TLS (Apache-2.0 OR GPL-2.0), FatFs (ChaN's license).
-
----
-
-## 致谢 / Acknowledgements
-
-mini_tree 的积木生态系统建立在开源社区之上（FreeRTOS、lwIP、LVGL、cJSON、littlefs、armink 工具链、MCUBoot、Mbed TLS 等）。
-
-mini_tree's brick ecosystem builds on the open-source community (FreeRTOS, lwIP, LVGL, cJSON, littlefs, armink toolchain, MCUBoot, Mbed TLS, …).
-
-完整致谢 / Full credits: [docs/en/ecosystem.md](docs/en/ecosystem.md) §6。欢迎通过 Issue / PR 更正致谢或许可证信息。/ Corrections to credits or licenses welcome via Issue / PR.
+Apache-2.0（见 [LICENSE](LICENSE)）。外部库保留各自许可证；mini-os / mini-ota 见对应子模块。

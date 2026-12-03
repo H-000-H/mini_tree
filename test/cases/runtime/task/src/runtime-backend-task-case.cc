@@ -13,8 +13,8 @@
 
 #include "runtime-backend-task-case.hh"
 #include "config.h"
-#if defined(CONFIG_BOTTOM_HALF) && !(defined(CONFIG_OS_BARE) && defined(CONFIG_XTASK_NONE))
-#include "interrupt.h"
+#if defined(CONFIG_BH_WORK_QUEUE) && !(defined(CONFIG_OS_BARE) && defined(CONFIG_XTASK_NONE))
+#include "work_queue.h"
 #endif
 #include "status.h"
 
@@ -46,21 +46,21 @@ namespace
     volatile std::uint32_t g_runs = 0u; /* 任务体被执行了多少次 */
     volatile std::uint32_t g_done = 0u; /* 任务确实跑到了收尾 */
 
-#if defined(CONFIG_BOTTOM_HALF) && !(defined(CONFIG_OS_BARE) && defined(CONFIG_XTASK_NONE))
+#if defined(CONFIG_BH_WORK_QUEUE) && !(defined(CONFIG_OS_BARE) && defined(CONFIG_XTASK_NONE))
     int                  g_bh_order[16]{};
     int                  g_bh_order_len   = 0;
-    bottom_half_node_t   g_bh_n_low1{};
-    bottom_half_node_t   g_bh_n_low2{};
-    bottom_half_node_t   g_bh_n_low3{};
-    bottom_half_node_t   g_bh_n_self{};
-    bottom_half_node_t   g_bh_n_mid{};
-    bottom_half_node_t   g_bh_n_top{};
-    bottom_half_handle_t g_bh_h_low1      = nullptr;
-    bottom_half_handle_t g_bh_h_low2      = nullptr;
-    bottom_half_handle_t g_bh_h_low3      = nullptr;
-    bottom_half_handle_t g_bh_h_self      = nullptr;
-    bottom_half_handle_t g_bh_h_mid       = nullptr;
-    bottom_half_handle_t g_bh_h_top       = nullptr;
+    bh_work_queue_node_t   g_bh_n_low1{};
+    bh_work_queue_node_t   g_bh_n_low2{};
+    bh_work_queue_node_t   g_bh_n_low3{};
+    bh_work_queue_node_t   g_bh_n_self{};
+    bh_work_queue_node_t   g_bh_n_mid{};
+    bh_work_queue_node_t   g_bh_n_top{};
+    bh_work_queue_handle_t g_bh_h_low1      = nullptr;
+    bh_work_queue_handle_t g_bh_h_low2      = nullptr;
+    bh_work_queue_handle_t g_bh_h_low3      = nullptr;
+    bh_work_queue_handle_t g_bh_h_self      = nullptr;
+    bh_work_queue_handle_t g_bh_h_mid       = nullptr;
+    bh_work_queue_handle_t g_bh_h_top       = nullptr;
     bool                 g_bh_retriggered = false;
 
     void bh_record_cb(void* arg) noexcept
@@ -84,14 +84,14 @@ namespace
         if (!g_bh_retriggered)
         {
             g_bh_retriggered = true;
-            MINI_IGNORE_RESULT(interrupt_bottom_half_submit(g_bh_h_low1));
-            MINI_IGNORE_RESULT(interrupt_bottom_half_submit(g_bh_h_low1));
-            MINI_IGNORE_RESULT(interrupt_bottom_half_submit(g_bh_h_low2));
-            MINI_IGNORE_RESULT(interrupt_bottom_half_submit(g_bh_h_low3));
-            MINI_IGNORE_RESULT(interrupt_bottom_half_submit(g_bh_h_self));
-            MINI_IGNORE_RESULT(interrupt_bottom_half_submit(g_bh_h_mid));
-            MINI_IGNORE_RESULT(interrupt_bottom_half_submit(g_bh_h_top));
-            MINI_IGNORE_RESULT(interrupt_bottom_half_submit(g_bh_h_top));
+            MINI_IGNORE_RESULT(bh_work_queue_submit(g_bh_h_low1));
+            MINI_IGNORE_RESULT(bh_work_queue_submit(g_bh_h_low1));
+            MINI_IGNORE_RESULT(bh_work_queue_submit(g_bh_h_low2));
+            MINI_IGNORE_RESULT(bh_work_queue_submit(g_bh_h_low3));
+            MINI_IGNORE_RESULT(bh_work_queue_submit(g_bh_h_self));
+            MINI_IGNORE_RESULT(bh_work_queue_submit(g_bh_h_mid));
+            MINI_IGNORE_RESULT(bh_work_queue_submit(g_bh_h_top));
+            MINI_IGNORE_RESULT(bh_work_queue_submit(g_bh_h_top));
         }
     }
 #endif
@@ -148,7 +148,7 @@ namespace test
             check("task: no native scheduler in this config, skipped", true);
 #endif
 
-#if defined(CONFIG_BOTTOM_HALF) && !(defined(CONFIG_OS_BARE) && defined(CONFIG_XTASK_NONE))
+#if defined(CONFIG_BH_WORK_QUEUE) && !(defined(CONFIG_OS_BARE) && defined(CONFIG_XTASK_NONE))
             verify_bottom_half();
 #endif
 
@@ -267,22 +267,22 @@ namespace test
             check("task: flag set", g_done != 0u);
         }
 #endif
-#if defined(CONFIG_BOTTOM_HALF) && !(defined(CONFIG_OS_BARE) && defined(CONFIG_XTASK_NONE))
+#if defined(CONFIG_BH_WORK_QUEUE) && !(defined(CONFIG_OS_BARE) && defined(CONFIG_XTASK_NONE))
         void verify_bottom_half()
         {
-            bottom_half_node_t unbound{};
-            check("bh: null handle rejected", interrupt_bottom_half_submit(nullptr) == MINI_ERR_INVAL);
+            bh_work_queue_node_t unbound{};
+            check("bh: null handle rejected", bh_work_queue_submit(nullptr) == MINI_ERR_INVAL);
             check("bh: unbound handle rejected",
-                  interrupt_bottom_half_submit(&unbound.tok) == MINI_ERR_INVAL);
+                  bh_work_queue_submit(&unbound.tok) == MINI_ERR_INVAL);
 
-            g_bh_h_low1 = interrupt_bottom_half_bind_default(&g_bh_n_low1, bh_record_cb, reinterpret_cast<void*>(1));
-            g_bh_h_low2 = interrupt_bottom_half_bind_default(&g_bh_n_low2, bh_record_cb, reinterpret_cast<void*>(2));
-            g_bh_h_low3 = interrupt_bottom_half_bind_default(&g_bh_n_low3, bh_record_cb, reinterpret_cast<void*>(3));
-            g_bh_h_self = interrupt_bottom_half_bind(&g_bh_n_self, bh_burst_cb, nullptr, 1u);
-            g_bh_h_mid  = interrupt_bottom_half_bind(&g_bh_n_mid, bh_record_cb, reinterpret_cast<void*>(4), 4u);
-            g_bh_h_top  = interrupt_bottom_half_bind(
+            g_bh_h_low1 = bh_work_queue_bind_default(&g_bh_n_low1, bh_record_cb, reinterpret_cast<void*>(1));
+            g_bh_h_low2 = bh_work_queue_bind_default(&g_bh_n_low2, bh_record_cb, reinterpret_cast<void*>(2));
+            g_bh_h_low3 = bh_work_queue_bind_default(&g_bh_n_low3, bh_record_cb, reinterpret_cast<void*>(3));
+            g_bh_h_self = bh_work_queue_bind(&g_bh_n_self, bh_burst_cb, nullptr, 1u);
+            g_bh_h_mid  = bh_work_queue_bind(&g_bh_n_mid, bh_record_cb, reinterpret_cast<void*>(4), 4u);
+            g_bh_h_top  = bh_work_queue_bind(
                 &g_bh_n_top, bh_record_cb, reinterpret_cast<void*>(7),
-                static_cast<std::uint8_t>(BOTTOM_HALF_PRIO_HIGHEST));
+                static_cast<std::uint8_t>(BH_WORK_QUEUE_PRIO_HIGHEST));
 
             check("bh: bind handles valid",
                   g_bh_h_low1 != nullptr && g_bh_h_low2 != nullptr && g_bh_h_low3 != nullptr &&
@@ -294,7 +294,7 @@ namespace test
 #if defined(CONFIG_OS_BARE)
             x_scheduler_poll();
 #endif
-            check("bh: submit starter OK", interrupt_bottom_half_submit(g_bh_h_self) == MINI_OK);
+            check("bh: submit starter OK", bh_work_queue_submit(g_bh_h_self) == MINI_OK);
 #if defined(CONFIG_OS_BARE)
             x_scheduler_poll();
 #endif

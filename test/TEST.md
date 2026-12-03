@@ -75,7 +75,7 @@ cmake -S . -B test/build/mt-bare \
       -DCMAKE_ASM_COMPILER=arm-none-eabi-gcc \
       -DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY \
       -DKCONFIG_DOT=$PWD/test/board/config/bare.config \
-      -DBOARD_DTS=$PWD/test/board/dts/board.dts \
+      -DMINI_TREE_BOARD_PORT=$PWD/test/board_port.cmake \
       -DCMAKE_C_FLAGS="-mcpu=cortex-m7 -mthumb -mfloat-abi=hard -mfpu=fpv5-d16 -Os -g" \
       -DCMAKE_CXX_FLAGS="-mcpu=cortex-m7 -mthumb -mfloat-abi=hard -mfpu=fpv5-d16 -Os -g -fno-exceptions -fno-rtti -fno-use-cxa-atexit" \
       -DCMAKE_ASM_FLAGS="-mcpu=cortex-m7 -mthumb -mfloat-abi=hard -mfpu=fpv5-d16"

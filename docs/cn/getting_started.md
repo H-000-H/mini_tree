@@ -91,7 +91,7 @@ python3 tools/genconfig.py Kconfig build/generated/kconfig/mini_tree --config .c
 
 `SYSTEM` 为**默认自开启**的可选模块，`EVENT_BUS` 与 `SYSTEM_CMD` 为**默认关闭**：关闭 `SYSTEM` 后 `system/` 与 EventBus 一并裁剪（命令模块 `system_cmd` 随 `SYSTEM_CMD` 关闭）；仅开启 `EVENT_BUS` 则保留两阶段启动与看门狗，加上发布/订阅总线。
 
-仓库自带 `.config` 常见默认：`OS_BARE` + `SYSTEM` + `SYSTEM_WDT` + `SYS_LOG_USE_MINI_LOG`（`EVENT_BUS` / `SYSTEM_CMD` / `SYSTEM_SCRUBBER` 默认关）。
+仓库自带 `.config` 默认是最小构造：裸机 + `XTASK_COOP` 轮询调度器，`SYSTEM` / `EVENT_BUS` / `USB` / `MINI_OTA` / `LWIP` 等可选功能全部关闭。
 
 ---
 
@@ -99,7 +99,15 @@ python3 tools/genconfig.py Kconfig build/generated/kconfig/mini_tree --config .c
 
 ```cmake
 # 平台工程 CMakeLists.txt（示意）
-add_subdirectory(third_party/mini_tree)
+# 1) 先注册：设备树、OS 内核、其它外部库（全部本地路径）
+include(${MINI_TREE_DIR}/cmake/mini_tree.cmake)
+mini_tree_register(
+    DTS  "${CMAKE_SOURCE_DIR}/board/dts/my_board.dts"
+    LIB  freertos "/opt/FreeRTOS-Kernel"
+    LIB  cjson    "/opt/cJSON")
+
+# 2) 再构建
+add_subdirectory(${MINI_TREE_DIR} third_party/mini_tree)
 
 add_executable(my_fw
     Core/Src/main.c
@@ -109,35 +117,33 @@ add_executable(my_fw
 )
 
 target_link_libraries(my_fw PRIVATE mini_tree)
-
-# 覆盖设备树（必须）
-set(BOARD_DTS      "${CMAKE_SOURCE_DIR}/board/dts/my_board.dts" CACHE FILEPATH "" FORCE)
-set(BOARD_DTSI_DIR "${CMAKE_SOURCE_DIR}/board/dtsi" CACHE PATH "" FORCE)
-
-# 供 dtsi #include 厂商头展开宏（按需）
-set(VENDOR_INC_DIRS "${CUBE_INC};${HAL_INC}" CACHE STRING "" FORCE)
 ```
 
 ### 4.1 平台常设 CACHE / 变量
 
 | 变量 | 类型 | 作用 |
 | :--- | :--- | :--- |
-| `BOARD_DTS` | `FILEPATH` | 板级入口 `.dts`（**必须**覆盖默认占位） |
-| `BOARD_DTSI_DIR` | `PATH` | dtsi 搜索目录 |
-| `VENDOR_INC_DIRS` | `STRING` | 厂商头 `-I`，供 dtc/cpp 展开宏 |
-| `VENDOR_DEFINES` | `STRING` | 额外 `-D`（少用） |
-| 其它开源积木 | — | TinyUSB / lwIP 为**配置期** FetchContent（根 CMake 直接 include 对应 `cmake/*.cmake`），其余（LVGL、u8g2、littlefs、FatFs、SFUD、coreMQTT、MCUBoot、MultiButton、EasyFlash、EasyLogger、FlashDB）均为链接期 FetchContent，由 `mini_tree_link_*` 点亮，首次联网 Fetch，见 [ecosystem.md](ecosystem.md) |
+| `DTS`（注册参数） | — | 板级入口 `.dts`，可传多个（第一个生效） |
+| `DTSI`（注册参数） | — | dtsi 文件或目录，可在仓库外 |
+| `DRIVERS`（注册参数） | — | vfs 与产品驱动合并扫描目录 |
+| `VENDOR_INC_DIRS`（注册参数） | — | 厂商头 `-I`，供 dtc/cpp 展开宏 |
+| `VENDOR_DEFINES`（注册参数） | — | 额外 `-D`（少用） |
+| `LIB`（注册参数） | — | `LIB <name> <本地路径>`；OS 用 `freertos` / `rt-thread` / `rt-nano` / `mini-os`，其它库自动 `add_subdirectory` 并链接其 target |
+| `MINI_TREE_BOARD_PORT` | `FILEPATH` | 可选：指向一个调用 `mini_tree_register()` 的 `.cmake` 文件 |
+| 外部库 | — | 全部由 `LIB` 注册本地路径；没有网络拉取。mini-tree 只对 lwIP / coreMQTT / coreHTTP / Mbed TLS / TinyUSB 保留内部适配 |
 | `mini_tree_add_rust_crate` | — | 可选；见 `cmake/rust.cmake` |
 | `CONFIG_BUILD_DISASM` | Kconfig | 启用后可对目标加反汇编 post-build（`cmake/disasm.cmake`） |
 
-在 `add_subdirectory(mini_tree)` **之前** `set(... CACHE ... FORCE)` 最稳妥，避免首次配置锁死默认占位 DTS。
+`LIB` 可重复：OS 用 `freertos` / `rt-thread` / `rt-nano` / `mini-os`，不注册即裸机；其它库自动 `add_subdirectory` 并链接其 `<name>` 或 `<name>::<name>` target。只接受本地路径，不做网络拉取。
+
+在 `add_subdirectory(mini_tree)` **之前** 调用 `mini_tree_register(...)`（或设置 `MINI_TREE_BOARD_PORT` 指向注册脚本）最稳妥，避免首次配置锁死默认占位 DTS。
 
 `mini_tree` 目标会：
 
 1. 跑 `genconfig.py`
 2. 跑 `dtc-lite`（扫描 vfs/bus/drivers 中的 `DRIVER_REGISTER`，生成编译期 probe 表）；同时扫描 `MINI_MAGIC_REGISTER` 并通过 `-D` 注入魔数
-3. 按 `.config` 挑选 OS / SYSTEM 源；链入 `lib/` 中的 vendor 内核（mini-os / FreeRTOS v11.3.0 / RT-Thread v5.3.0）
-4. 配置期积木（TinyUSB / lwIP）由根 CMake 直接 `include` 对应 `cmake/*.cmake`；其余可选积木由产品侧 `mini_tree_link_*` 链接期点亮（首次可能联网 Fetch）
+3. 按 `mini_tree_register(LIB ...)` 注册结果构建并链接 OS 内核（无注册即裸机）；Kconfig 只配置该内核的特性
+4. 其它注册库直接使用其顶层 `CMakeLists.txt`（`add_subdirectory` + 查找 target）；mini-tree 不内置、不联网拉取
 
 系统运行时后端见 [runtime_services.md](runtime_services.md#3-系统运行时后端)；USB 板级契约见 [usb_tusb_port.md](usb_tusb_port.md)；积木清单见 [ecosystem.md](ecosystem.md)。
 

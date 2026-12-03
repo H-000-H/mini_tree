@@ -10,9 +10,6 @@ message(STATUS "mini_tree TinyUSB: ${MINI_TREE_TINYUSB_VERSION} (local-or-fetch 
 
 function(mini_tree_link_tinyusb target)
     if(NOT TARGET tinyusb)
-        # 本文件位于 mini_tree/cmake/，上级即 mini_tree 仓库根（含 lib/tinyusb）。
-        # 注意: function 内 CMAKE_CURRENT_LIST_DIR 指向的是**调用者**目录（实测），
-        # 必须用 CMAKE_CURRENT_FUNCTION_LIST_DIR(定义该函数的文件目录) 才能算对路径。
         set(MINI_TREE_TINYUSB_LOCAL_DIR "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../lib/tinyusb")
         mini_tree_dep_get(_tinyusb_source_dir
             NAME tinyusb
@@ -23,9 +20,8 @@ function(mini_tree_link_tinyusb target)
         )
 
         set(TINYUSB_SRC_DIR "${_tinyusb_source_dir}/src")
-        # 不 include TinyUSB 的 src/CMakeLists.txt —— 其首行 cmake_minimum_required()
-        # 在父工程 project() 之后执行会触发 CMP0000 硬错误 (根 CMakeLists 无 cmake_minimum_required,
-        # 设计为被父工程 include)。此处内联其 tinyusb_sources_get 的源列表 
+        # Inline the source list instead of including TinyUSB's CMakeLists (it calls
+        # cmake_minimum_required inside a parent project).
         if(EXISTS "${TINYUSB_SRC_DIR}/tusb.c")
             set(TINYUSB_CORE_SRCS
                 "${TINYUSB_SRC_DIR}/tusb.c"
@@ -56,14 +52,11 @@ function(mini_tree_link_tinyusb target)
                 "${TINYUSB_SRC_DIR}/typec/usbc.c"
             )
         else()
-            # 离线/未提供场景: TinyUSB 未本地拉取时置空核心源（mini_tree 静态库默认不链接 tinyusb）
-            message(STATUS "mini_tree TinyUSB: src/tusb.c missing — core sources empty (offline)")
+            message(STATUS "mini_tree TinyUSB: src/tusb.c missing — empty core sources")
             set(TINYUSB_CORE_SRCS "")
         endif()
-        # 设备控制器驱动 (DCD) 不在 TinyUSB 核心源里 —— 官方 src/CMakeLists.txt
-        # 顶部注释: "DCD and HCD drivers are not included"。故按 Kconfig 的
-        # USB_TUSB_DCD_SRC (相对 lib/tinyusb/src 的路径) 追加; 留空即只编协议栈
-        # 核心 (静态库能过, 链接 ELF 时会缺 dcd_init 等符号)。
+        # DCD drivers are not part of TinyUSB core; add CONFIG_USB_TUSB_DCD_SRC
+        # (path under lib/tinyusb/src). Empty means core only (missing dcd_* at link).
         set(TINYUSB_DCD_SRCS "")
         file(STRINGS "${KCONFIG_DOT}" _tusb_dcd_line REGEX "^CONFIG_USB_TUSB_DCD_SRC=")
         if(_tusb_dcd_line)

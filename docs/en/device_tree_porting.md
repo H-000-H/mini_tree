@@ -59,7 +59,7 @@ python3 tools/dtc-lite.py board/dts/board.dts <build>/generated <driver_dirs...>
 | Location | Path | Description |
 | :--- | :--- | :--- |
 | Middleware placeholder (this repo) | `board/dts/board.dts`, `board/dtsi/example-soc.dtsi`, `board/dtsi/drivers/*.dtsi`, `board/dtsi/vfs/*.dtsi` | generic templates, no real peripherals; `board.dts` with no nodes still runs the full pipeline |
-| Platform project (formal) | pointed to via `BOARD_DTS` / `BOARD_DTSI_DIR` / `MINI_TREE_BOARD_PORT` | **real SoC / board files live here**, overriding the middleware placeholders |
+| Platform project (formal) | pointed to via `mini_tree_register(DTS/DTSI ...)` / `MINI_TREE_BOARD_PORT` | **real SoC / board files live here**, overriding the middleware placeholders |
 | dt-bindings constants | `board/dt-bindings/<bus>/*.h` | macros for `#include <dt-bindings/...>` (e.g. `DTS_GPIO_DEFAULT_INTR`) |
 
 > **Core rule**: this repo keeps only placeholder examples; put real board files in the platform project and override via CMake variables. Do **not** stuff vendor-specific dtsi into `board/dtsi/` (use `VENDOR_INC_DIRS` for vendor macros).
@@ -70,7 +70,7 @@ python3 tools/dtc-lite.py board/dts/board.dts <build>/generated <driver_dirs...>
 
 ### 4.1 SoC skeleton template
 
-`board/dtsi/example-soc.dtsi` shows the standard skeleton: `cpus` / `soc` (with `compatible = "simple-bus"`, `ranges`) / `gpio` / `uart`. Copy it as `<soc>.dtsi`, replace numbers with vendor macros, then point `BOARD_DTSI_DIR` at it.
+`board/dtsi/example-soc.dtsi` shows the standard skeleton: `cpus` / `soc` (with `compatible = "simple-bus"`, `ranges`) / `gpio` / `uart`. Copy it as `<soc>.dtsi`, replace numbers with vendor macros, then point `mini_tree_register(DTSI ...)` at it.
 
 ```dts
 // platform project my_soc.dtsi (copy of example-soc.dtsi, renamed)
@@ -140,7 +140,7 @@ The board `board.dts` is the entry: it includes the SoC dtsi and turns on/overri
 // platform project boards/my_board/board.dts
 /dts-v1/;
 
-/include/ "my_soc.dtsi"          // platform SoC skeleton (BOARD_DTSI_DIR points to boards/my_board/dtsi/)
+/include/ "my_soc.dtsi"          // platform SoC skeleton (DTSI registration points to boards/my_board/dtsi/)
 /include/ "bmp280.dtsi"          // product-driver template (middleware board/dtsi/drivers/, or platform-local)
 
 / {
@@ -344,23 +344,24 @@ See §5 (copy as-is).
 
 ### 8.3 CMake injection (platform project)
 
-The platform project injects its tree via these variables (set before `add_subdirectory(mini_tree)`):
+The platform project calls the unified registration function before `add_subdirectory(mini_tree)`:
 
 ```cmake
-set(MINI_TREE_BOARD_PORT   ${CMAKE_CURRENT_SOURCE_DIR}/boards/my_board)
-set(BOARD_DTS              ${MINI_TREE_BOARD_PORT}/board.dts)
-set(BOARD_DTSI_DIR         ${MINI_TREE_BOARD_PORT}/dtsi)   # contains my_soc.dtsi
-# vendor macros if needed:
-# set(VENDOR_INC_DIRS      ${MINI_TREE_BOARD_PORT}/vendor_inc)
-
+include(${MINI_TREE_DIR}/cmake/mini_tree.cmake)
+mini_tree_register(
+    DTS             ${CMAKE_CURRENT_SOURCE_DIR}/boards/my_board/board.dts
+    DTSI            ${CMAKE_CURRENT_SOURCE_DIR}/boards/my_board/dtsi
+    DRIVERS         ${CMAKE_CURRENT_SOURCE_DIR}/boards/my_board/drivers
+    VENDOR_INC_DIRS ${CMAKE_CURRENT_SOURCE_DIR}/boards/my_board/vendor_inc)
 ```
 
-| Variable | Effect |
+| Argument / variable | Effect |
 | :--- | :--- |
-| `BOARD_DTS` | full board `.dts` entry path |
-| `BOARD_DTSI_DIR` | board `dtsi/` directory (SoC skeleton, etc.) |
-| `MINI_TREE_BOARD_PORT` | board-port root directory |
+| `DTS` | full board `.dts` entry (may repeat; the first is compiled) |
+| `DTSI` | board `dtsi/` directory or files (SoC skeleton, etc.) |
+| `DRIVERS` | platform-owned vfs / product-driver scan roots |
 | `VENDOR_INC_DIRS` | extra `-I` for vendor headers (macros beyond dt-bindings) |
+| `MINI_TREE_BOARD_PORT` | optional: `.cmake` file that calls `mini_tree_register()` |
 
 ---
 
@@ -400,7 +401,7 @@ set(BOARD_DTSI_DIR         ${MINI_TREE_BOARD_PORT}/dtsi)   # contains my_soc.dts
 
 #### 9.2.1 SysTick DTS configuration (no VFS layer; dtc-lite macro injection)
 
-SysTick is **not** a DTS device node (not on a bus, no `compatible`, no VFS/probe), but **frequency and timing are still configured in DTS**: `dtc-lite` reads attributes from non-device nodes and generates macros into `dt_config_gen.h`, which `hal_systick_init(DTC_GEN_TICK_RATE_HZ)` consumes. In your `<soc>.dtsi` (pointed to by `BOARD_DTSI_DIR`):
+SysTick is **not** a DTS device node (not on a bus, no `compatible`, no VFS/probe), but **frequency and timing are still configured in DTS**: `dtc-lite` reads attributes from non-device nodes and generates macros into `dt_config_gen.h`, which `hal_systick_init(DTC_GEN_TICK_RATE_HZ)` consumes. In your `<soc>.dtsi` (pointed to by the `DTSI` registration):
 
 ```dts
 / {

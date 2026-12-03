@@ -25,7 +25,7 @@
 | `README.md` / `CHANGELOG.md` / `CONTRIBUTING.md` | 入口、变更、贡献（开源惯例留根目录） |
 | `docs/` | 全部专题文档（见 [README.md](README.md)） |
 
-> 构建为通用 CMake：HAL 提供 weak 空实现，板级经 `MINI_TREE_BOARD_PORT` / `BOARD_DTS` / `BOARD_DTSI_DIR` 注入。ESP-IDF 组件路径（`cmake/esp_idf.cmake`）在主仓 `main` 分支已保留完整构建路径，但需走 IDF 组件模式（详见 [getting_started.md](getting_started.md) §4.2）。
+> 构建为通用 CMake：HAL 提供 weak 空实现，板级通过 `mini_tree_register(DTS/DTSI/LIB ...)` 注入设备树与外部库。ESP-IDF 组件路径见 [getting_started.md](getting_started.md) §4.2。
 
 ---
 
@@ -44,8 +44,8 @@
 | `src/dev_lifecycle.c` | lifecycle 实现 |
 | `src/config_store.c` | 配置存储 |
 | `src/task_config.c` · `task_utils.c` | 任务辅助 |
-| `dts/board.dts` | **占位** DTS（无真实外设，仅 `compatible = "mini-tree,placeholder"`）；板级设 `BOARD_DTS` 覆盖；无板级节点亦可编过 |
-| `dtsi/example-soc.dtsi` | 通用示例（cpus/soc/gpio/uart 模板，无 SoC 专有片段）；平台用 `BOARD_DTSI_DIR` 覆盖 |
+| `dts/board.dts` | **占位** DTS（仅 `compatible = "mini-tree,placeholder"`）；板级用 `mini_tree_register(DTS ...)` 覆盖 |
+| `dtsi/example-soc.dtsi` | 通用示例（cpus/soc/gpio/uart 模板）；平台用 `mini_tree_register(DTSI ...)` 覆盖 |
 | `dt-bindings/` | gpio/spi/uart/tim 参数宏（中间件通用） |
 
 ---
@@ -76,7 +76,7 @@
 | `core/src/*.c` | 上述实现 |
 | `core/include/mini_backend.h` | 内部可移植层总头（非对外 API） |
 | `core/src/mini_backend_{bare,mini_os,freertos,rtthread}.c` | 四后端 |
-| `interrupt/interrupt.{c,h}` | VIRQ |
+| `bh/work_queue.{c,h}` | VIRQ |
 | `system/` | init、wdt、scrubber、safe_state、task_manager（系统层，纯 C） |
 | `system/` | 仅 cmd（`SystemCmd`，C++，`CONFIG_SYSTEM_CMD`，默认关） |
 | `time_slice/task/xtask*.{c,h}` | 裸机调度（协调式 `xtask_coop.c` / 抢占式 `xtask_preempt.c` / 共用 `xtask.h`） |
@@ -95,7 +95,7 @@
 | `drivers/<chip>/` | 产品驱动共 **39 个**（`include/` + `src/`，`DRIVER_REGISTER` + dtc-lite 编译期 probe）；例 `w25qxx`、`st7789`、`ssd1306`…；**无**旧 `drivers/flash` |
 | `can_hook/` | CAN 协议超集钩子（见 [can_hook.md](can_hook.md)） |
 | `algorithm/buffer/` | 环形/双缓冲 |
-| `cmake/*.cmake` | `dep_fetch` + 各 `mini_tree_link_*`（见 [ecosystem.md](ecosystem.md)）；另有 `disasm` / `rust` / `esp_idf` |
+| `cmake/*.cmake` | `mini_tree`（注册/codegen）、`dep_fetch`（本地路径解析）、`freertos` / `rtthread`、net/USB 内部适配、`esp_idf` |
 
 ---
 
@@ -121,9 +121,9 @@
 > `ui/` 不在 mini_tree 里，按分层原则落在**工程顶层**（`<project>/ui/`）：
 > `ui/display/display_ui_bridge.h` 统一桥接头 + `ui/lvgl/` 等具体 port，
 > 只经 `device_ioctl(DISPLAY_CMD_*)` 触显示硬件，零第三方库依赖。
-> 中间件只保留 `mini_tree_link_lvgl` 这类通用链接工具函数，不感知 UI 层的存在。
+> 其它库由板级 `mini_tree_register(LIB ...)` 注册；中间件不感知 UI 层的存在。
 
-> `lib/` 现状：vendor 仅 **mini-os、FreeRTOS、RT-Thread**，另有随仓 **mini-ota** OTA/引导（`CONFIG_MINI_OTA`）；**TinyUSB / lwIP** 为配置期 FetchContent，其余积木为链接期 FetchContent。
+> `lib/` 现状：只剩 **mini-os** 与 **mini-ota** 两个 git 子模块；FreeRTOS、RT-Thread、TinyUSB、lwIP 及其它库全部由板级 `mini_tree_register(LIB ...)` 注册本地路径。
 
 ---
 

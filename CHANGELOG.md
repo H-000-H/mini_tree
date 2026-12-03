@@ -1,5 +1,14 @@
 ## [Unreleased] / 未发布
 
+### 构建体系重构：外部库注册 + 最小默认配置 / Build refactor
+
+- **统一注册**：`mini_tree_register(LIB <name> <本地路径>)` 同时覆盖 OS 与第三方库；自动 `add_subdirectory` + 查找 target。只接受本地路径，不再联网拉取。
+- **OS 显式选择**：注册 `freertos` / `rt-thread` / `rt-nano` / `mini-os` 才使用对应内核；不注册即裸机。Kconfig 只保留所选内核的特性开关。
+- **移除内置库**：删除 `lib/freeRTOS`、`lib/rtthread`、`lib/coreHTTP`、`lib/coreMQTT`、`lib/mbedtls`、`lib/lvgl`；`lib/` 仅保留 mini-os / mini-ota 两个子模块。
+- **RT-Thread Nano**：`cmake/rtthread.cmake` 自动识别标准版与 Nano，Nano 目录（`rt-thread/src`）也可直接注册。
+- **最小默认配置**：默认裸机 + `XTASK_COOP` 轮询调度器，`SYSTEM` / `EVENT_BUS` / `USB` / `MINI_OTA` / `LWIP` 等可选功能关闭。
+- **dtc-lite**：新增 `--include-file`，长 include 列表从文件读取，避免 Windows 命令行长度限制。
+
 ### 网络层全协议 host 侧联调 + 源码修复 / Full net stack host integration
 
 **新增 `test/net-host`**：用真实网卡（有线 AF_PACKET）或 TAP 自动降级，把 `net/port` 的协议模块编到 Linux 上，与 Python 对端做真实收发。覆盖 8 个模块：

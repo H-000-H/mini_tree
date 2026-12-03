@@ -26,10 +26,12 @@
 
 | Macro | Implementation | Link deps | Task model |
 | :--- | :--- | :--- | :--- |
-| `CONFIG_OS_BARE` | `core/src/mini_backend_bare.c` | `time_slice/task` (`xtask_coop.c` or `xtask_preempt.c`, picked by the `Kconfig.mini_tree` bare-metal scheduler choice `XTASK_NONE`/`XTASK_COOP`/`XTASK_PREEMPT`; shares `xtask.h` API) | No scheduler (`XTASK_NONE`, hand-written `while(1)`) <br>**or** cooperative round-robin (default, `XTASK_COOP`)<br>**or** N+1 preemptive multi-priority (`XTASK_PREEMPT`) |
-| `CONFIG_OS_MINI_OS` | `core/src/mini_backend_mini_os.c` | `lib/mini-os` (in-tree kernel, Cortex-M only; see [mini-os.md](../../lib/mini-os/docs/mini-os.md)) | Preemptive (32-level ready bitmap, O(1)) |
-| `CONFIG_OS_FREERTOS` | `core/src/mini_backend_freertos.c` | `lib/freeRTOS` (v11.3.0) | Preemptive |
-| `CONFIG_OS_RTTHREAD` | `core/src/mini_backend_rtthread.c` | `lib/rtthread` (v5.3.0) | Preemptive |
+| Backend / registration | Implementation | Link dependency | Task model |
+| :--- | :--- | :--- | :--- |
+| Bare-metal (no RTOS registered) | `core/src/mini_backend_bare.c` | `time_slice/task` (`xtask_coop.c` or `xtask_preempt.c`, picked by the Kconfig bare-metal scheduler choice) | None / cooperative (default `XTASK_COOP`) / N+1 preemptive |
+| `LIB mini-os <path>` | `core/src/mini_backend_mini_os.c` | `lib/mini-os` submodule or external path | Preemptive (32-level ready bitmap, O(1)) |
+| `LIB freertos <path>` | `core/src/mini_backend_freertos.c` | external FreeRTOS-Kernel | Preemptive |
+| `LIB rt-thread <path>` / `LIB rt-nano <path>` | `core/src/mini_backend_rtthread.c` | external RT-Thread or RT-Thread Nano | Preemptive |
 
 The bare-metal backend (`CONFIG_OS_BARE`) picks one scheduler from the "bare-metal scheduler" choice in `Kconfig.mini_tree` (`XTASK_NONE` / `XTASK_COOP` / `XTASK_PREEMPT`); CMake injects `MINI_TREE_XTASK_*` macros to decide whether `xtask_coop.c` or `xtask_preempt.c` is compiled, with `#ifdef` as a second gate:
 - **No scheduler** (`XTASK_NONE`) — nothing is compiled in; write your own `while(1)` loop. `CONFIG_XTASK_PREEMPT` is auto-disabled by Kconfig, and the core/system layer cannot link against xtask interfaces — the firmware degrades to a bare closure.
@@ -38,13 +40,13 @@ The bare-metal backend (`CONFIG_OS_BARE`) picks one scheduler from the "bare-met
 
 `core/include/mini_backend.h` is an **internal portability layer**, not a public API: it only lets in-tree code (board / VFS / bus / core / system / net) be dispatched at compile time across the four backends. Application code should use the backend's native interface instead (xtask / mini-os / FreeRTOS / RT-Thread) — it is semantically complete and does not get flattened by a thin abstraction.
 
-Current `lib/` state: **mini-os (in-tree), FreeRTOS (v11.3.0), and RT-Thread (v5.3.0)** are vendored; TinyUSB / lwIP are config-time FetchContent, and the rest (littlefs, FatFs, MultiButton, MCUBoot, coreMQTT, LVGL, u8g2, FlashDB, SFUD, EasyFlash, EasyLogger) are link-time FetchContent (`mini_tree_link_*`).
+Current `lib/` state: only the **mini-os** and **mini-ota** git submodules remain. FreeRTOS, RT-Thread (including Nano) and every third-party library are registered by the board with `mini_tree_register(LIB <name> <local-path>)`; mini-tree does not bundle or fetch them.
 
 ---
 
 ## 2. Switching Steps
 
-1. Change the OS choice in `mini_tree/.config` (mutually exclusive).
+1. Register the target RTOS in the top-level `mini_tree_register(LIB ...)` call (`freertos` / `rt-thread` / `rt-nano` / `mini-os`); remove all registrations to return to bare-metal.
 2. Re-run `genconfig.py` / re-run CMake.
 3. **Full rebuild** (don't mix in a stale `config.h`).
 4. Re-check priorities, startup, stacks, and ISRs per the sections below.
@@ -109,6 +111,7 @@ Don't link or call RTOS scheduler entry points under a NULL configuration.
 ## 7. Checklist
 
 - [ ] `.config` and the generated `config.h` agree
+- [ ] The registered RTOS matches the linked kernel target (no registration means bare-metal)
 - [ ] No two 后端 `.c` files compiled at once
 - [ ] Under bare-metal, the "bare-metal scheduler" choice matches expectations (`XTASK_NONE` / `XTASK_COOP` / `XTASK_PREEMPT`; `xtask_coop.c` and `xtask_preempt.c` are mutually exclusive)
 - [ ] Priority table re-mapped for the backend (NULL preemptive: higher number = higher priority)

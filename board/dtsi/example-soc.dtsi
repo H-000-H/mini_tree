@@ -8,7 +8,7 @@
  *   board/dtsi/drivers/*.dtsi     每个产品驱动一个节点模板 (aht20 / w25qxx / ...)
  *
  * 平台工程请复制需要的模板到自己的 board/dtsi/，改名为 <soc>.dtsi，
- * 并用 BOARD_DTSI_DIR / BOARD_DTS 指向真实板级树。
+ * 并用 mini_tree_register(DTS/DTSI ...) 指向真实板级树。
  * 厂商宏通过 VENDOR_INC_DIRS 引入，勿把 SoC 专用 dtsi 冒充本仓默认。
  */
 
