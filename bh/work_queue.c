@@ -31,7 +31,7 @@ enum {
  * 顺序并支持逐个弹出以响应高优插队。
  */
 struct wq_ctrl {
-	MINI_ATOMIC_UINT     prio_bitmap;			/**< 非空优先级位图 (CLZ 寻优) */
+	MINI_ATOMIC_UINT        prio_bitmap;			/**< 非空优先级位图 (CLZ 寻优) */
 	bh_work_queue_node_t   *ic_head[BH_WORK_QUEUE_PRIO_LEVELS];	/**< 多生产者 CAS 无锁入链栈顶 */
 	bh_work_queue_node_t   *fifo_head[BH_WORK_QUEUE_PRIO_LEVELS]; /**< 消费者私有同级 FIFO 队头 */
 	bh_work_queue_node_t   *fifo_tail[BH_WORK_QUEUE_PRIO_LEVELS]; /**< 消费者私有同级 FIFO 队尾 */
