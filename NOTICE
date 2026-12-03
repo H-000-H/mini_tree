@@ -80,14 +80,6 @@ Infrastructure (vendored under lib/, always present in git)
       Location:  lib/cJSON/
       Copyright: Copyright (c) 2009-2017 Dave Gamble and cJSON contributors
 
-  Embedded Template Library (ETL)
-      License:   MIT
-      Version:   20.48.1
-      Location:  lib/etl/
-      Copyright: Copyright (c) 2026 John Wellbelove
-      Note:      Upper-layer C++ base; always linked into mini_tree (SYSTEM_CPP).
-                 NOT an optional brick.
-
   Kconfiglib
       License:   ISC
       Version:   (see tools/_vendor/kconfiglib.py VERSION)

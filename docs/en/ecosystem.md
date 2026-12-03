@@ -4,7 +4,7 @@
 >
 > Capability expansion follows a **link-as-a-block** model: link in the needed open-source library on demand, and supply configuration plus hardware glue through a board-level port.
 >
-> **`lib/` holds only the vendors** (mini-os, FreeRTOS, RT-Thread, ETL); TinyUSB / lwIP are **config-time FetchContent** (the root CMake directly `include`s their `cmake/*.cmake`), and all other open-source blocks are **link-time FetchContent** (a local `lib/<Name>` still wins; clone manually for offline use). Closed-source middleware requiring paid commercial licenses is **not** integrated. Licenses live in each library and in [`NOTICE`](../NOTICE).
+> **`lib/` holds only the vendors** (mini-os, FreeRTOS, RT-Thread); TinyUSB / lwIP are **config-time FetchContent** (the root CMake directly `include`s their `cmake/*.cmake`), and all other open-source blocks are **link-time FetchContent** (a local `lib/<Name>` still wins; clone manually for offline use). Closed-source middleware requiring paid commercial licenses is **not** integrated. Licenses live in each library and in [`NOTICE`](../NOTICE).
 
 | Item | Content |
 | :--- | :--- |
@@ -17,10 +17,9 @@
 
 | Strategy | Behavior | Components |
 | :--- | :--- | :--- |
-| **Vendor (in git)** | Sources in `lib/`, committed with the repo | **mini-os**, **FreeRTOS**, **RT-Thread**, **ETL** |
+| **Vendor (in git)** | Sources in `lib/`, committed with the repo | **mini-os**, **FreeRTOS**, **RT-Thread** |
 | **Config-time Fetch** | Root CMake directly `include`s `cmake/*.cmake`, local-or-fetch | **TinyUSB**, **lwIP** |
 | **Link-time Fetch** | Pulled only when `mini_tree_link_*` is called; clone to `lib/<Name>` for offline | littlefs, FatFs, MultiButton, MCUBoot, coreMQTT, LVGL, u8g2, FlashDB, SFUD, EasyFlash, EasyLogger… |
-| **C++ base (in by default)** | ETL in `lib/etl`; root CMake always `mini_tree_link_etl(mini_tree)` | Upper-layer C++ / `SystemCmd` base |
 
 Implementation: `mini_tree_dep_get()` in `cmake/dep_fetch.cmake` (uses the local copy when its marker file exists, otherwise `FetchContent`).
 
@@ -35,10 +34,9 @@ Optional block paths are listed in the root [`.gitignore`](../.gitignore).
 | Principle | Meaning |
 | :--- | :--- |
 | **Open-source blocks** | All open source; re-check each library's `LICENSE` before commercial use |
-| **Vendors for infrastructure, Fetch for the rest** | Keeps the tree small; OS/ETL are resident; every block needs network or a local copy at first link |
+| **Vendors for infrastructure, Fetch for the rest** | Keeps the tree small; OS kernels are resident; every block needs network or a local copy at first link |
 | **Core stays lean** | The middleware never binds a vendor SDK, nor forces GUI / filesystems in |
 | **Link on demand** | Optional blocks are not built into firmware by default; they enter the image only when `mini_tree_link_*` (or the OS Kconfig) is used |
-| **ETL ships by default** | **Not an optional block**: it is the C++ foundation for upper layers, source lives in `lib/etl`, and the root CMake links it into `mini_tree` by default |
 | **One CMake entry per block** | Most libraries have a `cmake/<name>.cmake` exposing `mini_tree_link_<name>(target …)` |
 | **Board supplies the port** | Config headers (e.g. `lv_conf.h`, `lwipopts.h`) and diskio/SPI/display-flush glue come from the platform |
 
@@ -48,7 +46,7 @@ Optional block paths are listed in the root [`.gitignore`](../.gitignore).
 └────────────────────────────┬─────────────────────────────┘
                              │ mini_tree_link_* / Kconfig
 ┌────────────────────────────▼─────────────────────────────┐
-│  Infrastructure lib/ (OS·ETL) + on-demand Fetch blocks     │
+│  Infrastructure lib/ (OS) + on-demand Fetch blocks         │
 └────────────────────────────┬─────────────────────────────┘
                              │ device / ioctl / EventBus
 ┌────────────────────────────▼─────────────────────────────┐
@@ -100,7 +98,6 @@ A `lib/...` path is the conventional location; **fetched blocks may exist only i
 
 | Library | Path | Version | Role | Integration |
 | :--- | :--- | :--- | :--- | :--- |
-| ETL | `lib/etl` | 20.48.1 | **C++ foundation for upper layers** | **ships by default** |
 | EasyLogger | Fetch / `lib/EasyLogger` | 2.2.0 | Logging | `mini_tree_link_easylogger` |
 
 ### 2.5 OTA / Bootloader
@@ -161,6 +158,5 @@ mini_tree's block ecosystem stands on the shoulders of many open-source authors 
 | LVGL | kisvegabor & LVGL community | Embedded GUI |
 | u8g2 | olikraus & contributors | Monochrome display library |
 | MultiButton | 0x1abin & contributors | Button state machine |
-| ETL | John Wellbelove / ETLCPP | Heap-free template library |
 
 If a credit is missing or a license statement is wrong, feel free to open an Issue / PR. Full copyright and license statements are governed by the files inside each component and by [`NOTICE`](../NOTICE).

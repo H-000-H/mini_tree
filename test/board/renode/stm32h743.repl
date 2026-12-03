@@ -1,0 +1,30 @@
+/* Renode/STM32H743 测试平台：直接用官方的 SoC 描述，再补上测试需要的外部件
+ * （指示灯、用户按键）。
+ *
+ * 关于 ADC 激励：Analog.Potentiometer 在这个 Renode 版本里，只要设过一次
+ * Value（无论写在 repl 还是用 monitor 命令）就会把仿真线程阻塞住，所以这里
+ * 不挂模拟信号源。ADC 用例只验证"配置→启动→转换完成→结果可读"这条链路，
+ * 电压值恒为 0；要做数值级校验得等 Renode 修掉这个属性设置器。
+ */
+
+using "platforms/cpus/stm32h743.repl"
+
+greenLed: Miscellaneous.LED @ gpioPortB 0
+
+redLed: Miscellaneous.LED @ gpioPortB 14
+
+userButton: Miscellaneous.Button @ gpioPortC 13
+    -> gpioPortC@13
+
+gpioPortB:
+    0 -> greenLed@0
+    14 -> redLed@0
+
+/* SPI4 上挂一个从机：每收到主机一个字节就按队列回一个值，用来验证真正的
+ * 主从交换（不是回环）。队列在启动前由 run.sh 用 EnqueueValue 填。
+ * 注意：挂载语法是不带片选号的 `@ spi4`，写成 `@ spi4 0` 会让加载卡住。 */
+spiClient: Mocks.DummySPISlave @ spi4
+
+/* i2c1 上挂一个回显从机（地址 0x50）：写进去什么，读回来就是什么，
+ * 用来验证真正的主从事务，而不是只看寄存器时序。 */
+i2cEcho: Mocks.EchoI2CDevice @ i2c1 0x50

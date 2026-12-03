@@ -1,22 +1,14 @@
 /**
- *@copyright SPDX-License-Identifier: Apache-2.0
- *@file board_config.h
- *@brief board config 头文件
- *@author H-000-H
-
+ * @file board_config.h
+ * @author H-000-H
+ * @brief 板级配置聚合层 (DTS + Kconfig + 默认值 fallback)
+ * @copyright SPDX-License-Identifier: Apache-2.0
  */
 
 #ifndef BOARD_CONFIG_H
 #define BOARD_CONFIG_H
 
-/* -------------------------------------------------------------------------- */
-/* 板级配置聚合层 */
-/* 配置真相源: */
-/* 1. board/dts/, board/dtsi/, board/dt-bindings/ — 硬件实例与属性 */
-/* 2. dt_config_gen.h      — DTC 编译期聚合 (DTC_GEN_COUNT_*) */
-/* 3. system_scrubber_crc_gen.h — 构建后 CRC 基线 */
-/* 4. config.h (Kconfig)   — 运行时容量 (后端池、栈监控等) */
-/* -------------------------------------------------------------------------- */
+/* 配置源: board.dts/dtsi → dt_config_gen.h → config.h (Kconfig) */
 
 #include "dt_config_gen.h"
 
@@ -50,7 +42,13 @@
 #endif
 #endif
 
+#ifndef BOARD_STACK_ALARM_RATIO_DEFAULT
+#ifdef CONFIG_BOARD_STACK_ALARM_RATIO
+#define BOARD_STACK_ALARM_RATIO_DEFAULT CONFIG_BOARD_STACK_ALARM_RATIO
+#else
 #define BOARD_STACK_ALARM_RATIO_DEFAULT 15
+#endif
+#endif
 
 #ifndef BOARD_SAFE_STATE_BUZZER_PIN
 #define BOARD_SAFE_STATE_BUZZER_PIN 0
@@ -72,7 +70,11 @@
 #endif
 
 #ifndef MINI_SEM_POOL_SIZE
+#ifdef CONFIG_OS_SEM_POOL_SIZE
+#define MINI_SEM_POOL_SIZE CONFIG_OS_SEM_POOL_SIZE
+#else
 #define MINI_SEM_POOL_SIZE 4
+#endif
 #endif
 
 #endif /* BOARD_CONFIG_H */

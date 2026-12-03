@@ -5,7 +5,7 @@
 | 项 | 内容 |
 | :--- | :--- |
 | **读者** | 所有人（尤其首次接入者） |
-| **相关** | [docs/cn/README.md](README.md)（全量索引） · [README.md](../README.md)（仓库入口） |
+| **相关** | [docs/cn/README.md](README.md)（全量索引） · [README.md](../README.md)（仓库入口） · [test/TEST.md](../../test/TEST.md)（集成测试：构建与复现） |
 
 ---
 
@@ -24,11 +24,11 @@
 | 文档 | 中文标题 / 关键点 | 优先级 | 链接 |
 | :--- | :--- | :---: | :--- |
 | `usage.md` | 术语表 + 阅读路线 | P2 | [cn](usage.md) |
-| `getting_started.md` | 依赖（CMake ≥ 3.16、`lark`、`kconfiglib`）、Kconfig 双轨、CMake 集成、两段式点火、clangd | **P0** | [cn](getting_started.md) |
-| `faq.md` | 常见问题（生成物重跑、`lark` 安装等） | P2 | [cn](faq.md) |
+| `getting_started.md` | 依赖（CMake ≥ 3.16、Python 标准库、内置 `kconfiglib`）、Kconfig 双轨、CMake 集成、两段式点火、clangd | **P0** | [cn](getting_started.md) |
+| `faq.md` | 常见问题（生成物重跑、魔数注入等） | P2 | [cn](faq.md) |
 | `architecture.md` | 分层 `app→board→vfs→bus→hal(weak)→vendor`、数据流、启动时序 | **P0** | [cn](architecture.md) |
 | `patterns.md` | 关键机制解剖：mini_pre_execution 注册链 / 两段式点火 / 编译期 probe 表 / xtask 调度 / VIRQ 上下半部 / SPSC 无锁通道 / dev_lifecycle / 非阻塞状态机 | P1 | [cn](patterns.md) |
-| `ecosystem.md` | 积木型链接：`lib/` 仅 vendor FreeRTOS/RT-Thread/ETL；TinyUSB/lwIP 为 **config-time** FetchContent，其余为 link-time；已接入开源库版本清单 | **P0** | [cn](ecosystem.md) |
+| `ecosystem.md` | 积木型链接：`lib/` 仅 vendor mini-os / FreeRTOS / RT-Thread；TinyUSB/lwIP 为 **config-time** FetchContent，其余为 link-time；已接入开源库版本清单 | **P0** | [cn](ecosystem.md) |
 
 ### 1.2 平台移植
 
@@ -39,7 +39,7 @@
 | `peripherals.md` | 外设 compatible / ioctl 一览 | P1 | [cn](peripherals.md) |
 | `usb_tusb_port.md` | TinyUSB 板级契约（`usb_tusb_port`） | P1（USB） | [cn](usb_tusb_port.md) |
 | `amp.md` | 双核 AMP（异构多核） | P2 | [cn](amp.md) |
-| `mini-os.md` | mini-os 自研内核：调度器/时间轮/PI/堆/port/三层配置/集成接线/内存实测 | P1 | [cn](mini-os.md) |
+| `lib/mini-os/docs/mini-os.md` | mini-os 自研内核：调度器/时间轮/PI/堆/port/三层配置/集成接线/内存实测（**文档为英文，随内核存放**）| P1 | [en](../../lib/mini-os/docs/mini-os.md) |
 | `backend_switching.md` | OS 后端切换（CONFIG_OS_BARE / CONFIG_OS_MINI_OS / CONFIG_OS_FREERTOS / CONFIG_OS_RTTHREAD；优先级语义随后端变化） | P1 | [cn](backend_switching.md) |
 | `net.md` | 网络协议栈胶水：coreMQTT v5 薄包装 / TCP / 传输层适配 / PPP·USB 网卡 / `NET_*` 错误码 | P1（网络） | [cn](net.md) |
 
@@ -48,8 +48,8 @@
 | 文档 | 中文标题 / 关键点 | 优先级 | 链接 |
 | :--- | :--- | :---: | :--- |
 | `service_spec.md` | 应用层允许/禁止；`device_find` 返回 `ERR_PTR` 须用 `IS_ERR` 判错；两段式启动挂载 | **P0** | [cn](service_spec.md) |
-| `app_cpp_guide.md` | 应用层 C++ 限制（ETL 容器、编码分档、禁则） | P1（C++） | [cn](app_cpp_guide.md) |
-| `coding_style.md` | `.clang-format`（LLVM/Allman/单语句去括号/`PointerAlignment: Left`/200 列）+ 分层 `.clang-tidy` + `compiler_compat_poison.h`（默认生效，靠 `ALLOW_*` 豁免） | **P0** | [cn](coding_style.md) |
+| `app_cpp_guide.md` | 应用层 C++ 限制（仅原生 std、定容、禁则） | P1（C++） | [cn](app_cpp_guide.md) |
+| `coding_style.md` | Linux 内核代码风（`.clang-format` = 内核官方配置：Tab=8、100 列、`BreakBeforeBraces: Linux`、指针靠右）+ `.clang-tidy` 命名 + `compiler_compat_poison.h`（默认生效，`ALLOW_*` 豁免） | **P0** | [cn](coding_style.md) |
 | `runtime_services.md` | EventBus / VIRQ / 系统运行时后端 / Buffer | P1 | [cn](runtime_services.md) |
 | `fast_path.md` | ISR / 热路径红线（禁 printf/mutex/malloc/长逻辑） | **P0**（驱动） | [cn](fast_path.md) |
 | `can_hook.md` | CAN 协议超集钩子 | P2 | [cn](can_hook.md) |
@@ -81,7 +81,7 @@
 ## 2. 按优先级速查
 
 - **P0（必须读）**：`getting_started.md` · `architecture.md` · `ecosystem.md` · `device_tree_porting.md` · `driver_guide.md` · `service_spec.md` · `coding_style.md` · `fast_path.md` · `tools_guide.md`
-- **P1（按需）**：`patterns.md` · `peripherals.md` · `usb_tusb_port.md` · `mini-os.md` · `backend_switching.md` · `app_cpp_guide.md` · `runtime_services.md` · `debug_monitor.md` · `design_decisions.md` · `file_index.md`
+- **P1（按需）**：`patterns.md` · `peripherals.md` · `usb_tusb_port.md` · `lib/mini-os/docs/mini-os.md` · `backend_switching.md` · `app_cpp_guide.md` · `runtime_services.md` · `debug_monitor.md` · `design_decisions.md` · `file_index.md`
 - **P2（深入）**：`usage.md` · `faq.md` · `amp.md` · `can_hook.md` · `memory_footprint.md` · `api_compatibility.md` · `keil_integration.md` · `references.md` · `problem_summary.md` · `roadmap.md` · `todolist.md` · `board_linux_vs_device_model.md`
 
 ---
@@ -95,7 +95,7 @@
 | 目标架构 | Cortex-M0/M0+/M3/M4F/M7 · RISC-V 32-bit · 双核 AMP |
 | 外设覆盖 | 总线层 6（SPI/I2C/I2S/UART/CAN/USB）· 无总线层 7（GPIO/ADC/DAC/TIM/RTC/IWDG/WWDG）· HAL-Only：AMP/Storage/Platform Safety/**SDIO（预留 reserved）** |
 | 错误码 | `MINI_OK=0`；`MINI_ERR_*`（全名，见 `status.h`）；`device_find` 失败返回 `ERR_PTR` 而非 `NULL` |
-| 构建 | CMake ≥ 3.16；`lark`（dtc-lite）；内置 `kconfiglib` 14.1.0；`ETL` 随仓 vendor 且默认链入 |
+| 构建 | CMake ≥ 3.16；dtc-lite 无第三方依赖；内置 `kconfiglib` 14.1.0；魔数在配置期以 `-D` 注入；不引入第三方 C++ 库 |
 
 ---
 

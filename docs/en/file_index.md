@@ -13,7 +13,7 @@
 
 | Path | Description |
 | :--- | :--- |
-| `CMakeLists.txt` | static lib `mini_tree`, genconfig, dtc-lite, source set |
+| `CMakeLists.txt` | static lib `mini_tree`, genconfig, dtc-lite, magic defs, source set |
 | `Kconfig.mini_tree` | public config tree (in git) |
 | `Kconfig.non_esp` / `Kconfig.projbuild` | non-ESP / ESP-IDF entry (each sources `Kconfig.mini_tree`) |
 | `.config` | feature-trim dotfile |
@@ -77,8 +77,8 @@ Also: `hal/amp`, `hal/storage`, `hal/system`, `hal/hal_if_dummy.c` (HAL weak emp
 | `core/include/mini_backend.h` | the unified interface master header |
 | `core/src/mini_backend_{bare,mini_os,freertos,rtthread}.c` | four backends |
 | `interrupt/interrupt.{c,h}` | VIRQ |
-| `system_c/` | init, wdt, scrubber, safe_state, task_manager (system layer, pure C) |
-| `system_cpp/` | cmd only (`SystemCmd`, C++, `CONFIG_SYSTEM_CMD`, off by default) |
+| `system/` | init, wdt, scrubber, safe_state, task_manager (system layer, pure C) |
+| `system/` | cmd only (`SystemCmd`, C++, `CONFIG_SYSTEM_CMD`, off by default) |
 | `time_slice/task/xtask*.{c,h}` | bare-metal scheduler |
 
 ---
@@ -89,6 +89,7 @@ Also: `hal/amp`, `hal/storage`, `hal/system`, `hal/hal_if_dummy.c` (HAL weak emp
 | :--- | :--- |
 | `tools/dtc-lite.py` · `tools/dtc_lite/` | device tree compiler package |
 | `tools/genconfig.py` | Kconfig → `config.h` |
+| `tools/gen_magic_defs.py` | scan `MINI_MAGIC_REGISTER` → `-DMINI_IOTCAL_MAGIC_*` |
 | `tools/system_scrubber_crc_stub.h` | CRC stub |
 | `ide/stubs/` | generated-header stubs for clangd |
 | `drivers/<chip>/` | **39** product drivers (`include/` + `src/`, `DRIVER_REGISTER` + dtc-lite compile-time probe); e.g. `w25qxx`, `st7789`, `ssd1306`…; no legacy `drivers/flash` |
@@ -122,7 +123,7 @@ Also: `hal/amp`, `hal/storage`, `hal/system`, `hal/hal_if_dummy.c` (HAL weak emp
 > `ui/lvgl/`, touching display hardware only through `device_ioctl(DISPLAY_CMD_*)`.
 > The middleware keeps only generic link helpers (e.g. `mini_tree_link_lvgl`).
 
-> `lib/` status: only **mini-os, FreeRTOS, RT-Thread, ETL** are vendored, plus the in-tree **mini-ota** OTA/bootloader (`CONFIG_MINI_OTA`); **TinyUSB / lwIP** are fetched at config time, all other bricks at link time.
+> `lib/` status: only **mini-os, FreeRTOS, RT-Thread** are vendored, plus the in-tree **mini-ota** OTA/bootloader (`CONFIG_MINI_OTA`); **TinyUSB / lwIP** are fetched at config time, all other bricks at link time.
 
 ---
 

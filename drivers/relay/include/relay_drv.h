@@ -1,11 +1,10 @@
 /**
- *@copyright SPDX-License-Identifier: Apache-2.0
- *@file relay_drv.h
- *@brief 继电器驱动 ioctl 命令
- *@author H-000-H
- *@details
- *   挂在 GPIO 下的 VFS 设备驱动；
- *   业务经 device_open/ioctl/close 访问。
+ * @file relay_drv.h
+ * @author H-000-H
+ * @brief 继电器驱动 ioctl 命令
+ * @note 挂在 GPIO 下的 VFS 设备驱动；
+ * @note 业务经 device_open/ioctl/close 访问。
+ * @copyright SPDX-License-Identifier: Apache-2.0
  */
 
 #ifndef RELAY_DRV_H
@@ -14,11 +13,10 @@
 #include <stddef.h>
 #include <stdint.h>
 #ifdef __cplusplus
-extern "C"
-{
+extern "C" {
 #endif
 /** ioctl 命令基址（MINI_MAGIC 魔数，防跨模块冲突） */
-#define RELAY_CMD_BASE MINI_MAGIC(RELAY)
+#define RELAY_CMD_BASE MINI_MAGIC_REGISTER(RELAY)
 /** 设置继电器状态（arg: int*，0=断开 1=吸合） */
 #define RELAY_CMD_SET (RELAY_CMD_BASE + 0x01)
 /** 命令总数 */

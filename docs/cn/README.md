@@ -49,7 +49,7 @@
 | [peripherals.md](peripherals.md) | 外设 compatible / ioctl 一览 |
 | [usb_tusb_port.md](usb_tusb_port.md) | TinyUSB 板级契约 |
 | [amp.md](amp.md) | 双核 AMP |
-| [mini-os.md](mini-os.md) | mini-os 自研内核（调度/时间轮/PI/堆/port/集成接线） |
+| [mini-os.md](../../lib/mini-os/docs/mini-os.md) | mini-os 自研内核（调度/时间轮/PI/堆/port/集成接线） |
 | [backend_switching.md](backend_switching.md) | OS 后端切换 |
 | [net.md](net.md) | 网络协议栈胶水（MQTT / TCP / PPP / USB 网卡） |
 
@@ -58,7 +58,7 @@
 | 文档 | 说明 |
 | :--- | :--- |
 | [coding_style.md](coding_style.md) | 语言规范：命名与格式（app 以下强规定，app 层建议） |
-| [app_cpp_guide.md](app_cpp_guide.md) | 应用层 C++ 限制与推荐（ETL 容器 / 编码分档 / 禁则） |
+| [app_cpp_guide.md](app_cpp_guide.md) | 应用层 C++ 限制与推荐（原生 std / 定容 / 禁则） |
 | [memory_footprint.md](memory_footprint.md) | 内存足迹：固定静态开销与裁剪开关 |
 | [service_spec.md](service_spec.md) | 应用层允许/禁止 |
 | [runtime_services.md](runtime_services.md) | EventBus / VIRQ / 系统运行时后端 / 缓冲 |
@@ -73,6 +73,7 @@
 | [debug_monitor.md](debug_monitor.md) | 日志、生成物、clangd |
 | [keil_integration.md](keil_integration.md) | Keil Studio（支持）/ µVision（不推荐）· IDE |
 | [problem_summary.md](problem_summary.md) | 历史问题轴 |
+| [../../test/TEST.md](../../test/TEST.md) | Renode 集成测试：构建完整工程、复现全量/筛选、逐用例覆盖说明 |
 
 ### 规划与索引
 

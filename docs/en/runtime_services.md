@@ -1,5 +1,7 @@
 # Runtime Services
 
+> Boot with `mini_tree_init()` → create objects → `mini_tree_start()`; the step-by-step flow in this document is the implementation behind those calls. Full example: [getting_started.md §6.1](getting_started.md#61-csystem_inith).
+
 > Horizontal capabilities used after boot: event bus, VIRQ, the system runtime backend, plus optional watchdog / CRC scrubber / safe-state modules. Layer overview: [architecture.md](architecture.md).
 
 | Item | Content |
@@ -67,6 +69,7 @@ HW IRQ
   → auto-submit bottom half
   → interrupt_bottom_half_poll() or a bottom-half task
   → bottom-half callback (device_ioctl / EventBus / protocol)
+
 ```
 
 | Concept | Notes |
@@ -97,19 +100,19 @@ Master switch `CONFIG_VIRQ` (on by default); when off, `interrupt/interrupt.c` i
 
 ## 3. System Runtime Backend
 
-> **Optional module (default on)**: master switch `CONFIG_SYSTEM`. When off, `system_c/` is not compiled (`CONFIG_SYSTEM_WDT` / `CONFIG_SYSTEM_SCRUBBER` / `CONFIG_EVENT_BUS` also depend on this switch).
+> **Optional module (default on)**: master switch `CONFIG_SYSTEM`. When off, `system/` is not compiled (`CONFIG_SYSTEM_WDT` / `CONFIG_SYSTEM_SCRUBBER` / `CONFIG_EVENT_BUS` also depend on this switch).
 
-The system layer is **pure C** (`system_c/`). The former C/C++ language-backend choice is gone — it avoided maintaining two equivalent API sets.
+The system layer is **pure C** (`system/`). The former C/C++ language-backend choice is gone — it avoided maintaining two equivalent API sets.
 
-| Stage | C API (`system_c/include/system_init.h`) |
+| Stage | C API (`system/include/system_init.h`) |
 | :--- | :--- |
 | Phase 1 | `mini_tree_pre_os_init()` |
 | Phase 2 | `mini_tree_start_tasks()` |
-| Finalize | `system_init_complete()` |
+| Finalize | `mini_tree_start()` |
 | Bare loop | `mini_tree_system_loop()` |
-| Task create | `task_manager_create()` / `task_manager_create_task()` (`system_c/include/task_manager.h`) |
+| Task create | `task_manager_create()` / `task_manager_create_task()` (`system/include/task_manager.h`) |
 
-**The only C++ exception**: the command dispatch infra `SystemCmd` (`system_cpp/src/system_cmd.cpp`, `CONFIG_SYSTEM_CMD`, off by default, depends on ETL); when enabled the root CMake adds `-fno-rtti` / `-fno-exceptions` for C++. Southbound HAL/VFS stays **C ABI**, unaffected.
+**The only C++ exception**: the command dispatch infra `SystemCmd` (`system/src/system_cmd.cpp`, `CONFIG_SYSTEM_CMD`, off by default); when enabled the root CMake adds `-fno-rtti` / `-fno-exceptions` for C++. Southbound HAL/VFS stays **C ABI**, unaffected.
 
 ---
 

@@ -1,5 +1,7 @@
 # mini_tree 使用手册
 
+> 启动代码请用 `mini_tree_init()` → 建对象 → `mini_tree_start()`；本文的分步流程是其内部实现，完整示例见 [getting_started.md §6.1](getting_started.md#61-csystem_inith)。
+
 > 总手册入口：术语、阅读路线、文档地图。操作步骤见同目录专题；架构细节见 [architecture.md](architecture.md)。
 
 | 项 | 内容 |
@@ -37,7 +39,7 @@
 | **VIRQ** | 虚拟中断号 + 上/下半部 | `interrupt/` |
 | **status / MINI_ERR_*** | 统一错误码 | `core/include/status.h` |
 | **积木 / Brick** | 可选开源能力块（GUI/网络/FS…） | [ecosystem.md](ecosystem.md)；`mini_tree_link_*` |
-| **vendor / Fetch** | 仅 FreeRTOS / RT-Thread / ETL 常驻 `lib/`；TinyUSB / lwIP 为配置期 FetchContent，其余链接期 | [ecosystem.md](ecosystem.md) §0 |
+| **vendor / Fetch** | 仅 mini-os / FreeRTOS / RT-Thread 常驻 `lib/`；TinyUSB / lwIP 为配置期 FetchContent，其余链接期 | [ecosystem.md](ecosystem.md) §0 |
 | **两段式点火** | pre-os → start-tasks → complete → 调度 | `system_init.h` |
 
 ---
@@ -77,7 +79,7 @@
 | `core` / `interrupt` / `system_*` | 运行时基础设施 | OS 后端可选依赖 `lib/` 内核 |
 | `tools` | dtc-lite、genconfig、gen_compile_db、menuconfig | 否 |
 | `ide/stubs` | 无构建时的 clangd 占位头 | 否 |
-| `lib/` | vendor：mini-os / FreeRTOS / RT-Thread / ETL；TinyUSB / lwIP 为配置期 Fetch，其余链接期 | 开源积木，见 [ecosystem.md](ecosystem.md) |
+| `lib/` | vendor：mini-os / FreeRTOS / RT-Thread；TinyUSB / lwIP 为配置期 Fetch，其余链接期 | 开源积木，见 [ecosystem.md](ecosystem.md) |
 
 ---
 
@@ -117,7 +119,7 @@
 mini_tree_pre_os_init()
   → （业务/平台可选准备）
 mini_tree_start_tasks()      // 含 board_driver_probe_all
-system_init_complete()
+mini_tree_start()
   → vTaskStartScheduler / rt_system_scheduler_start / mini_os_schedule_start / mini_tree_system_loop（裸机）
 ```
 

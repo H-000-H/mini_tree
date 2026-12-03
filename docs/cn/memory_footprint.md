@@ -59,7 +59,7 @@
 
 > 实测：`arm-none-eabi-gcc 13.3.1`（Windows，旧于旧版 14.2.1/Linux——旧编译链验证可编过），`-mcpu=cortex-m4 -mthumb -mfloat-abi=hard -mfpu=fpv4-sp-d16 -Os -ffunction-sections -fdata-sections` + `--gc-sections`；最小固件 = `startup`（向量表 + Reset_Handler）+ `main`（system 层标准启动序列）+ 链接 `mini_tree` 全库（含 RTOS 内核，`--start-group` 解决循环引用），链接脚本仿 STM32F4（FLASH 1 MiB / RAM 128 KiB）。单位 B，`RAM 合计 = data + bss`。分两套 libc 口径：**newlib-nano**（`--specs=nano.specs`，最小体积常规选择）与**完整 newlib**（旧表口径）；`.config` 基线为仓库当前默认（事件总线/WDT/统一接口 日志开），未引用模块（lwIP/USB 等）经 `--gc-sections` 不进闭包。绝对值随工具链与基线配置漂移，**相对差**更有效。
 
-> **注（后端已简化）**：C++ 系统后端（原 `SYSTEM_CPP`）已移除，系统层现为纯 C（`system_c/`，命令模块 `SystemCmd` 除外）。下表 `system 后端 = C++` 各行为**历史测量数据**，仅用于对比 C/C++ 开销、佐证“改用纯 C”的决策，当前配置已无法复现该列。
+> **注（后端已简化）**：C++ 系统后端（原 `SYSTEM_CPP`）已移除，系统层现为纯 C（`system/`，命令模块 `SystemCmd` 除外）。下表 `system 后端 = C++` 各行为**历史测量数据**，仅用于对比 C/C++ 开销、佐证“改用纯 C”的决策，当前配置已无法复现该列。
 
 ### 4.1 newlib-nano（推荐口径）
 
@@ -98,7 +98,7 @@
 **堆口径（bss 不可直接横比的原因）**：
 
 - FreeRTOS：堆为静态数组 `ucHeap[CONFIG_FREERTOS_HEAP_SIZE]`（默认 8192），**计入 bss**；
-- RT-Thread：堆为静态数组 `s_rtt_heap[CONFIG_RTT_HEAP_SIZE]`（默认 32×1024，见 `mini_backend_rtthread.c`），**计入 bss**；
+- RT-Thread：堆为静态数组 `rtt_heap[CONFIG_RTT_HEAP_SIZE]`（默认 32×1024，见 `mini_backend_rtthread.c`），**计入 bss**；
 - mini-os：堆为链接期区域（`__mini_os_heap_start`→`__mini_os_heap_end`，bss 末尾到栈顶），**不计入 bss**——剩余 RAM 全归堆；
 - 裸机 xtask：无堆。
 

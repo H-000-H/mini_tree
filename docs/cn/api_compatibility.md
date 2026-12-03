@@ -16,7 +16,7 @@
 | `device_*` 与 `file_operations` | 应用主入口 |
 | `DRIVER_REGISTER(name, compat, probe, remove)` 形态 | 宏参数顺序与生成符号规则 |
 | `status.h` 中 `MINI_OK` / `MINI_ERR_*` 语义与 `mt_err_t` 类型名 | 自持编号（0 成功 / 负数失败），**跨工具链数值稳定**；编号与类型名本身即契约 |
-| `mini_backend.h` 公共函数集 | 四后端共同表面 |
+| `mini_backend.h` 函数集（**内部**，非对外 API） | 四后端共同表面，供仓内代码用；业务层推荐直接用后端原生接口 |
 | `mini_backend.h` 的 C++ 重载 `mini_task_create`（裸机专属） | 仅 `CONFIG_OS_BARE` + `CONFIG_XTASK_PREEMPT` + `__cplusplus`；**协调式**（`CONFIG_XTASK_COOP`）时 `period` 为周期 ms、`param1` 为 `x_task*` TCB；**抢占式**（`CONFIG_XTASK_PREEMPT`）时第三参重解释为 `priority`（数值越大越优先） |
 | HAL **函数名**与配置结构体**字段名** | 平台按头文件实现 |
 

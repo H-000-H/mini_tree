@@ -1,5 +1,7 @@
 # mini_tree 关键机制解剖
 
+> 启动代码请用 `mini_tree_init()` → 建对象 → `mini_tree_start()`；本文的分步流程是其内部实现，完整示例见 [getting_started.md §6.1](getting_started.md#61-csystem_inith)。
+
 > 八个贯穿全框架的关键机制：它们**怎么工作、为什么这样设计、怎么用、常见坑**。本文只讲机制本身，不涉及具体外设与板级细节。
 
 | 项 | 内容 |
@@ -31,6 +33,7 @@
 
 ```c
 #define mini_pre_execution(x) __attribute__((constructor((x) + 100)))
+
 ```
 
 `mini_pre_execution(N)` 生成一个 **GCC/Clang 的 constructor 函数**，在 `main()` 之前按优先级自动执行。数字 `N` 越大执行越早。全框架的静态初始化都走这条链，**没有手写的 init 调用表，也没有运行时扫描**：
@@ -39,7 +42,7 @@
 | :---: | :--- | :--- |
 | `170` | `interrupt/interrupt.c` | 全局下半部 poller（FIFO + pending_drain） |
 | `161` | `time_slice/task/xtask_preempt.c` | N+1 抢占式调度器（分组优先级 + CLZ 定位，可延迟/休眠/抢占，无就绪时精确 WFI） |
-| `160` | `time_slice/task/xtask_coop.c` | 协调式调度器 `g_scheduler`（默认） |
+| `160` | `time_slice/task/xtask_coop.c` | 协调式调度器 `scheduler`（默认） |
 | `152` | `core/src/mini_backend_bare.c` | 裸机队列池 |
 | `151` | `core/src/mini_backend_bare.c` | 裸机信号量池 |
 | `150` | `core/src/mini_backend_bare.c` | 裸机互斥锁池 |
@@ -57,14 +60,14 @@
 
 ### 机制
 
-启动分四个阶段（C API 见 `system_c/include/system_init.h`）：
+启动分四个阶段（C API 见 `system/include/system_init.h`）：
 
 | 阶段 | API | 典型工作 |
 | :---: | :--- | :--- |
 | 1 | `mini_tree_pre_os_init()` | 关全局中断、EventBus、safe_state、可选 WDT、`device_tree_init` |
 | — | （可选）业务/平台准备 | 静态配置、额外注册 |
 | 2 | `mini_tree_start_tasks()` | `board_driver_probe_all`、TWDT、Flash Scrubber |
-| 3 | `system_init_complete()` | 释放全局中断 |
+| 3 | `mini_tree_start()` | 释放全局中断 |
 | 4 | 调度或裸机循环 | `vTaskStartScheduler` / `rt_system_scheduler_start` / `mini_tree_system_loop` |
 
 上述 API 均为 `extern "C"`（系统层为纯 C）；C++ 工程直接调用同一套 C API，无独立 C++ 版本。
@@ -72,7 +75,7 @@
 ### 为什么顺序不可变（论证）
 
 1. **`device_tree_init` 必须先于一切设备访问**：运行时实例表（`device` / 递归互斥锁池 / `dev_lifecycle`）是静态数组，但锁必须逐个 `mini_mutex_create_static_recursive` 创建；任何 `device_*` 调用前这些必须就绪。
-2. **第一阶段必须关全局中断**：probe 过程中 `device_open` 会真正使能外设中断（NVIC），而此刻 VIRQ 表 / 下半部 work 可能尚未注册完整。先关中断，保证"中断使能"只发生在所有 ISR 依赖就绪之后；`system_init_complete()` 才统一释放。
+2. **第一阶段必须关全局中断**：probe 过程中 `device_open` 会真正使能外设中断（NVIC），而此刻 VIRQ 表 / 下半部 work 可能尚未注册完整。先关中断，保证"中断使能"只发生在所有 ISR 依赖就绪之后；`mini_tree_start()` 才统一释放。
 3. **EventBus 必须先建**：probe 失败路径会调用 `device_ops_unregister` → `event_bus_post(EVENT_SYS_DEVICE_REMOVED, ...)`，事件队列必须已经存在。
 4. **probe 放第二阶段而不是第一阶段**：probe 会 open 设备、走日志、失败时按 criticality 触发 `MINI_PANIC`（需要 mini-log 与 safe_state 已就绪）；这些依赖都在第一阶段结尾才备齐。
 5. **中断使能放在调度器之前**：RTOS 路径下，先开中断再 `vTaskStartScheduler`，否则调度器启动瞬间的中断没有任务上下文可以承接。
@@ -144,7 +147,8 @@ board_driver_probe_all()
   → SysTick_Handler → hal_systick_irq_handler() + x_scheduler_tick(+tick_delay)  ← ISR 内，仅此而已
 
 非 ARM（RISC-V）无 SysTick，hal_systick_init 返回 NOTSUPP，RISC-V 板必须在 DTS 配 chosen。
-→ mini_time_ms() 直接读 g_scheduler.tick_count                     ← 全局统一时钟
+两条路都不可用时 xscheduler_start() 返回失败码（NOTSUPP / INVAL），调用方需自行处理。
+→ mini_time_ms() 直接读 scheduler.tick_count                     ← 全局统一时钟
 ```
 
 任务模型（`time_slice/task/xtask.h`）：
@@ -157,7 +161,7 @@ board_driver_probe_all()
 
 - **固定时基不漂移**：`next_running = now + period`，任务执行耗时不会被计入下一周期，长期无累积漂移。
 - **is_running 是重入保护而非使能开关**：注释明确"非运行态才允许进入"，防止同一任务在回调内再次进入；到期与否都复位，避免未到期分支把任务卡死在 running。
-- **单一全局时基**：裸机 `mini_time_ms()`、`mini_delay_ms()`、调度器 tick、下半部轮询共用 `g_scheduler.tick_count`，语义一致；切到 RTOS 后 `mini_time_ms()` 换成 RTOS tick，业务代码零改动。
+- **单一全局时基**：裸机 `mini_time_ms()`、`mini_delay_ms()`、调度器 tick、下半部轮询共用 `scheduler.tick_count`，语义一致；切到 RTOS 后 `mini_time_ms()` 换成 RTOS tick，业务代码零改动。
 - **裸机 delay 有防死锁兜底**：`mini_delay_ms` 用 WFI 忙等 + tick hang 检测（连续 10000 次无 tick 前进即退出），防止时基未启动时硬死锁。
 
 ### 任务周期与时间预算
@@ -185,7 +189,7 @@ board_driver_probe_all()
 
 ```c
 /* LED 闪烁: on 100ms / off 100ms, 期间不阻塞其他任务 */
-static uint32_t s_led_blink_count;   /* 跨让出点的变量必须静态或存 TCB */
+static uint32_t led_blink_count;   /* 跨让出点的变量必须静态或存 TCB */
 
 static void led_task_cb(x_task* task)
 {
@@ -194,7 +198,7 @@ static void led_task_cb(x_task* task)
     for (;;)
     {
         led_on();
-        s_led_blink_count++;
+        led_blink_count++;
         PT_DELAY(task, 100);           /* 让出 100ms, 到期从下一行继续 */
 
         led_off();
@@ -205,8 +209,8 @@ static void led_task_cb(x_task* task)
 }
 
 /* 创建: period 为首次调度延迟, 协程内部节奏由 PT_DELAY 控制 */
-static x_task s_led_task;
-/* xscheduler_task_create(&s_led_task, "led", led_task_cb, 0); */
+static x_task led_task;
+/* xscheduler_task_create(&led_task, "led", led_task_cb, 0); */
 ```
 
 要点：
@@ -313,7 +317,7 @@ struct fifo_spsc {
 
 ### 双缓冲（`double_buffer_spsc`）
 
-读写分离、swap 切换：**DMA 采集与 CPU 处理并行**。`double_buffer_write_data/read_data` 各自独占一侧，DMA 写满一块后交换——ADC / I2S DMA 下半部（`g_adc_dma_bottom_half_work`）是典型用法。
+读写分离、swap 切换：**DMA 采集与 CPU 处理并行**。`double_buffer_write_data/read_data` 各自独占一侧，DMA 写满一块后交换——ADC / I2S DMA 下半部（`adc_dma_bottom_half_work`）是典型用法。
 
 ### 常见坑
 

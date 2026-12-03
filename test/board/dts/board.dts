@@ -1,0 +1,316 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/*
+ * STM32H743 (Renode) 测试板级设备树
+ * 覆盖 GPIO / UART / SPI / I2C / ADC / CAN / DAC / TIM / IWDG / RTC 共 16 个节点 (含根节点)。
+ */
+/dts-v1/;
+
+/ {
+	compatible = "mini-tree,stm32h743-renode-test";
+	#address-cells = <1>;
+	#size-cells = <0>;
+
+	gpio-led0: gpios-pin@0 {
+		compatible = "mt-gpios";
+		reg = <0>;
+		gpio-port  = <0x58020400>;
+		gpio-pin   = <0x00000001>;
+		gpio-clk   = <0x58024500>;
+		gpio-mode  = <1>;
+		gpio-pull  = <0>;
+		gpio-speed = <3>;
+		gpio-otype = <0>;
+		gpio-intr  = <0>;
+		default-level = <0>;
+		status = "okay";
+	};
+
+	gpio-led1: gpios-pin@1 {
+		compatible = "mt-gpios";
+		reg = <1>;
+		gpio-port  = <0x58020400>;
+		gpio-pin   = <0x00004000>;
+		gpio-clk   = <0x58024500>;
+		gpio-mode  = <1>;
+		gpio-pull  = <0>;
+		gpio-speed = <3>;
+		gpio-otype = <0>;
+		gpio-intr  = <0>;
+		default-level = <1>;
+		status = "okay";
+	};
+
+	uart1: uart@1 {
+		compatible = "mt-uart";
+		reg = <1>;
+		uart-base = <0x40011000>;
+		uart-clk  = <0x58024400>;
+		uart-baud = <115200>;
+		data-width   = <0>;
+		parity       = <0>;
+		stop-bits    = <1>;
+		direction    = <0>;
+		hw-control   = <0>;
+		oversampling = <0>;
+
+		tx-port  = <0x58020000>;
+		tx-pin   = <0x00000200>;
+		tx-clk   = <0x58024500>;
+		tx-af    = <7>;
+		tx-mode  = <2>;
+		tx-speed = <3>;
+
+		rx-port  = <0x58020000>;
+		rx-pin   = <0x00000400>;
+		rx-clk   = <0x58024500>;
+		rx-af    = <7>;
+		rx-mode  = <2>;
+		rx-speed = <3>;
+
+		uart1_client: uart-client@0 {
+			compatible = "mt-uart-client";
+			reg = <0>;
+		};
+
+		dma-cfg = <0 0 0 0 0>;
+		status = "okay";
+	};
+
+	spi4: spi@4 {
+		compatible = "mt-spi-master";
+		reg = <4>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		spi-base = <0x40013400>;
+		spi-clk  = <0x58024400>;
+
+		sclk-port  = <0x58020400>;
+		sclk-pin   = <0x00002000>;
+		sclk-clk   = <0x58024500>;
+		sclk-af    = <5>;
+		sclk-mode  = <2>;
+		sclk-speed = <3>;
+
+		miso-port  = <0x58020400>;
+		miso-pin   = <0x00004000>;
+		miso-clk   = <0x58024500>;
+		miso-af    = <5>;
+		miso-mode  = <2>;
+		miso-speed = <3>;
+
+		mosi-port  = <0x58020400>;
+		mosi-pin   = <0x00008000>;
+		mosi-clk   = <0x58024500>;
+		mosi-af    = <5>;
+		mosi-mode  = <2>;
+		mosi-speed = <3>;
+
+		irqn = <0>;
+
+		spi4_client: spi-client@0 {
+			compatible = "mt-spi-master-client";
+			reg = <0>;
+			cs-port  = <0x58020400>;
+			cs-pin   = <0x00001000>;
+			cs-clk   = <0x58024500>;
+			spi-mode = <0>;
+			spi-max-frequency = <1000000>;
+			transfer-direction = <1>;
+			data-width = <8>;
+			nss = <0>;
+			bit-order = <0>;
+			crc-calculation = <0>;
+			crc-poly = <7>;
+			standard = <0>;
+			status = "okay";
+		};
+	};
+
+	i2c1: i2c@1 {
+		compatible = "mt-i2c-master";
+		reg = <1>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		i2c-base = <0x40005400>;
+		i2c-clk  = <0x58024400>;
+
+		scl-port = <0x58020400>;
+		scl-pin  = <0x00000100>;
+		scl-clk  = <0x58024500>;
+		scl-af   = <4>;
+		scl-output-type = <1>;
+		scl-speed = <3>;
+		scl-mode  = <2>;
+		scl-pull  = <1>;
+
+		sda-port = <0x58020400>;
+		sda-pin  = <0x00000200>;
+		sda-clk  = <0x58024500>;
+		sda-af   = <4>;
+		sda-output-type = <1>;
+		sda-speed = <3>;
+		sda-mode  = <2>;
+		sda-pull  = <1>;
+
+		irqn = <0>;
+		irq-priority = <0>;
+		it-enable = <0>;
+		i2c-mode = <0>;
+		max-transfer-buffer = <32>;
+		clock-frequency = <100000>;
+		dma-tx-cfg = <0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0>;
+		dma-rx-cfg = <0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0>;
+		status = "okay";
+
+		i2c1_client: i2c-master-client@0 {
+			compatible = "mt-i2c-master-client";
+			reg = <0x50>;
+			i2c-address = <0x50>;
+			ack-enable = <1>;
+			status = "okay";
+		};
+	};
+
+	adc0: adc@0 {
+		compatible = "mt-adc";
+		reg = <0>;
+		adc-base = <0x58026000>;
+		adc-clk-bus = <0x58024400>;
+		channel-num = <1>;
+		resolution = <0>;
+		align = <0>;
+		sequencer-mode = <0>;
+		continuous-mode = <0>;
+		trigger-src = <0>;
+		sequencer-length = <1>;
+		sequencer-discont = <0>;
+		eoc-flag = <0>;
+		dma-mode = <0>;
+		output-buf = <0>;
+		internal-ch-enable = <0>;
+		internal-ch-select = <0>;
+		dma-reg-mode = <0>;
+		sw-trigger = <1>;
+		gpio-pin = <0 0 0 0 0 0 0 0>;
+		multi-cfg = <0 0 0 0>;
+		dma-cfg = <0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0>;
+		dma-irqn = <0>;
+		channel0 = <0 1 0 0 0>;
+		status = "okay";
+	};
+
+	can1: can@1 {
+		compatible = "mt-can-host";
+		reg = <1>;
+		can-base = <0x4000A000>;
+		can-clk  = <0x58024400>;
+
+		tx-port = <0x58020000>;
+		tx-pin  = <0x00001000>;
+		tx-clk  = <0x58024500>;
+		tx-af   = <9>;
+		tx-output-type = <0>;
+		tx-speed = <3>;
+		tx-mode  = <2>;
+		tx-pull  = <0>;
+
+		rx-port = <0x58020000>;
+		rx-pin  = <0x00000800>;
+		rx-clk  = <0x58024500>;
+		rx-af   = <9>;
+		rx-output-type = <0>;
+		rx-speed = <3>;
+		rx-mode  = <2>;
+		rx-pull  = <0>;
+
+		irqn = <0>;
+		irq-priority = <0>;
+		it-enable = <0>;
+		prescaler = <10>;
+		mode = <1>;
+		sjw = <4>;
+		bs1 = <13>;
+		bs2 = <2>;
+		auto-bus-off = <0>;
+		auto-wakeup = <0>;
+		auto-retransmit = <1>;
+		rx-fifo-locked = <0>;
+		tx-fifo-prio = <0>;
+		tt-mode = <0>;
+		status = "okay";
+
+		can1_client: can-client@0 {
+			compatible = "mt-can-client";
+			reg = <0>;
+			status = "okay";
+		};
+	};
+
+	dac0: dac@0 {
+		compatible = "mt-dac";
+		reg = <0>;
+		dac-base = <0x40007400>;
+		dac-clk  = <0x58024400>;
+		channel = <1>;
+		trigger-source = <0>;
+		data-align = <0>;
+		output-buf = <0>;
+		dma-enable = <0>;
+		it-enable = <0>;
+		wave-auto-generation-mode = <0>;
+		wave-auto-generation-config = <0>;
+		sw-trigger = <1>;
+		dma-data-align = <0>;
+		gpio-pin = <0 0 0 0 0 0 0 0>;
+		dma-cfg = <0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0>;
+		dma-mode = <0>;
+		dma-fifo-mode = <0>;
+		dma-mem-burst = <0>;
+		dma-periph-burst = <0>;
+		dma-direction = <0>;
+		dma-periph-inc = <0>;
+		dma-mem-inc = <0>;
+		dma-periph-data-size = <0>;
+		dma-fifo-threshold = <0>;
+		private-cfg = <0>;
+		status = "okay";
+	};
+
+	tim2: tim@2 {
+		compatible = "mt-tim";
+		reg = <2>;
+		tim-mode = <1>;
+		prescaler = <199>;
+		counter-mode = <0>;
+		autoreload = <999>;
+		clock-division = <0>;
+		repetition-counter = <0>;
+		active-chn-mask = <1>;
+		hw-instance = <0x40000000>;
+		clk-periph = <0x58024400>;
+		irqn = <0>;
+		interrupt-mask = <0>;
+		status = "okay";
+	};
+
+	iwdg0: watchdog@0 {
+		compatible = "mt-iwdg";
+		reg = <0>;
+		timeout-ms = <2000>;
+		status = "okay";
+	};
+
+	rtc0: rtc@0 {
+		compatible = "mt-rtc";
+		reg = <0>;
+		hw-instance = <0x58004000>;
+		clk-source = <0>;
+		async-prediv = <127>;
+		sync-prediv = <255>;
+		format-24h = <1>;
+		irqn = <41>;
+		status = "okay";
+	};
+};

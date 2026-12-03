@@ -1,5 +1,7 @@
 # mini_tree Architecture Overview
 
+> Boot with `mini_tree_init()` → create objects → `mini_tree_start()`; the step-by-step flow in this document is the implementation behind those calls. Full example: [getting_started.md §6.1](getting_started.md#61-csystem_inith).
+
 > Layering, startup, data flow, and safety model of the current middleware shelf. Not bound to any vendor SDK.
 
 | Item | Content |
@@ -53,9 +55,10 @@ Layer topology (top-down calls; horizontal bands are base capabilities):
 ┌────────────────────────────▼────────────────────────────────┐
 │ 厂商 SDK / LL / 标准外设库 / ESP-IDF …（不在本仓库）           │
 └─────────────────────────────────────────────────────────────┘
+
 ```
 
-Horizontal: core · interrupt · system_c|cpp · time_slice · can_hook · net · ui · tools
+Horizontal: core · interrupt · system|cpp · time_slice · can_hook · net · ui · tools
 
 ### 1.1 Inter-Layer Contracts
 
@@ -83,13 +86,13 @@ In the DTSI, `#include <vendor_header>` → expanded by `cpp` → properties bec
 | `core/` | error codes, compat macros, events, logging | `MINI_ERR_*`, `event_bus_*` |
 | `core/` | locks, queues, tasks, time | `mini_mutex_lock` |
 | `interrupt/` | VIRQ, top/bottom halves | `interrupt_virtual_dispatch` |
-| `system_c` (`system_cpp` cmd only) | startup, WDT, scrubber, safe_state, task_manager; command dispatch | `mini_tree_pre_os_init` / `SystemCmd` |
+| `system` (`system` cmd only) | startup, WDT, scrubber, safe_state, task_manager; command dispatch | `mini_tree_pre_os_init` / `SystemCmd` |
 | `time_slice/` | bare-metal scheduling — selected by the `Kconfig.mini_tree` tri-state choice (`XTASK_NONE` / `XTASK_COOP` / `XTASK_PREEMPT`); cooperative (`xtask_coop.c`, default) and preemptive (`xtask_preempt.c`, N+1 multi-priority) are mutually exclusive, sharing `xtask.h` API; dual-gated by CMake (`MINI_TREE_XTASK_*`) + `#ifdef`; only used under `OS_BARE` | `x_scheduler` / `x_task` |
 | `drivers/<chip>/` | product drivers (39, `{include,src}` layout) | `DRIVER_REGISTER` / ioctl; dtc-lite compile-time probe |
 | `can_hook/` | CAN hook extensions | — |
 | `net/` | Network protocol stack glue (MQTT client / PPP netif / USB netif), via lwIP + coreMQTT etc., hardware access only through device/VFS model | `mqtt_client_*`, `pppif_*`, `usbethif_*` |
 | `ui/` | UI library glue layer (LVGL / u8g2 display bridge), hardware access only through device/VFS model (`DISPLAY_CMD_*`) | `display_lvgl_flush_callback`, `display_u8g2_flush_frame_buffer` |
-| `lib/` + `cmake/*.cmake` | vendored: mini-os / FreeRTOS / RT-Thread / ETL; TinyUSB / lwIP are config-time FetchContent, the rest link-time | the unified interface kernels per Kconfig; the rest via `mini_tree_link_*` (see [ecosystem.md](ecosystem.md)) |
+| `lib/` + `cmake/*.cmake` | vendored: mini-os / FreeRTOS / RT-Thread; TinyUSB / lwIP are config-time FetchContent, the rest link-time | the unified interface kernels per Kconfig; the rest via `mini_tree_link_*` (see [ecosystem.md](ecosystem.md)) |
 
 ### 2.1 Peripheral Coverage (Current)
 
@@ -106,14 +109,14 @@ In the DTSI, `#include <vendor_header>` → expanded by `cpp` → properties bec
 
 ## 3. Startup Sequence (Two-Phase Ignition)
 
-### 3.1 C API (`system_c/include/system_init.h`)
+### 3.1 C API (`system/include/system_init.h`)
 
 | Phase | API | Typical Work |
 | :---: | :--- | :--- |
 | 1 | `mini_tree_pre_os_init()` | disable global interrupts, EventBus, safe_state, optional WDT, `device_tree_init` |
 | — | (optional) business/platform prep | static config, extra registrations |
 | 2 | `mini_tree_start_tasks()` | `board_driver_probe_all`, TWDT, Flash Scrubber |
-| 3 | `system_init_complete()` | re-enable global interrupts |
+| 3 | `mini_tree_start()` | re-enable global interrupts |
 | 4 | scheduler or bare-metal loop | `vTaskStartScheduler` / `rt_system_scheduler_start` / `mini_os_schedule_start` / `mini_tree_system_loop` |
 
 ### 3.2 Probe Cooperation

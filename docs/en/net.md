@@ -63,13 +63,19 @@ Call convention: upper protocol (mqtt_client) → transport adapter (transport_g
 | Path | Description |
 | :--- | :--- |
 | `port/mqtt/mqtt_client.{c,h}` | coreMQTT v5 thin wrapper, `NET_*` error codes |
+| `port/mqtts/mqtts_client.{c,h}` | MQTTS (coreMQTT over `altcp_tls`) |
+| `port/mqtt_broker/mqtt_broker.{c,h}` | Lightweight MQTT broker for host-side integration tests |
+| `port/http/http_client.{c,h}` | HTTP client (coreHTTP) |
+| `port/https/https_client.{c,h}` | HTTPS client (coreHTTP over `altcp_tls`) |
+| `port/tls/tls_client.{c,h}` | TLS channel (`altcp_tls` + mbedTLS) |
 | `port/mqtt/core_mqtt_config.h` | coreMQTT configuration header |
-| `port/tcp/tcp_client.{c,h}` | TCP client (FIFO + async send + connection state machine) |
+| `port/tcp/tcp_client.{c,h}` | TCP client (`start/stop` lifecycle + options + state callback + FIFO) |
 | `port/tcp/tcp_server.{c,h}` | TCP server |
 | `port/transport_glue/transport_glue.{c,h}` | `network_transport_*` adapter, bridges tcp_client to coreMQTT `int32_t` signatures |
 | `port/net_error.h` | `NET_OK` / `NET_ERR_*` error code system |
 | `port/pppif/pppif.{c,h}` | PPP netif adapter for lwIP |
 | `port/usb/usbethif.{c,h}` | TinyUSB CDC-NCM/RNDIS netif adapter for lwIP |
+| `README.md` | Thread model, startup sequence, locking boundaries, verification status (incl. RTOS deadlock analysis) |
 
 ---
 
@@ -104,9 +110,10 @@ Lower-level errors are translated to `NET_*` at the wrapper boundary; applicatio
 
 ### 4.2 tcp_client / tcp_server — lwIP TCP Wrapper
 
-- **tcp_client**: async send requires TX FIFO + `poll_send` callback; connection state machine maintains `pcb` / `is_connected` / `link_failed`.
-- **tcp_server**: listens on a port, dispatches accepted connections via callback.
-- RX buffering uses a ring FIFO (`CONFIG_TCP_CLIENT_RX_BUFFER_SIZE`, default 1024).
+- **tcp_client**: lifecycle is `tcp_client_start(ctx, &options)` / `tcp_client_stop(ctx)`; configuration is grouped in `struct tcp_client_options` (`host` / `port` / timeouts), and state changes are reported via `tcp_client_set_state_callback()`. Async send internally uses a TX FIFO + `poll_send`, maintaining `pcb` / `is_connected` / `link_failed`.
+- **tcp_server**: listens on a port, dispatches accepted connections via callback; `tcp_server_init` / `tcp_server_send` hold the lwIP core lock internally.
+- RX/TX buffering uses ring FIFOs (`CONFIG_TCP_CLIENT_RX_BUFFER_SIZE` / `..._TX_BUFFER_SIZE`, default 1024 each).
+- **Threading**: `NO_SYS=1` is single-threaded; under `NO_SYS=0`, `tcp_client` / `tcp_server` call sites take `LOCK_TCPIP_CORE()` internally, while other wrappers (MQTT/HTTP) require caller-side serialization. See [net/README.md](../../net/README.md).
 
 ### 4.3 transport_glue — Core Library Transport Adapter
 
@@ -133,7 +140,12 @@ Lower-level errors are translated to `NET_*` at the wrapper boundary; applicatio
 | `CONFIG_NET_MQTT_USE_COREMQTT` | MQTT uses coreMQTT backend (default `y`) |
 | `CONFIG_MQTT_NET_BUFFER_SIZE` | MQTT shared TX/RX buffer size (default 2048) |
 | `CONFIG_TCP_CLIENT_RX_BUFFER_SIZE` | TCP client RX FIFO size (default 1024) |
-| `CONFIG_TCP_CLIENT_TX_BUFFER_SIZE` | TCP client TX FIFO size |
+| `CONFIG_TCP_CLIENT_TX_BUFFER_SIZE` | TCP client TX FIFO size (default 1024) |
+| `CONFIG_HTTP_REQUEST_BUFFER_SIZE` / `..._RESPONSE_BUFFER_SIZE` | HTTP request-header / response buffers (default 512 / 2048) |
+| `CONFIG_HTTPS_REQUEST_BUFFER_SIZE` / `..._RESPONSE_BUFFER_SIZE` | HTTPS request-header / response buffers (default 512 / 2048) |
+| `CONFIG_TLS_CLIENT_RX_BUFFER_SIZE` / `..._TX_BUFFER_SIZE` | TLS decrypted RX / plaintext TX buffers (default 2048) |
+| `CONFIG_MQTTS_NET_BUFFER_SIZE` | MQTTS shared coreMQTT buffer (default 2048) |
+| `CONFIG_MQTT_BROKER_PACKET_BUFFER_SIZE` | MQTT broker per-session packet buffer (default 1024) |
 | `CONFIG_USB_NET_MAC0` ~ `MAC5` | USB NIC MAC address bytes |
 
 ---
@@ -147,7 +159,7 @@ Lower-level errors are translated to `NET_*` at the wrapper boundary; applicatio
 | Single-buffer design (MQTT) | coreMQTT v5 `MQTT_Init` accepts only one buffer; cannot split TX/RX |
 | `NET_*` error codes independent of lwIP `err_t` | Decouples upper protocols from lower stack; swapping backends (e.g. altcp_tls) doesn't affect application |
 | Encrypted channels bypass transport_glue | mqtts / https wrap directly on lwIP `altcp_tls`, keeping the transport layer pure |
-| Full-name identifiers | `mqtt_context`, `network_context`, `body_length`; no abbreviations (project convention) |
+| Full-name identifiers | `mqtt_context`, `network_context`, `body_length`; no abbreviations |
 
 ---
 

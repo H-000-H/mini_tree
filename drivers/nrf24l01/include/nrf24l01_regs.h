@@ -1,17 +1,15 @@
 /**
- *@copyright SPDX-License-Identifier: Apache-2.0
- *@file nrf24l01_regs.h
- *@brief NRF24L01 SPI 操作码 / 常量
- *@author H-000-H
-
+ * @file nrf24l01_regs.h
+ * @author H-000-H
+ * @brief NRF24L01 SPI 操作码 / 常量
+ * @copyright SPDX-License-Identifier: Apache-2.0
  */
 
 #ifndef NRF24L01_REGS_H
 #define NRF24L01_REGS_H
 
 #ifdef __cplusplus
-extern "C"
-{
+extern "C" {
 #endif
 
 /** 读寄存器操作码 */

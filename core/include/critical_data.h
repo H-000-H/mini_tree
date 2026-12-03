@@ -1,12 +1,9 @@
 /**
- *@copyright SPDX-License-Identifier: Apache-2.0
- *@file critical_data.h
- *@brief critical data 头文件
- *@author H-000-H
- *@details
- *   critical_data — 关键安全变量双重反码存储防护
- *   关键变量存正码+反码两份, 每次读取校验, 应对掉电/位翻转
- *   提供 C 宏 CRITICAL_VAR_* 与 C++ CriticalStorage 模板 (≤32 位 POD)
+ * @file critical_data.h
+ * @author H-000-H
+ * @brief 关键安全变量双重反码存储防护 (正码+反码, 读取自动校验)
+ * @note  提供 C 宏 CRITICAL_VAR_* 与 C++ CriticalStorage 模板 (≤32位 POD)
+ * @copyright SPDX-License-Identifier: Apache-2.0
  */
 
 #pragma once
@@ -16,8 +13,7 @@
 #include <stdlib.h>
 
 #ifdef __cplusplus
-extern "C"
-{
+extern "C" {
 #endif
 
 /*
@@ -30,11 +26,11 @@ extern "C"
  * 优化删除 (编译器可静态证明此恒真).
  *
  * 用法:
- *   CRITICAL_VAR_DECL(int32_t, g_infusion_rate_ml_h);
- *   CRITICAL_VAR_WRITE(g_infusion_rate_ml_h, 50);
+ *   CRITICAL_VAR_DECL(int32_t, infusion_rate_ml_h);
+ *   CRITICAL_VAR_WRITE(infusion_rate_ml_h, 50);
  *
  *   int32_t rate;
- *   if (CRITICAL_VAR_READ(g_infusion_rate_ml_h, &rate))
+ *   if (CRITICAL_VAR_READ(infusion_rate_ml_h, &rate))
  {
  *       // 校验通过
  *   } else {
@@ -42,18 +38,18 @@ extern "C"
  *   }
  */
 
-#define CRITICAL_VAR_DECL(type, name)                                                                                                                \
-    volatile type name;                                                                                                                              \
-    volatile type name##_inv
+#define CRITICAL_VAR_DECL(type, name) \
+	volatile type name;           \
+	volatile type name##_inv
 
-#define CRITICAL_VAR_WRITE(name, val)                                                                                                                \
-    do                                                                                                                                               \
-    {                                                                                                                                                \
-        (name) = (val);                                                                                                                              \
-        (name##_inv) = ~(val);                                                                                                                       \
-    } while (0)
+#define CRITICAL_VAR_WRITE(name, val)  \
+	do {                           \
+		(name)	     = (val);  \
+		(name##_inv) = ~(val); \
+	} while (0)
 
-#define CRITICAL_VAR_READ(name, out) (((name) == ~(name##_inv)) ? ((void)(*(out) = (name)), true) : (false))
+#define CRITICAL_VAR_READ(name, out) \
+	(((name) == ~(name##_inv)) ? ((void)(*(out) = (name)), true) : (false))
 
 #ifdef __cplusplus
 }
@@ -77,42 +73,46 @@ extern "C"
  */
 template <typename T> class CriticalStorage
 {
-    static_assert(sizeof(T) <= sizeof(uint32_t), "CriticalStorage: type must fit in 32 bits");
+	static_assert(sizeof(T) <= sizeof(uint32_t), "CriticalStorage: type must fit in 32 bits");
 
-public:
-    explicit CriticalStorage(T init_val = T()) { set(init_val); }
+      public:
+	explicit CriticalStorage(T init_val = T())
+	{
+		set(init_val);
+	}
 
-    void set(T val)
-    {
-        m_data = val;
-        uint32_t raw = 0;
-        MINI_MEM_COPY(&raw, &val, sizeof(T));
-        m_inv_data = ~raw;
-    }
+	void set(T val)
+	{
+		data_	     = val;
+		uint32_t raw = 0;
+		MINI_MEM_COPY(&raw, &val, sizeof(T));
+		inv_data_ = ~raw;
+	}
 
-    bool validate() const
-    {
-        uint32_t raw = 0;
-        MINI_MEM_COPY(&raw, &m_data, sizeof(T));
-        return raw == ~m_inv_data;
-    }
+	bool validate() const
+	{
+		uint32_t raw = 0;
+		/* const_cast 仅剥离 cv 限定以匹配 MINI_MEM_COPY 的形参类型,
+		 * 实际读取仍走 volatile, 保证从物理 RAM 重读 */
+		MINI_MEM_COPY(&raw, const_cast<const T *>(&data_), sizeof(T));
+		return raw == ~inv_data_;
+	}
 
-    T get_secure(bool* is_corrupted = nullptr) const
-    {
-        if (!validate())
-        {
-            if (is_corrupted)
-                *is_corrupted = true;
-            return T(0);
-        }
-        if (is_corrupted)
-            *is_corrupted = false;
-        return m_data;
-    }
+	T get_secure(bool *is_corrupted = nullptr) const
+	{
+		if (!validate()) {
+			if (is_corrupted)
+				*is_corrupted = true;
+			return T(0);
+		}
+		if (is_corrupted)
+			*is_corrupted = false;
+		return data_;
+	}
 
-private:
-    volatile T        m_data;
-    volatile uint32_t m_inv_data;
+      private:
+	volatile T	  data_;
+	volatile uint32_t inv_data_;
 };
 
 #endif /* __cplusplus */

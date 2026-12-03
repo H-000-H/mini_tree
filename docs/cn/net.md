@@ -62,13 +62,19 @@
 | 路径 | 说明 |
 | :--- | :--- |
 | `port/mqtt/mqtt_client.{c,h}` | coreMQTT v5 薄包装，`NET_*` 错误码 |
+| `port/mqtts/mqtts_client.{c,h}` | MQTTS（coreMQTT over `altcp_tls`） |
+| `port/mqtt_broker/mqtt_broker.{c,h}` | 轻量 MQTT broker，供 host 侧联调 |
+| `port/http/http_client.{c,h}` | HTTP 客户端（coreHTTP） |
+| `port/https/https_client.{c,h}` | HTTPS 客户端（coreHTTP over `altcp_tls`） |
+| `port/tls/tls_client.{c,h}` | TLS 通道（`altcp_tls` + mbedTLS） |
 | `port/mqtt/core_mqtt_config.h` | coreMQTT 配置头 |
-| `port/tcp/tcp_client.{c,h}` | TCP 客户端（FIFO + 异步发送 + 连接状态机） |
+| `port/tcp/tcp_client.{c,h}` | TCP 客户端（`start/stop` 生命周期 + options + 状态回调 + FIFO） |
 | `port/tcp/tcp_server.{c,h}` | TCP 服务端 |
 | `port/transport_glue/transport_glue.{c,h}` | `network_transport_*` 适配层，桥接 tcp_client 与 coreMQTT `int32_t` 签名 |
 | `port/net_error.h` | `NET_OK` / `NET_ERR_*` 错误码体系 |
 | `port/pppif/pppif.{c,h}` | PPP 网卡 lwIP netif 适配 |
 | `port/usb/usbethif.{c,h}` | TinyUSB CDC-NCM/RNDIS 网卡 lwIP netif 适配 |
+| `README.md` | 线程模型、启动流程、加锁边界与验证状态（含 RTOS 后端死锁分析） |
 
 ---
 
@@ -103,9 +109,10 @@
 
 ### 4.2 tcp_client / tcp_server — lwIP TCP 包装
 
-- **tcp_client**：异步发送需 TX FIFO + `poll_send` 回调；连接状态机维护 `pcb` / `is_connected` / `link_failed`。
-- **tcp_server**：监听端口，接受连接后回调业务处理。
-- RX 缓冲走环形 FIFO（`CONFIG_TCP_CLIENT_RX_BUFFER_SIZE`，默认 1024）。
+- **tcp_client**：生命周期为 `tcp_client_start(ctx, &options)` / `tcp_client_stop(ctx)`；配置集中在 `struct tcp_client_options`（`host` / `port` / 超时），状态经 `tcp_client_set_state_callback()` 上报。异步发送内部走 TX FIFO + `poll_send`，维护 `pcb` / `is_connected` / `link_failed`。
+- **tcp_server**：监听端口，接受连接后回调业务处理；`tcp_server_init` / `tcp_server_send` 内部持 lwIP core 锁。
+- RX/TX 缓冲走环形 FIFO（`CONFIG_TCP_CLIENT_RX_BUFFER_SIZE` / `..._TX_BUFFER_SIZE`，默认均 1024）。
+- **线程模型**：`NO_SYS=1` 单线程；`NO_SYS=0` 下 `tcp_client` / `tcp_server` 的调用点内部 `LOCK_TCPIP_CORE()`，其余包装层（MQTT/HTTP）需上层串行化。完整规则见 [net/README.md](../../net/README.md)。
 
 ### 4.3 transport_glue — core 库传输适配
 
@@ -132,7 +139,12 @@
 | `CONFIG_NET_MQTT_USE_COREMQTT` | MQTT 使用 coreMQTT 后端（默认 `y`） |
 | `CONFIG_MQTT_NET_BUFFER_SIZE` | MQTT 收发共享缓冲大小（默认 2048） |
 | `CONFIG_TCP_CLIENT_RX_BUFFER_SIZE` | TCP 客户端 RX FIFO 大小（默认 1024） |
-| `CONFIG_TCP_CLIENT_TX_BUFFER_SIZE` | TCP 客户端 TX FIFO 大小 |
+| `CONFIG_TCP_CLIENT_TX_BUFFER_SIZE` | TCP 客户端 TX FIFO 大小（默认 1024） |
+| `CONFIG_HTTP_REQUEST_BUFFER_SIZE` / `..._RESPONSE_BUFFER_SIZE` | HTTP 请求头 / 响应缓冲（默认 512 / 2048） |
+| `CONFIG_HTTPS_REQUEST_BUFFER_SIZE` / `..._RESPONSE_BUFFER_SIZE` | HTTPS 请求头 / 响应缓冲（默认 512 / 2048） |
+| `CONFIG_TLS_CLIENT_RX_BUFFER_SIZE` / `..._TX_BUFFER_SIZE` | TLS 解密后 RX / 待加密 TX 缓冲（默认 2048） |
+| `CONFIG_MQTTS_NET_BUFFER_SIZE` | MQTTS coreMQTT 收发共享缓冲（默认 2048） |
+| `CONFIG_MQTT_BROKER_PACKET_BUFFER_SIZE` | MQTT broker 每会话报文缓冲（默认 1024） |
 | `CONFIG_USB_NET_MAC0` ~ `MAC5` | USB 网卡 MAC 地址字节 |
 
 ---
@@ -146,7 +158,7 @@
 | 单缓冲设计（MQTT） | coreMQTT v5 `MQTT_Init` 只接受一块缓冲，无法拆分 TX/RX |
 | `NET_*` 错误码独立于 lwIP `err_t` | 上层协议与底层网络栈解耦，换后端（如 altcp_tls）不影响业务 |
 | 加密通道不走 transport_glue | mqtts / https 由各自包装层直接基于 lwIP `altcp_tls` 封装，保持传输层纯粹 |
-| 标识符全名化 | `mqtt_context`、`network_context`、`body_length`，禁止缩写（对齐项目规范） |
+| 标识符全名化 | `mqtt_context`、`network_context`、`body_length`，禁止缩写 |
 
 ---
 

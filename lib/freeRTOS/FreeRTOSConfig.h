@@ -1,6 +1,14 @@
 #ifndef FREERTOS_CONFIG_H
 #define FREERTOS_CONFIG_H
 
+/* Kconfig 生成的开关 (CONFIG_FREERTOS_HEAP_SIZE / CONFIG_FREERTOS_EVENT_GROUPS ...)
+ * 必须先看到 config.h；没有这份配置的工程照常走下面的模板缺省值 */
+#if defined(__has_include)
+#if __has_include("config.h")
+#include "config.h"
+#endif
+#endif
+
 #define configUSE_PREEMPTION                    1
 #define configUSE_IDLE_HOOK                     0
 #define configUSE_TICK_HOOK                     0
@@ -89,7 +97,7 @@
  */
 #if defined(CONFIG_FREERTOS_USE_TIMERS) || defined(MINI_TREE_FREERTOS_USE_TIMERS)
 #define configUSE_TIMERS                        1
-#define configTIMER_TASK_PRIORITY               29  /* 低于 EventBus (30), 避免同级优先级抢占 */
+#define configTIMER_TASK_PRIORITY               29  /* 软件定时器守护任务优先级 (0..configMAX_PRIORITIES-1) */
 #define configTIMER_QUEUE_LENGTH                10
 #define configTIMER_TASK_STACK_DEPTH            configMINIMAL_STACK_SIZE
 #else
@@ -118,7 +126,15 @@
 #define configUSE_PORT_OPTIMISED_TASK_SELECTION 1
 #endif
 
-#define configASSERT(x) if (!(x)) { taskDISABLE_INTERRUPTS(); for (;;); }
+#include <stdio.h>
+/* 断言探针: 打印触发文件/行号, 便于定位 (Renode 串口可见) */
+#define configASSERT(x)                                                        \
+    if (!(x)) {                                                                \
+        printf("\r\n[FREERTOS ASSERT] %s:%d\r\n", __FILE__, __LINE__);      \
+        taskDISABLE_INTERRUPTS();                                              \
+        for (;;) {                                                             \
+        }                                                                      \
+    }
 
 /* CMSIS 向量名映射 — Cube 空 handler 需在 board irq handlers 中改名让位 */
 #define vPortSVCHandler     SVC_Handler

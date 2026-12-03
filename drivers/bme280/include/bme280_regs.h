@@ -1,17 +1,15 @@
 /**
- *@copyright SPDX-License-Identifier: Apache-2.0
- *@file bme280_regs.h
- *@brief BME280 芯片寄存器 / 控制值定义
- *@author H-000-H
-
+ * @file bme280_regs.h
+ * @author H-000-H
+ * @brief BME280 芯片寄存器 / 控制值定义
+ * @copyright SPDX-License-Identifier: Apache-2.0
  */
 
 #ifndef BME280_REGS_H
 #define BME280_REGS_H
 
 #ifdef __cplusplus
-extern "C"
-{
+extern "C" {
 #endif
 
 /** 校准参数寄存器（温度 T1/T2/T3，每参数 2B 小端） */

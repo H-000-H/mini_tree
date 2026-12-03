@@ -1,7 +1,7 @@
 # mini_tree 中间件通用 clangd（Linux / Windows）
 # - include 路径放在根目录 compile_flags.txt（其目录 = 编译 cwd，相对 -I 才正确）
 # - 禁止在子目录再放 compile_flags.txt（会覆盖根配置，且相对路径常失效）
-# - 生成头用 ide/stubs；ETL 已 vendor 在 lib/etl（仅保留 include + cmake）
+# - 生成头用 ide/stubs；本库不依赖第三方 C++ 模板库
 # - 勿在本文件用相对 -I：fallback 的 cwd 是源文件所在目录，-Icore/include 会找错
 # - 有 compile_commands.json 时优先用之；本文件只做 Merge（Remove / 语言切换）
 # 用法：打开 mini_tree 根目录；改完后命令面板执行 Clangd: Restart language server
@@ -18,15 +18,14 @@ Index:
 # 编译数据库由仓库根 compile_commands.json 软链指向 build/Debug 提供
 # (ln -sf build/Debug/compile_commands.json compile_commands.json),
 # clangd 从源码目录向上查找时即可命中, 无需在此处显式声明。
-# 注: 旧版 "CompilationDatabase: ..." 不是合法 clangd 配置项, 已移除。
 
 # CompileFlags 放在 If 块外, 对全部文件生效 (含 pppif.c)。
 # 注入 PPP/Kconfig 宏: lwIP net/lwipopts.h 头部把 PPP_SUPPORT 重映射为
-# CONFIG_PPP_SUPPORT (genconfig.py 写出)。config.h 未在 -I 时需显式注入,
+# CONFIG_MINI_TREE_PPP_SUPPORT (genconfig.py 写出)。config.h 未在 -I 时需显式注入,
 # 否则 PPP_SUPPORT=0 → ppp.h/pppos.h 整段被 #if 跳过 → unknown_typename。
 CompileFlags:
   Add:
-    - -DCONFIG_PPP_SUPPORT=1
+    - -DCONFIG_MINI_TREE_PPP_SUPPORT=1
     - -DCONFIG_PPPOS_SUPPORT=1
     - -DCONFIG_PPP_AUTH_SUPPORT=1
     - -DCONFIG_PAP_SUPPORT=1
@@ -46,7 +45,6 @@ Diagnostics:
     - unused-includes
 
 # 说明：不再强制 .h 当 C / .cpp 强制 -std 的语言规则。
-# 在父工程(嵌套子模块)场景下，这些全局规则会把 ETL 的 C++ 模板头
-# (etl/optional.h 等)误当 C 解析，导致 clangd 报 etl::optional/FreeRTOS.h
-# 大量误报。父工程 compile_commands.json 已为每个 TU 提供正确的 -std 与语言模式，
-# 此处应依赖编译数据库，而非在 .clangd 里强改语言。
+# 在父工程(嵌套子模块)场景下，这些全局规则容易把 C++ 模板头误当 C 解析，
+# 导致 clangd 大量误报。父工程 compile_commands.json 已为每个 TU 提供正确的
+# -std 与语言模式，此处应依赖编译数据库，而非在 .clangd 里强改语言。

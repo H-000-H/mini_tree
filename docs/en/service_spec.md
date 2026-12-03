@@ -91,7 +91,7 @@ Conventions:
 | Before `pre_os_init` | platform-early only (clocks) |
 | After pre_os, before start_tasks | static service construction, dependency-free probe prep |
 | After `start_tasks` | business on probed devices, `device_find` |
-| After `system_init_complete` | interrupts enabled; then start the scheduler |
+| After `mini_tree_start` | interrupts enabled; then start the scheduler |
 
 ---
 

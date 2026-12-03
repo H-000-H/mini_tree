@@ -101,9 +101,13 @@ config OS_MINI_OS
       32 级抢占调度 + 互斥锁优先级继承 + tick 时间轮)。
       需要类 RTOS 调度体验时优先选择 mini-os, 再考虑 FreeRTOS /
       RT-Thread。仅支持 Cortex-M (risc-v port 为空壳, ESP32 为 Xtensa)。
-      板级接线注意: SysTick_Handler -> mini_os_systick_handler,
-      PendSV -> pendsv_handler (小写, 见 port.S), 且链接脚本需包含
-      lib/mini-os/mini-os-heap.ld 提供 __heap_start/__heap_end。
+      板级接线注意: 向量表用 board/include/os_vectors.h 的
+      MINI_OS_VEC_* 即可 (SysTick -> mini_os_systick_handler,
+      PendSV -> pendsv_handler), 链接脚本需提供
+      __mini_os_heap_start/__mini_os_heap_end。
+      另外所选 PLATFORM_ARM_* 必须与芯片内核一致: mini-os 构造期会比
+      对 CPUID, 选错会在 main 之前停住 (会经
+      mini_tree_platform_mismatch() 钩子报出来)。
 
       Use the in-tree self-developed mini-os kernel (lib/mini-os,
       freestanding, 32-level preemptive scheduling + mutex priority
@@ -114,6 +118,13 @@ config OS_MINI_OS
       PendSV -> pendsv_handler (lowercase, see port.S); the linker
       script must include lib/mini-os/mini-os-heap.ld for
       __heap_start / __heap_end.
+      向量表接谁可直接用 board/include/os_vectors.h 的 MINI_OS_VEC_*。
+
+      **所选 PLATFORM_ARM_* 必须与芯片内核一致**：mini-os 在构造期
+      (constructor 101) 比对 CPUID partno，M7 芯片选成 CM4F 会在 main
+      之前停住。mini-tree 会在它之前先做一次同样的检查，并把结果交给
+      板级的 mini_tree_platform_mismatch() 钩子（默认静默停机，可覆盖
+      成打印原因后再停）。
 
 config OS_FREERTOS
     bool "FreeRTOS"
@@ -290,6 +301,21 @@ config MINI_OS_PRIORITY
       above idle) while the idle thread takes the lowest level,
       PRIORITY - 1.
 
+config MINI_OS_SAME_PRIORITY
+    int "mini-os 同优先级子组数 (时间片粒度)"
+    range 1 32
+    default 1 if MINI_OS_PRIORITY = 8
+    default 2 if MINI_OS_PRIORITY = 16
+    default 3 if MINI_OS_PRIORITY = 24
+    default 4
+    depends on OS_MINI_OS
+    help
+      单优先级内的子组划分粒度 (MINI_OS_SAME_PRIORITY), 默认等于
+      MINI_OS_PRIORITY / 8 (32 级优先级时默认 4)。
+
+      Sub-groups per priority level (MINI_OS_SAME_PRIORITY), defaulting
+      to MINI_OS_PRIORITY / 8 (4 when MINI_OS_PRIORITY is 32).
+
 config MINI_OS_DEFAULT_SYSTICK
     int "mini-os tick 频率 (Hz)"
     range 100 10000
@@ -338,16 +364,79 @@ config MINI_OS_DEFAULT_IDLE_STACK_SIZE
 
       Default idle thread stack size (must be >= thread min stack).
 
+config MINI_OS_THREADS_NAME_LEN
+    int "mini-os 线程/定时器名称最大长度 (字节, 含 '\\0')"
+    range 4 64
+    default 32
+    depends on OS_MINI_OS
+    help
+      线程 TCB (thread_name) 与软硬件定时器 (timer_name) 内嵌名称缓冲字节数。
+      调小可按线程/定时器数量线性节省 RAM。
+
+      Max thread and timer name buffer size in bytes (including NUL).
+
+config MINI_OS_QUEUE_NAME_LEN
+    int "mini-os 队列名称最大长度 (字节, 含 '\\0')"
+    range 4 64
+    default 32
+    depends on OS_MINI_OS
+    help
+      消息队列描述符内嵌名称缓冲字节数 (MINI_OS_QUEUE_NAME_LEN)。
+
+      Max queue name buffer size in bytes (including NUL).
+
+config MINI_OS_SEMAPHORE_NAME_LEN
+    int "mini-os 信号量/互斥锁名称最大长度 (字节, 含 '\\0')"
+    range 4 64
+    default 32
+    depends on OS_MINI_OS
+    help
+      信号量与互斥锁内嵌名称缓冲字节数 (MINI_OS_SEMAPHORE_NAME_LEN)。
+
+      Max semaphore and mutex name buffer size in bytes (including NUL).
+
+config MINI_OS_TIMER
+    bool "mini-os 软件定时器 (HARD/SOFT)"
+    default n
+    depends on OS_MINI_OS
+    help
+      软件定时器模块: 自带 tick 时间轮, HARD 回调在 ISR 上下文执行,
+      SOFT 回调在定时器服务线程上下文执行。
+      默认关闭。关闭时 inc/timer.h 与 src/timer.c 编译为空,
+      src/timer.c 不再进入编译单元列表, SysTick 也不再调用
+      mini_os_timer_tick()。
+
+      Software timer module: its own tick wheel, HARD callbacks in ISR
+      context and SOFT callbacks on the timer service thread.
+      Off by default. When off, inc/timer.h and src/timer.c compile to
+      nothing, src/timer.c is dropped from the source list and the SysTick
+      handler no longer calls mini_os_timer_tick().
+
 config MINI_OS_TIMER_THREAD_STACK_SIZE
     int "mini-os 软定时器服务线程栈 (字节)"
     default 512
-    depends on OS_MINI_OS
+    depends on OS_MINI_OS && MINI_OS_TIMER
     help
       软定时器服务线程 (SOFT timer callback 运行处) 栈大小,
       必须 >= 线程最小栈且为 8 的倍数。
 
       Soft-timer service thread stack size (must be >= min stack,
       multiple of 8).
+
+config MINI_OS_TIMER_THREAD_PRIORITY
+    int "mini-os 软定时器服务线程优先级"
+    range 0 30
+    default 6 if MINI_OS_PRIORITY = 8
+    default 14 if MINI_OS_PRIORITY = 16
+    default 22 if MINI_OS_PRIORITY = 24
+    default 30
+    depends on OS_MINI_OS && MINI_OS_TIMER
+    help
+      软定时器服务线程优先级 (MINI_OS_TIMER_THREAD_PRIORITY)。
+      默认设为 MINI_OS_PRIORITY - 2 (比 idle 高一级, 不抢占普通业务线程)。
+
+      Soft-timer service thread priority; defaults to MINI_OS_PRIORITY - 2
+      (one step above idle).
 
 config MINI_OS_TIME_SLICE
     bool "mini-os 同优先级时间片轮转"
@@ -382,6 +471,35 @@ config MINI_OS_EVENT
       src/event.c is dropped from the source list
       (see lib/mini-os/CMakeLists.txt).
 
+config MINI_OS_NOTIFY
+    bool "mini-os 线程直接通知 (Task Notify, 预留占位)"
+    default n
+    depends on OS_MINI_OS
+    help
+      轻量级点对点线程直接通知开关 (预留占位, 默认关闭)。
+      直接在 TCB 内嵌通知状态与 32 位通知值 (支持二值/计数唤醒、位掩码置位、
+      覆盖/非覆盖传值), 免独立信号量/事件组内核对象开销。
+      开启后导出 CONFIG_MINI_OS_NOTIFY=1 (mini_config.h: MINI_OS_NOTIFY=1),
+      并在 src/notify.c 实现落位后由 lib/mini-os/CMakeLists.txt 自动编入。
+
+      Direct-to-thread task notification placeholder (off by default).
+      Embeds lightweight notification state and 32-bit value(s) in each TCB
+      (counting, bitmask, overwrite/no-overwrite value wakeup) without a
+      separate kernel IPC object. Exports MINI_OS_NOTIFY=1 and auto-links
+      src/notify.c once implemented.
+
+config MINI_OS_NOTIFY_ARRAY_ENTRIES
+    int "mini-os 每线程通知数组槽位数 (Indexed Notify, 预留占位)"
+    range 1 8
+    default 1
+    depends on OS_MINI_OS && MINI_OS_NOTIFY
+    help
+      每个线程 TCB 内嵌的独立通知通道数 (MINI_OS_NOTIFY_ARRAY_ENTRIES,
+      对齐 FreeRTOS configTASK_NOTIFICATION_ARRAY_ENTRIES 语义)。默认 1。
+
+      Number of independent notification slots embedded in each TCB
+      (MINI_OS_NOTIFY_ARRAY_ENTRIES). Default 1.
+
 config MINI_OS_THREAD_DETACH
     bool "mini-os 线程 detach/join"
     default n
@@ -391,6 +509,46 @@ config MINI_OS_THREAD_DETACH
 
       Thread detach AND join support (bound to one switch; adds
       corpse-lifetime fields to every TCB).
+
+config MINI_OS_THREAD_EDF
+    bool "mini-os 同优先级 EDF (非 FIFO)"
+    default n
+    depends on OS_MINI_OS
+    help
+      允许把一个普通线程变成同优先级内的 EDF 排序:
+      调 mini_os_thread_set_deadline() 附加/清除截止期, 线程保留自己的
+      优先级, 只在本级内按最早截止期排序并排在普通线程之前。
+      默认关闭: 关闭时同优先级保持纯 FIFO + 轮转, 不做任何截止期比较,
+      TCB 也不增加 sched_policy / dl_deadline_time 字段。
+      与 MINI_OS_THREAD_DEADLINE 相互独立。
+
+      Same-priority EDF ordering for an ordinary thread: attach/clear a
+      deadline with mini_os_thread_set_deadline(); the thread keeps its
+      priority and is ordered by earliest deadline inside that level only,
+      ahead of the ordinary threads.
+      Off by default: with it off the level stays FIFO + round-robin, no
+      deadline comparison runs, and the TCB gains no sched_policy /
+      dl_deadline_time fields. Independent of MINI_OS_THREAD_DEADLINE.
+
+config MINI_OS_THREAD_DEADLINE
+    bool "mini-os SCHED_DEADLINE 类 (全局 EDF + CBS)"
+    default n
+    depends on OS_MINI_OS
+    help
+      截止期调度类, 压在所有优先级之上: 独立全局就绪链表 + 类内全局 EDF,
+      带 CBS 预算强制 (runtime/period)、GRUB 带宽回收、95% 准入控制,
+      以及 miss / throttle / finish 计数与上报回调。
+      创建参数约束 0 < runtime <= deadline <= period;
+      dl_period 为完整 tick 值, 不再受 16 位限制。
+      默认关闭, 与 MINI_OS_THREAD_EDF 相互独立 (可单独或同时开启)。
+
+      SCHED_DEADLINE-like class above every priority level: its own global
+      ready list + global EDF inside the class, with CBS budget enforcement
+      (runtime/period), GRUB bandwidth reclaiming, a 95% admission cap, and
+      miss / throttle / finish counters and reporting hooks.
+      Constraint: 0 < runtime <= deadline <= period; dl_period is a full
+      tick value (no longer 16-bit). Off by default and independent of
+      MINI_OS_THREAD_EDF (either or both may be enabled).
 
 config MINI_OS_FIND_BY_NAME
     bool "mini-os 按名查找 (线程/信号量/互斥锁)"
@@ -423,6 +581,79 @@ config MINI_OS_STACK_OVERFLOW_CHECK
       Plant a magic word at the __mini_os_heap_end boundary (from
       mini-os-heap.ld); the idle thread re-checks it every loop and
       halts on overflow (fail fast). Requires mini-os-heap.ld.
+
+config MINI_OS_STACK_MAGIC
+    hex "mini-os MSP 栈溢出哨兵魔数"
+    default 0x060815
+    depends on OS_MINI_OS && MINI_OS_STACK_OVERFLOW_CHECK
+    help
+      写入 __mini_os_heap_end 边界的 32 位栈溢出哨兵魔数 (MINI_OS_STACK_MAGIC)。
+
+      32-bit sentinel magic word planted at __mini_os_heap_end
+      (MINI_OS_STACK_MAGIC).
+
+config MINI_OS_MUTEX_PI_CHAIN_MAX
+    int "mini-os 互斥锁优先级继承最大传播链深度"
+    range 1 32
+    default 8
+    depends on OS_MINI_OS
+    help
+      互斥锁优先级继承沿着阻塞等待链向上传播的最大跳数上限
+      (MINI_OS_MUTEX_PI_CHAIN_MAX), 同时作为死锁环路熔断上限。
+
+      Maximum owner-wait chain hops walked during mutex priority
+      inheritance propagation (also breaks wait cycles).
+
+config MINI_OS_IRQ_USE_BASEPRI
+    bool "mini-os 临界区使用 BASEPRI 阈值屏蔽 (M3/M4/M7)"
+    default n
+    depends on OS_MINI_OS && !PLATFORM_ARM_CM0
+    help
+      关闭 (默认): 临界区通过 PRIMASK 屏蔽全部可屏蔽中断。
+      开启: Cortex-M3/M4/M7 临界区改用 BASEPRI 寄存器屏蔽优先级数值 >=
+            MINI_OS_IRQ_MAX_SYSCALL_PRIORITY 的中断, 允许更高优先级
+            (数值更小, 且严禁调用 mini-os API) 的硬实时中断零抖动抢占内核。
+            Cortex-M0/M0+ 无 BASEPRI 硬件, 本项自动隐藏。
+
+      Off (default): critical sections mask all interrupts via PRIMASK.
+      On: M3/M4/M7 critical sections mask via BASEPRI from
+          MINI_OS_IRQ_MAX_SYSCALL_PRIORITY downwards, letting higher-urgency
+          zero-latency ISRs preempt the kernel.
+
+config MINI_OS_IRQ_MAX_SYSCALL_PRIORITY
+    int "mini-os BASEPRI 最大可调内核 API 中断优先级号 (1..15)"
+    range 1 15
+    default 5
+    depends on OS_MINI_OS && !PLATFORM_ARM_CM0 && MINI_OS_IRQ_USE_BASEPRI
+    help
+      4 位 NVIC 优先级编号阈值 (1..15):
+        · NVIC 优先级 0 .. (本值-1): 不受内核临界区屏蔽, 严禁调任何 *_isr 内核 API;
+        · NVIC 优先级 本值 .. 15   : 受内核临界区保护, 可安全调用 *_isr API。
+
+      4-bit NVIC priority threshold (1..15): ISRs at 0..(threshold-1) run
+      unmasked and must NOT call kernel *_isr APIs; ISRs at threshold..15
+      may call *_isr APIs safely.
+
+config MINI_OS_NULL_TO_STANDARD
+    bool "mini-os MINI_OS_NULL 使用标准空指针 (((void*)0) / nullptr)"
+    default y
+    depends on OS_MINI_OS
+    help
+      开启 (默认): MINI_OS_NULL 在 C 下展开为 ((void*)0), C++ 下展开为 nullptr;
+      关闭: 展开为字面量 (0)。建议保持默认开启以获得严格指针类型检查。
+
+      On (default): MINI_OS_NULL expands to ((void*)0) in C and nullptr in C++;
+      Off: expands to plain (0).
+
+config MINI_OS_SLAB_CHECK_SIZE
+    int "mini-os 执行期 Slab 校验大小 (0 = 关闭)"
+    range 0 65536
+    default 0
+    depends on OS_MINI_OS
+    help
+      执行期 slab 校验字节阈值 (MINI_OS_SLAB_CHECK_SIZE, 0 表示禁用)。
+
+      Execution slab check size in bytes (MINI_OS_SLAB_CHECK_SIZE, 0 = disabled).
 
 config MINI_OS_USE_FPU
     bool "mini-os FPU 上下文保存 (M4F/M7 默认开启)"
@@ -460,14 +691,14 @@ config MINI_OS_SPINLOCK
     help
       编译 inc/spinlock.h 的内核自旋锁实现 (header-only; 关闭时该头
       不定义任何实体)。裸机与内核的等锁原语共用该实现, 因此选了
-      mini-os 后端就应该保持开启。关闭后失去 islocked 查询与原子
+      mini-os 后端就应该保持开启。关闭后失去 is_locked 查询与原子
       模式 (SMP) 能力。
 
       Compile the in-kernel spinlock (inc/spinlock.h, header-only;
       the header defines nothing when off). Bare-metal and kernel
       locking primitives share this implementation, so keep this on
       whenever the mini-os backend is selected. Turning it off loses
-      islocked and the atomic (SMP) mode.
+      is_locked and the atomic (SMP) mode.
 
 config MINI_OS_SPINLOCK_ATOMIC
     bool "mini-os 自旋锁原子模式 (SMP)"
@@ -517,6 +748,132 @@ config MINI_OS_SPINLOCK_NUM
       busy-waiting (cheaper switches, more CPU/power), smaller favours
       yielding.
 
+menu "mini-os 内存池与 Slab 分配器"
+    depends on OS_MINI_OS || OS_BARE_MINI_OS_MEM
+
+config MINI_OS_MEMORY_NAME_LEN
+    int "mini-os 内存池调试名最大长度 (字节, 含 '\\0')"
+    range 4 64
+    default 16
+    help
+      每个内存池描述符 (mini_os_memory_t) 内嵌调试名称字节数。
+
+      Max debug name buffer length (incl. NUL) per mini_os_memory_t pool.
+
+config MINI_OS_MEMORY_MAX_SEGS
+    int "mini-os 单内存池最大可挂载内存段数"
+    range 1 16
+    default 4
+    help
+      单个 mini_os_memory_t 支持通过 mini_os_memory_expand 动态拼接的
+      最大非连续 RAM 段数 (MINI_OS_MEMORY_MAX_SEGS)。
+
+      Maximum non-contiguous RAM segments per memory pool
+      (MINI_OS_MEMORY_MAX_SEGS).
+
+choice
+    prompt "mini-os 小对象 Slab 分配模式"
+    default MINI_OS_SLAB_NONE
+    help
+      mini-os 内存分配器对小对象请求的分级加速策略 (三选一, 编译期互斥):
+        · 纯空闲链表 (默认): 全部分配走 first-fit 空闲链表 + 相邻合并;
+        · 堆内切分 Slab (OPEN_SLAB): 初始化时从堆头部一次性切出若干页作为
+          16/32/64/128/256[/512] B 分级槽, 耗尽回退空闲链表;
+        · 独立静态 Slab (MINI_OS_SLAB_STATIC): 使用独立静态数组承载小对象分级槽,
+          100% 保留原堆空间给大块空闲链表, 耗尽回退空闲链表。
+
+      Small-object allocation mode of mini-os memory manager:
+      free-list only (default), heap-carved slab (CONFIG_OPEN_SLAB), or
+      independent static slab array (CONFIG_MINI_OS_SLAB_STATIC).
+
+config MINI_OS_SLAB_NONE
+    bool "纯空闲链表 (默认, 不启用 Slab) / Free-list only"
+
+config OPEN_SLAB
+    bool "堆内切分 Slab 页 (CONFIG_OPEN_SLAB) / Heap-carved slab"
+
+config MINI_OS_SLAB_STATIC
+    bool "独立静态 Slab 区 (CONFIG_MINI_OS_SLAB_STATIC) / Static slab zone"
+endchoice
+
+config MINI_OS_SLAB_PAGE_SIZE
+    int "mini-os Slab 单页字节数 (2 的幂, <= 65536)"
+    range 256 65536
+    default 2048
+    depends on OPEN_SLAB || MINI_OS_SLAB_STATIC
+    help
+      单个 Slab 页大小 (字节, 必须为 2 的幂且 >= 最大分级字节数, <= 64 KB)。
+
+      Slab page size in bytes (power of two, >= max class bytes, <= 64 KB).
+
+config MINI_OS_SLAB_PAGE_MAX_SIZE
+    int "mini-os Slab 页最大允许上限 (字节)"
+    range 2048 65536
+    default 65536
+    depends on OPEN_SLAB || MINI_OS_SLAB_STATIC
+    help
+      Slab 页尺寸上限宏 (MINI_OS_SLAB_PAGE_MAX_SIZE, 默认 64 KB)。
+
+      Upper bound constant for slab page size (MINI_OS_SLAB_PAGE_MAX_SIZE).
+
+config MINI_OS_SLAB_MINI_BYTES
+    int "mini-os Slab 最小分级粒度 (字节, >= 16, 2 的幂)"
+    range 16 256
+    default 16
+    depends on OPEN_SLAB || MINI_OS_SLAB_STATIC
+    help
+      最小一级 Slab 槽字节数 (默认 16 -> 分级序列 16/32/64/128/256 B)。
+
+      Smallest slab size class in bytes (default 16 -> 16/32/64/128/256 B).
+
+config MINI_OS_SLAB_512
+    bool "mini-os 启用第 6 级 Slab (默认扩至 512 B)"
+    default n
+    depends on OPEN_SLAB || MINI_OS_SLAB_STATIC
+    help
+      开启后分级数量由 5 级增至 6 级 (最小粒度 16 B 时覆盖到 512 B)。
+      注意: 开启时堆切分页上限至少需 6 页, 静态 Slab 区至少需 6 * PAGE_SIZE。
+
+      Add a 6th slab size class (up to 512 B when min class is 16 B).
+      Requires >= 6 slab pages or static slab size >= 6 * PAGE_SIZE.
+
+config MINI_OS_SLAB_PAGE_MAX
+    int "mini-os 堆切分 Slab 最大页数"
+    range 1 64
+    default 6 if MINI_OS_SLAB_512
+    default 4
+    depends on OPEN_SLAB
+    help
+      从堆头部切分给 Slab 区的最大页数上限 (MINI_OS_SLAB_PAGE_MAX)。
+      开启 MINI_OS_SLAB_512 时至少需要 6 页。
+
+      Max pages carved from the heap head for slab classes.
+
+config MINI_OS_SLAB_PROPORTION
+    int "mini-os Slab 占堆最大比例分母 (1/N)"
+    range 1 16
+    default 4
+    depends on OPEN_SLAB
+    help
+      Slab 区最多占用总堆容量的 1 / MINI_OS_SLAB_PROPORTION (默认 4 即 1/4)。
+
+      Denominator N capping slab carve-out to 1/N of the pool size (default 4).
+
+config MINI_OS_SLAB_STATIC_SIZE
+    int "mini-os 独立静态 Slab 区总大小 (字节, PAGE_SIZE 整数倍)"
+    range 256 65536
+    default 12288 if MINI_OS_SLAB_512
+    default 2048
+    depends on MINI_OS_SLAB_STATIC
+    help
+      独立静态 Slab 数组总字节数 (必须为 MINI_OS_SLAB_PAGE_SIZE 的整数倍且 <= 64 KB;
+      开启 MINI_OS_SLAB_512 时至少为 6 * PAGE_SIZE)。
+
+      Total bytes of the static slab array (multiple of MINI_OS_SLAB_PAGE_SIZE,
+      <= 64 KB; >= 6 * PAGE_SIZE when MINI_OS_SLAB_512 is on).
+
+endmenu
+
 choice
     prompt "裸机调度器 (Bare-metal scheduler)"
     default XTASK_COOP
@@ -547,17 +904,14 @@ config XTASK_COOP
       普通 (裸机) 协调式时间片调度器 (time_slice/task/xtask_coop.c)。
       提供 xscheduler_task_create() / x_scheduler_poll()
       等原生 API。
-      默认 tick 源为 Cortex-M SysTick (内核异常, 不经 VIRQ), 关闭 VIRQ 时
-      SysTick 路径照常 tick; 仅当 DTS 显式配 chosen TIM (走通用 TIM + VIRQ)
-      时, 关闭 VIRQ 才导致该 TIM 中断无法路由、调度器无 tick。
+      默认 tick 源为 Cortex-M SysTick; 当 DTS 显式配置 chosen TIM 时,
+      由板级 TIMx_IRQHandler 调用 xscheduler_tim_irq_handler() 驱动滴答。
 
       Bare-metal cooperative round-robin time-slice scheduler
       (time_slice/task/xtask_coop.c). Exposes the
       native xscheduler_task_create() / x_scheduler_poll() APIs.
-      The default tick source is the Cortex-M SysTick (core exception, not
-      via VIRQ), so the SysTick path keeps ticking even with VIRQ off; only
-      when DTS explicitly sets chosen TIM (generic TIM + VIRQ) does disabling
-      VIRQ break TIM IRQ routing and leave the scheduler with no tick.
+      Defaults to Cortex-M SysTick; when DTS explicitly sets chosen TIM,
+      the board TIMx_IRQHandler drives ticks via xscheduler_tim_irq_handler().
 
 config XTASK_PREEMPT
     bool "抢占式 (xtask_preempt.c) / Preemptive"
@@ -584,31 +938,17 @@ config XTASK_PREEMPT
 
 endchoice
 
-config XTASK_COROUTINE
-    bool "protothread 协程让出 (PT_DELAY/PT_YIELD) / protothread coroutine yields"
-    default y
+config XTASK_TICK_WHEEL
+    int "xtask timing-wheel slot count (power of two)"
+    default 32
+    range 4 128
     depends on OS_BARE && !XTASK_NONE
     help
-      开启后任务回调可用 protothread 宏 (xtask.h): PT_BEGIN / PT_YIELD /
-      PT_WAIT_UNTIL / PT_DELAY / PT_END。任务回调内延时让出执行权 (挂起到期点),
-      其他任务继续跑, 到期后从让出点恢复 —— 无堆、无独立栈 (仅 x_task.pt_line
-      一个字段)。
-      开启 (默认): 默认可用协程; 不写 PT 宏的普通回调行为完全不变 (兼容)。
-      关闭: 不定义 PT_ 宏, 调度器不做协程判定, 回调保持纯
-      run-to-completion (周期推进)。
-      两种调度器 (XTASK_COOP / XTASK_PREEMPT) 均支持本选项。
+      裸机 xtask 时间轮槽位数 (须为 2 的幂, 范围 4..128)。
+      用于 O(1) 管理周期任务休眠、PT_DELAY 协程延时与信号量超时。
 
-      When enabled, task callbacks may use the protothread macros
-      (xtask.h): PT_BEGIN / PT_YIELD / PT_WAIT_UNTIL / PT_DELAY / PT_END.
-      Delays inside a callback yield the execution (suspend until the
-      deadline), letting other tasks run and resuming from the yield
-      point — no heap, no per-task stack (just the x_task.pt_line field).
-      On (default): coroutines available; plain callbacks without PT
-      macros behave exactly as before (backward compatible).
-      When off: the PT_ macros are not defined, the scheduler skips
-      coroutine handling, and callbacks stay plain run-to-completion
-      (periodic).
-      Supported by both schedulers (XTASK_COOP / XTASK_PREEMPT).
+      Slot count of the bare-metal xtask timing wheel (power of two in 4..128),
+      used for O(1) periodic sleep, PT_DELAY, and semaphore timeouts.
 
 config HARD_PRIORITY
     int "Maximum hardware interrupt priority levels (N+1 preemptive scheduler)"
@@ -616,14 +956,10 @@ config HARD_PRIORITY
     depends on XTASK_PREEMPT
     help
       抢占式调度器 (xtask_preempt.c) N+1 链表中硬件中断优先级的数量上限。
-      该值决定调度器为硬件中断上下文预留的优先级槽位数, 不应超过
-      VIRQ 虚拟中断号总数 (CONFIG_VIRQ_MAX), 否则可能导致虚拟中断越界。
-      默认 8, 与 VIRQ 默认值对齐。
+      默认 8。
 
       Maximum hardware interrupt priority slots reserved in the N+1
-      preemptive scheduler linked-list. Must not exceed the total VIRQ
-      count (CONFIG_VIRQ_MAX) to avoid virtual IRQ index overflow.
-      Default 8, aligned with the default VIRQ capacity.
+      preemptive scheduler linked-list. Default 8.
 
 config X_PREEMPT_MAX_TASKS
     int "Preemptive scheduler task pool size"
@@ -940,24 +1276,66 @@ config SYSTEM
       System 模块总开关，默认自开启。
       包含两阶段启动 (pre_os_init / start_tasks)、看门狗 (IWDG/TWDT)、
       Flash CRC 巡检、任务管理器与安全停机等。
-      关闭后 system_c/ 不编入，EventBus 也会随之不可用
+      关闭后 system/ 不编入，EventBus 也会随之不可用
       (CONFIG_EVENT_BUS 依赖本项)。
 
       Master switch for the System module, enabled by default.
       Covers the two-phase boot (pre_os_init / start_tasks), watchdogs
       (IWDG/TWDT), Flash CRC scrubber, task manager and safe shutdown.
-      When off, system_c/ is not compiled, and
+      When off, system/ is not compiled, and
       EventBus is unavailable too (CONFIG_EVENT_BUS depends on this).
+
+config SYSTEM_BOOTLOOP_THRESHOLD
+    int "Bootloop panic threshold before permanent safe lock"
+    default 5
+    range 2 32
+    depends on SYSTEM
+    help
+      连续异常复位达到该阈值时触发 enter_safe_state 永久安全停机，
+      防止反复重启擦写损坏外部 Flash。
+
+      Consecutive abnormal reboots before entering permanent safe state
+      to protect external Flash from wear-out.
 
 config SYSTEM_CMD
     bool "System command infra (SystemCmd)"
     default n
     depends on SYSTEM
     help
-      SystemCmd 命令注册/派发基础设施 (system_cpp/src/system_cmd.cpp)。
+      SystemCmd 命令注册/派发基础设施 (system/src/system_cmd.cpp)。
       默认关闭; 需要命令行接口时再开启。
       SystemCmd command register/dispatch infra. Default off;
       enable only when a command-line interface is needed.
+
+config SYS_CMD_MAX_NAME_LEN
+    int "SystemCmd max command name length (bytes, incl. NUL)"
+    default 16
+    range 8 64
+    depends on SYSTEM_CMD
+    help
+      单条命令字符串最大字节数 (含末尾 '\0')。
+
+      Max command name length in bytes (including trailing NUL).
+
+config SYS_CMD_MAX_COUNT
+    int "SystemCmd max registered commands"
+    default 8
+    range 1 64
+    depends on SYSTEM_CMD
+    help
+      SystemCmd 静态命令表最大可注册命令条数。
+
+      Maximum commands in the static SystemCmd lookup table.
+
+config SYS_CMD_WRAPPER_FN_SZ
+    int "SystemCmd inline callable storage size (bytes)"
+    default 32
+    range 16 128
+    depends on SYSTEM_CMD
+    help
+      内联闭包存储容量 (字节)。
+
+      Inline callable storage capacity (bytes) for SystemCmd handlers.
 endmenu
 
 menu "Components"
@@ -1383,15 +1761,35 @@ config SYSTEM_WDT
     default y
     depends on SYSTEM
     help
-      框架自动看门狗服务: 两阶段启动时自动初始化 IWDG/TWDT、主循环与
-      EventBus 自动喂狗、bootloop 防烧 Flash。
+      框架自动看门狗服务: 两阶段启动时自动初始化 IWDG/TWDT、主循环
+      自动喂狗、bootloop 防烧 Flash。
       注意: 这是框架引导集成的服务 (Kconfig 控制); 应用层可编程看门狗
       走 vfs-iwdg / vfs-wwdg (DTS 控制的外设驱动), 两者不冲突。
       Framework watchdog service: auto-inits IWDG/TWDT in the two-phase
-      boot, auto-feeds in the main loop / EventBus, guards bootloop.
+      boot, auto-feeds in the main loop, guards bootloop.
       This is a boot-integrated framework service (Kconfig-gated);
       app-programmable watchdogs go through vfs-iwdg / vfs-wwdg (DTS
       driven), they do not conflict.
+
+config SYSTEM_IWDG_TIMEOUT_MS
+    int "Hardware IWDG boot timeout (ms)"
+    default 8000
+    range 500 32768
+    depends on SYSTEM_WDT
+    help
+      Phase 1 冷启动时配置的独立硬件看门狗 (IWDG) 超时毫秒数。
+
+      Hardware IWDG timeout (ms) initialized during Phase 1 pre-OS boot.
+
+config SYSTEM_TWDT_TIMEOUT_MS
+    int "Task watchdog (TWDT) timeout (ms)"
+    default 3000
+    range 500 60000
+    depends on SYSTEM_WDT
+    help
+      Phase 2 任务看门狗 (TWDT) 超时毫秒数。
+
+      Task watchdog (TWDT) timeout (ms) initialized during Phase 2.
 
 config SYSTEM_SCRUBBER
     bool "Flash bit-rot scrubber (system_scrubber)"
@@ -1413,6 +1811,41 @@ config SYSTEM_SCRUBBER
       CONFIG_MINI_OTA dependency (there is no second CRC implementation).
       Off by default; enable for bit-flip protection in production.
       Independent of SYSTEM_WDT.
+
+config SYSTEM_SCRUBBER_INTERVAL_MS
+    int "Flash scrubber pass interval (ms)"
+    default 200
+    range 10 60000
+    depends on SYSTEM_SCRUBBER
+    help
+      两次完整 Flash CRC 巡检之间的休眠间隔 (毫秒)。
+
+      Sleep interval (ms) between full Flash CRC scrub passes.
+
+config SYSTEM_SCRUBBER_STACK
+    int "Flash scrubber task stack (bytes)"
+    default 2048
+    range 512 8192
+    depends on SYSTEM_SCRUBBER && !OS_BARE
+    help
+      Flash CRC 后台巡检任务栈大小 (字节)。
+
+      Stack size (bytes) of the background Flash scrubber task.
+
+config SYSTEM_SCRUBBER_PRIO
+    int "Flash scrubber task priority"
+    default 1 if OS_FREERTOS
+    default 6 if OS_MINI_OS && MINI_OS_PRIORITY <= 8
+    default 14 if OS_MINI_OS && MINI_OS_PRIORITY <= 16
+    default 30
+    range 0 31
+    depends on SYSTEM_SCRUBBER && !OS_BARE
+    help
+      Flash CRC 后台巡检任务优先级 (默认全系统最低后台档, 仅高于 idle)。
+      FreeRTOS 越大越高 (默认 1); mini-os / RT-Thread 越小越高 (默认 30)。
+
+      Background priority of the Flash scrubber task (just above idle).
+      FreeRTOS: larger = higher (default 1); mini-os / RT-Thread: smaller = higher (default 30).
 endmenu
 
 
@@ -1425,13 +1858,13 @@ config EVENT_BUS
     help
       EventBus 总开关，默认关闭。
       轻量发布/订阅事件总线，ISR 安全投递、启动后封口。
-      依赖 System 模块 (喂狗与 SIOF 就绪标志)。
+      依赖 System 模块 (SIOF 就绪标志与两阶段启动编排)。
       关闭后 core/src/event_bus.c 不编入，系统不再广播 EVENT_SYS_*。
 
       Master switch for the EventBus, off by default.
       Lightweight publish/subscribe bus with ISR-safe post and
-      seal-after-boot. Depends on the System module (watchdog feed
-      and SIOF readiness flag). When off, core/src/event_bus.c is
+      seal-after-boot. Depends on the System module (SIOF readiness flag
+      and two-phase boot). When off, core/src/event_bus.c is
       not compiled and no EVENT_SYS_* events are posted.
 
 config EVENT_BUS_QUEUE_LEN
@@ -1439,6 +1872,12 @@ config EVENT_BUS_QUEUE_LEN
     default 64
     range 8 256
     depends on EVENT_BUS
+    help
+      事件队列深度 (条目数)。裸机后端 (OS_BARE) 下底层为 fifo_spsc，
+      本值必须配置为 2 的幂 (8/16/32/64/128/256)。
+
+      Event queue capacity (items). On bare-metal (OS_BARE) this must be
+      a power of two (8/16/32/64/128/256) for fifo_spsc.
 
 config EVENT_BUS_MAX_SUBSCRIBERS
     int "Event bus max subscribers"
@@ -1450,66 +1889,159 @@ config EVENT_BUS_DISPATCH_STACK
     int "Event bus dispatch task stack (bytes)"
     default 2048
     range 512 8192
-    depends on EVENT_BUS
+    depends on EVENT_BUS && !OS_BARE
+
+config EVENT_BUS_DISPATCH_PRIO
+    int "Event bus dispatch task priority"
+    default 3 if OS_FREERTOS
+    default 5 if OS_MINI_OS && MINI_OS_PRIORITY <= 8
+    default 12 if OS_MINI_OS && MINI_OS_PRIORITY <= 16
+    default 20
+    range 1 30
+    depends on EVENT_BUS && !OS_BARE
+    help
+      EventBus 后台分派任务优先级 (仅 RTOS 后端有效; 裸机由主循环
+      event_bus_poll 消费)。默认设为低优先级后台服务档 (低于中断下半部 5
+      与网络协议栈 6, 高于 scrubber 巡检与 idle), 防止订阅回调抢占实时任务。
+      优先级方向随 OS 后端翻转:
+        · FreeRTOS: 数值越大优先级越高 (默认 3)
+        · mini-os / RT-Thread: 数值越小优先级越高 (默认 20)
+
+      Dispatch task priority of the EventBus (RTOS only; bare-metal uses
+      event_bus_poll in the main loop). Defaults to a low-priority service
+      tier (below bottom-half 5 and TCPIP 6, above scrubber and idle) so
+      subscriber callbacks do not preempt real-time tasks.
+      Direction flips with the OS backend:
+        · FreeRTOS: larger = higher priority (default 3)
+        · mini-os / RT-Thread: smaller = higher priority (default 20)
+
+config EVENT_BUS_STOP_WAIT_MS
+    int "Event bus stop synchronization timeout (ms)"
+    default 500
+    range 10 10000
+    depends on EVENT_BUS && !OS_BARE
+    help
+      event_bus_stop() 通过信号量等待分派任务安全退出的超时毫秒数。
+
+      Semaphore wait timeout (ms) in event_bus_stop() for the dispatch
+      task to exit cleanly.
 
 
-config VIRQ
-    bool "Virtual IRQ + bottom-half framework (VIRQ)"
+config BOTTOM_HALF
+    bool "Interrupt bottom-half deferred worker"
     default y
+    depends on !XTASK_NONE
     help
-      VIRQ 虚拟中断总开关，默认自开启。
-      包含 VIRQ 号分配、上/下半部框架与全局下半部轮询器。
-      关闭后 interrupt/interrupt.c 不编入，系统主循环不再 poll 下半部。
-      关闭前请确认以下功能不需要（关闭后不可用，板级/驱动需同步裁剪）：
-        · 裸机时间片调度器 (time_slice/task/xtask)：默认 SysTick 路径 (内核异常,
-          不经 VIRQ) 关闭 VIRQ 不受影响, 仍照常 tick; 仅当 DTS 显式配 chosen
-          TIM (走通用 TIM + VIRQ) 时, 关闭 VIRQ 后该 TIM 中断无法路由, 调度器
-          无 tick 源, x_scheduler_poll() 永不调度任务；
-        · ADC/I2S DMA 中断下半部：vfs-adc / i2s_bus 跳过 VIRQ 注册与中断
-          使能，异步/DMA 回调不可用（轮询模式驱动不受影响）；
-        · GPIO 硬件中断路由：hal_gpio 的 virq_idx 槽位形同虚设；
-        · 板级/驱动侧 ISR 不得再调用 interrupt_virtual_dispatch() /
-          interrupt_virtual_register()，否则链接失败——关 VIRQ 时板级
-          ISR 代码须同步裁剪。
-      内存收益约 1.3 KB RAM + 1 KB Flash，详见 docs/memory_footprint.md。
+      中断下半部延迟执行器总开关，默认开启（纯裸机 XTASK_NONE 下不启用）。
+      基于 Kconfig 可配优先级桶 + 同级纯 CAS 无锁 FIFO 单链表 + CLZ 寻优 +
+      container_of 句柄反查 + 二值信号量唤醒单一高优任务，下半部总数量不封顶。
 
-      Master switch for the Virtual IRQ + bottom-half framework, on by default.
-      When off, interrupt/interrupt.c is not compiled, drivers skip VIRQ
-      registration, and the system loop stops polling the bottom half.
-      Confirm these become unavailable before disabling (trim board/driver
-      code accordingly):
-        · bare-metal time-slice scheduler (time_slice/task/xtask): the default SysTick
-          path (core exception, not via VIRQ) keeps ticking with VIRQ off; only
-          when DTS explicitly sets chosen TIM (generic TIM + VIRQ) does disabling
-          VIRQ break TIM IRQ routing — no tick source, tasks never run;
-        · ADC/I2S DMA bottom-half offload: vfs-adc / i2s_bus skip VIRQ
-          registration and IRQ enable — async/DMA callbacks dead (polling
-          drivers unaffected);
-        · GPIO hardware IRQ routing: the hal_gpio virq_idx slot goes inert;
-        · board/driver ISRs must not call interrupt_virtual_dispatch() /
-          interrupt_virtual_register() or the link fails — trim board ISR
-          code accordingly.
-      Memory saving ≈ 1.3 KB RAM + 1 KB Flash, see docs/memory_footprint.md.
+      Master switch for the interrupt bottom-half deferred worker, on by default
+      (disabled under pure bare-metal XTASK_NONE). Uses Kconfig-sized priority
+      buckets, per-priority lock-free CAS FIFO lists (unlimited node count),
+      CLZ lookup, container_of handles, and a binary semaphore waking one
+      high-priority worker.
 
-config BOTTOM_HALF_QUEUE_DEPTH
-    int "Interrupt bottom-half queue depth (power of two)"
-    default 16
-    range 4 128
-    depends on VIRQ
+config BOTTOM_HALF_PRIO_LEVELS
+    int "Interrupt bottom-half priority levels"
+    default 8
+    range 1 32
+    depends on BOTTOM_HALF
     help
-      VIRQ 下半部 FIFO 深度，必须是 2 的幂。
+      下半部优先级级数（0 .. LEVELS-1，数值越大优先级越高，默认 8 级，最大 32 级）。
+      同一优先级下可挂载任意多个下半部节点并严格按 FIFO 顺序执行。
 
-      Bottom-half FIFO depth; must be a power of two.
+      Number of bottom-half priority levels (0 .. LEVELS-1, higher value = higher
+      priority; default 8, max 32). Each priority level chains an unlimited
+      number of nodes in FIFO order.
+
+config BOTTOM_HALF_TASK_STACK_SIZE
+    int "Interrupt bottom-half dedicated task stack (bytes)"
+    default 2048
+    range 512 16384
+    depends on BOTTOM_HALF && !OS_BARE
+    help
+      RTOS 下全局高优下半部工作线程默认栈大小（字节）。
+
+      Default stack size (bytes) for the dedicated RTOS bottom-half worker thread.
+
+config BOTTOM_HALF_TASK_PRIO
+    int "Interrupt bottom-half dedicated task priority"
+    default 28 if OS_FREERTOS
+    default 1
+    range 0 31
+    depends on BOTTOM_HALF && !OS_BARE
+    help
+      RTOS 下半部工作线程的高优先级设定（FreeRTOS 越大越高，默认 28；
+      mini-os / RT-Thread 越小越高，默认 1）。
+
+      High priority for the dedicated RTOS bottom-half worker thread
+      (FreeRTOS higher-is-more-urgent default 28; mini-os/RT-Thread default 1).
 
 config OS_MUTEX_POOL_SIZE
     int "OS static mutex pool size"
     default 24
     range 4 256
+    depends on !OS_BARE
+    help
+      供无法自备静态存储的调用方 (如 lwIP sys_mutex_new) 按需分配的互斥锁池容量。
+
+      Static mutex pool capacity for callers without caller-owned storage
+      (e.g. lwIP sys_mutex_new).
+
+config OS_SEM_POOL_SIZE
+    int "OS static binary semaphore pool size"
+    default 4
+    range 1 256
+    depends on !OS_BARE
+    help
+      供无法自备静态存储的调用方 (如 lwIP sys_sem_new) 按需分配的二值信号量池容量。
+
+      Static binary semaphore pool capacity for callers without caller-owned
+      storage (e.g. lwIP sys_sem_new).
+
+config OS_LOCK_TIMEOUT_DEFAULT_MS
+    int "Default mutex lock timeout (ms)"
+    default 100
+    range 1 60000
+    help
+      框架内部互斥锁默认等待超时毫秒数 (MINI_LOCK_TIMEOUT_DEFAULT_MS,
+      供设备锁与 EventBus 订阅表锁使用)。
+
+      Default mutex wait timeout in milliseconds (MINI_LOCK_TIMEOUT_DEFAULT_MS)
+      used by device locks and EventBus subscription locks.
 
 config BOARD_STACK_MONITOR_MAX_TASKS
     int "Stack monitor max registered tasks"
     default 8
     range 1 32
+
+config BOARD_STACK_ALARM_RATIO
+    int "Stack monitor default alarm ratio (%)"
+    default 15
+    range 5 50
+    help
+      任务栈剩余水位默认告警百分比阈值 (BOARD_STACK_ALARM_RATIO_DEFAULT)。
+
+      Default stack free-watermark alarm ratio (%) for monitored tasks.
+
+config BOARD_CONFIG_STORE_MAX_ENTRIES
+    int "Config store max key-value entries"
+    default 8
+    range 1 64
+    help
+      键值配置存储 (board/src/config_store.c) 静态条目表最大容量。
+
+      Maximum key-value entries in the static config_store table.
+
+config BOARD_CONFIG_STORE_BLOB_MAX
+    int "Config store serialized blob max size (bytes)"
+    default 4096
+    range 128 16384
+    help
+      config_store 序列化/校验缓冲上限 (字节)。
+
+      Maximum serialized blob buffer size (bytes) in config_store.
 
 endmenu
 
@@ -1769,7 +2301,7 @@ menu "lwIP (TCP/IP Stack)"
             default 255
             range 1 255
 
-        config TCP_MSS
+        config MINI_TREE_TCP_MSS
             int "TCP maximum segment size"
             default 536
             range 64 1460
@@ -1823,6 +2355,14 @@ menu "lwIP (TCP/IP Stack)"
               TCP 客户端每实例发送环形缓冲大小。
               Per-instance TX ring buffer of the TCP client.
 
+        config TCP_CLIENT_TX_CHUNK_SIZE
+            int "TCP client max single send chunk size (bytes)"
+            default 128
+            range 32 1460
+            help
+              TCP 客户端单次提交给 lwIP tcp_write 的最大分块及 tx_staging 缓冲字节数。
+              Max single tcp_write chunk and tx_staging buffer size (bytes).
+
         config TCP_CLIENT_RX_TX_BYTE_TYPE
             int "TCP client FIFO element size (bytes)"
             default 1
@@ -1857,12 +2397,102 @@ menu "lwIP (TCP/IP Stack)"
               Single shared static buffer of coreMQTT; must fit the
               largest packet in either direction.
 
+        config HTTP_REQUEST_BUFFER_SIZE
+            int "HTTP client request header buffer size (bytes)"
+            default 512
+            range 256 4096
+            depends on LWIP_TCP
+            help
+              http_client 请求头组装缓冲 (静态嵌入 context)。
+              Request header assembly buffer of http_client.
+
+        config HTTP_RESPONSE_BUFFER_SIZE
+            int "HTTP client response buffer size (bytes)"
+            default 2048
+            range 512 16384
+            depends on LWIP_TCP
+            help
+              http_client 响应接收缓冲 (含头部 + 正文)。
+              Response receive buffer of http_client (headers + body).
+
+        config HTTPS_REQUEST_BUFFER_SIZE
+            int "HTTPS client request header buffer size (bytes)"
+            default 512
+            range 256 4096
+            depends on LWIP_TCP
+            help
+              https_client 请求头组装缓冲。
+              Request header assembly buffer of https_client.
+
+        config HTTPS_RESPONSE_BUFFER_SIZE
+            int "HTTPS client response buffer size (bytes)"
+            default 2048
+            range 512 16384
+            depends on LWIP_TCP
+            help
+              https_client 响应接收缓冲 (含头部 + 正文)。
+              Response receive buffer of https_client (headers + body).
+
+        config TLS_CLIENT_RX_BUFFER_SIZE
+            int "TLS client RX FIFO size (bytes)"
+            default 2048
+            range 512 16384
+            depends on LWIP_TCP
+            help
+              tls_client 解密后数据接收环形缓冲, 静态嵌入 context。
+              Decrypted RX ring buffer of tls_client.
+
+        config TLS_CLIENT_TX_BUFFER_SIZE
+            int "TLS client TX FIFO size (bytes)"
+            default 2048
+            range 512 16384
+            depends on LWIP_TCP
+            help
+              tls_client 待加密数据发送环形缓冲。
+              Plaintext TX ring buffer of tls_client (encrypted by altcp).
+
+        config MQTTS_NET_BUFFER_SIZE
+            int "MQTTS network buffer size (bytes, coreMQTT shared TX/RX)"
+            default 2048
+            range 512 16384
+            depends on LWIP_TCP
+            help
+              mqtts_client 的 coreMQTT 收发共用缓冲。
+              Shared coreMQTT buffer of mqtts_client.
+
+        config MQTT_BROKER_PACKET_BUFFER_SIZE
+            int "MQTT broker per-session packet buffer size (bytes)"
+            default 1024
+            range 256 8192
+            depends on LWIP_TCP
+            help
+              mqtt_broker 每个会话的报文累积缓冲。
+              Per-session packet accumulation buffer of mqtt_broker.
+
         config MQTT_CLIENT_ID
             string "MQTT default client id"
             default "mini_node"
             help
               未显式指定时使用的默认客户端 ID。
               Default client id when not overridden by caller.
+
+        config MQTT_CONNACK_TIMEOUT_MS
+            int "MQTT CONNACK wait timeout (ms)"
+            default 10000
+            range 1000 60000
+            depends on NET_MQTT_USE_COREMQTT
+            help
+              发送 CONNECT 报文后等待服务端 CONNACK 的超时时间 (毫秒)。
+              Timeout (ms) waiting for broker CONNACK after CONNECT.
+
+        config MQTT_TCP_CONNECT_TIMEOUT_MS
+            int "MQTT TCP handshake timeout (ms)"
+            default 15000
+            range 1000 60000
+            depends on NET_MQTT_USE_COREMQTT
+            help
+              MQTT 底层 TCP 三次握手等待超时时间 (毫秒)。
+              Timeout (ms) waiting for underlying TCP connection setup.
     endmenu
 
         config LWIP_ETHERNET
@@ -1941,7 +2571,7 @@ menu "lwIP (TCP/IP Stack)"
     menu "PPP (4G/Modem over Serial)"
         depends on LWIP
 
-        config PPP_SUPPORT
+        config MINI_TREE_PPP_SUPPORT
             bool "Enable PPP (Point-to-Point Protocol)"
             default n
             help
@@ -1951,9 +2581,9 @@ menu "lwIP (TCP/IP Stack)"
 
         config PPPOS_SUPPORT
             bool "Enable PPP over Serial (pppos)"
-            default y if PPP_SUPPORT
+            default y if MINI_TREE_PPP_SUPPORT
             default n
-            depends on PPP_SUPPORT
+            depends on MINI_TREE_PPP_SUPPORT
             help
               PPP over Serial: 把串口裸字节流封装为 PPP 帧。pppif 适配层通过
               pppos_create() 创建 netif, 输出回调把 PPP 帧写入模组串口, 串口
@@ -1961,26 +2591,26 @@ menu "lwIP (TCP/IP Stack)"
 
         config PAP_SUPPORT
             bool "Enable PAP authentication"
-            default y if PPP_SUPPORT
+            default y if MINI_TREE_PPP_SUPPORT
             default n
-            depends on PPP_SUPPORT
+            depends on MINI_TREE_PPP_SUPPORT
             help
               明文 PAP 认证。多数 4G 模组拨号 (ATD*99#) 不需要用户名密码, 但
               部分运营商 APN 需 PAP/CHAP。按需开启。
 
         config CHAP_SUPPORT
             bool "Enable CHAP authentication"
-            default y if PPP_SUPPORT
+            default y if MINI_TREE_PPP_SUPPORT
             default n
-            depends on PPP_SUPPORT
+            depends on MINI_TREE_PPP_SUPPORT
             help
               加密 CHAP 认证。比 PAP 更安全, 同上按需开启。
 
         config PPP_IPV6_SUPPORT
             bool "Enable PPP IPv6 (IPV6CP)"
-            default y if PPP_SUPPORT && LWIP_IPV6
+            default y if MINI_TREE_PPP_SUPPORT && LWIP_IPV6
             default n
-            depends on PPP_SUPPORT
+            depends on MINI_TREE_PPP_SUPPORT
             help
               PPP 链路上的 IPv6 (IPV6CP) 协商。仅当 LWIP_IPV6=y 且运营商支持
               双栈时开启。默认跟随 IPv6 总开关。
@@ -1988,7 +2618,7 @@ menu "lwIP (TCP/IP Stack)"
         config PPP_INPROC_IRQ_SAFE
             bool "PPP input from ISR-safe context"
             default n
-            depends on PPP_SUPPORT
+            depends on MINI_TREE_PPP_SUPPORT
             help
               允许在中断上下文调用 pppos_input() (裸机/ISR 收包时)。开启会增加
               少量开销换取 ISR 直收。NO_SYS=1 裸机轮询模式若由 UART ISR 直接
@@ -1998,7 +2628,7 @@ menu "lwIP (TCP/IP Stack)"
             int "PPP MRU (max receive unit)"
             default 1500
             range 128 1500
-            depends on PPP_SUPPORT
+            depends on MINI_TREE_PPP_SUPPORT
             help
               PPP 最大接收单元。需 >= 链路 MTU, 一般 1500 对齐以太网帧。
 
@@ -2006,7 +2636,7 @@ menu "lwIP (TCP/IP Stack)"
             int "PPP MTU (max transmit unit)"
             default 1500
             range 128 1500
-            depends on PPP_SUPPORT
+            depends on MINI_TREE_PPP_SUPPORT
             help
               PPP 最大发送单元。与运营商协商, 一般 1500。
 

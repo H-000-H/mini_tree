@@ -77,7 +77,7 @@ The root `CMakeLists.txt` already passes the repo's relevant vfs/bus/drivers dir
 | Step | Behavior |
 | :--- | :--- |
 | Preprocess | Resolves `#include`, may run cpp on vendor headers |
-| Parse | Lark grammar → AST |
+| Parse | Hand-written lexer + recursive-descent parser → AST |
 | Merge | `/ { }`, `&label { }` overlay |
 | Scan drivers | Finds `DRIVER_REGISTER` in the given source dirs |
 | Generate | See the table below |
@@ -113,7 +113,29 @@ Rules:
 - `compatible`: **exactly** matches the DTS node's `compatible = "..."`
 - `probe`/`remove`: return `MINI_OK` or `MINI_ERR_*`
 
-Identifiers are uniformly lowercase (enforced by `.clang-tidy` `readability-identifier-naming`): `x_task` / `x_scheduler` / `list_node` / `k_tag` / `struct event`, etc.; `.clang-format` uses Allman braces, no braces on single statements, 4-space indent, 200 columns. Recommended at `app`, mandatory below `app`.
+### 3.1 MINI_MAGIC_REGISTER (ioctl command base)
+
+Module headers declare their ioctl command base with a registration macro instead of a central table:
+
+```c
+#define SPI_CMD_BASE MINI_MAGIC_REGISTER(SPI)
+#define SPI_CMD_TRANSFER (SPI_CMD_BASE + 0x01)
+```
+
+- `MINI_MAGIC_REGISTER(NAME)` — group number auto-assigned from 0 upward.
+- `MINI_MAGIC_REGISTER(NAME, GROUP)` — explicit group number (low byte of the magic).
+- The macro expands to `MINI_IOTCAL_MAGIC_<NAME>`; the real value is generated at CMake configure time by `tools/gen_magic_defs.py` from the registration site's file path (ASCII fold, high bits) plus the group number (low byte). Conflicts are resolved automatically; the result is injected as `-DMINI_IOTCAL_MAGIC_<NAME>=<value>`, so no generated header is needed.
+- External projects register their own scan roots **before** `add_subdirectory(mini_tree)`:
+
+```cmake
+include(${MINI_TREE_DIR}/cmake/mini_tree_scan.cmake)
+mini_tree_register_scan(DIRS ${CMAKE_CURRENT_SOURCE_DIR}/my_vfs
+                             ${CMAKE_CURRENT_SOURCE_DIR}/my_drivers)
+```
+
+The same scan list feeds dtc-lite's `DRIVER_REGISTER` scan and the magic-number generator.
+
+Identifiers are uniformly lowercase `snake_case` with **no `s_`/`g_`/`k_` prefixes** (Linux kernel naming, enforced by `.clang-tidy` `readability-identifier-naming`; functions carry the module name): `x_task` / `list_node` / `struct event`, etc. File-scope statics are named directly (`client_pool_ctrl`). The code style is **Linux kernel style** (tab = 8, 100 columns, function brace on its own line, pointer attached to the name); see [coding_style.md](coding_style.md). Recommended at `app`, mandatory below `app`.
 
 ---
 
@@ -121,16 +143,16 @@ Identifiers are uniformly lowercase (enforced by `.clang-tidy` `readability-iden
 
 | Area | Example compatible / registration |
 | :--- | :--- |
-| `vfs/spi` | `spi-master` / `spi-slave` / `heterogeneous,spi-*-client` |
-| `vfs/uart` | host + client pair |
-| `vfs/i2c` · `vfs/i2s` | master/slave + heterogeneous client |
-| `vfs/can` | host + client |
-| `vfs/usb` | `usb-otg-host`, `heterogeneous,usb-cdc-acm/ecm`, `heterogeneous,usb-hid` |
+| `vfs/spi` | `mt-spi-master` / `mt-spi-slave` / `mt-spi-{master,slave}-client` |
+| `vfs/uart` | `mt-uart` / `mt-uart-client` |
+| `vfs/i2c` · `vfs/i2s` | `mt-i2c-{master,slave}` / `mt-i2s-{master,slave}` + `*-client` |
+| `vfs/can` | `mt-can-host` / `mt-can-client` |
+| `vfs/usb` | `mt-usb-otg-host` / `mt-usb-cdc-acm` / `mt-usb-cdc-ecm` / `mt-usb-hid` |
 | `vfs/gpio` · `adc` · `dac` · `tim` · `rtc` · `iwdg` · `wwdg` | Per-peripheral compatibles |
 | `drivers/<chip>/` | 39 product drivers (GLOB-scanned); e.g. `winbond,w25qxx`, `sitronix,st7789`, `solomon,ssd1306`, `modbus,rtu-rs485`, … |
 | `board` | `board,safety-hw` |
 
-Product drivers follow `drivers/<chip>/{include,src}`. CMake / dtc-lite scan with `drivers/*/src` — **don't** maintain per-file lists.
+Product drivers follow `drivers/<chip>/{include,src}`. CMake / dtc-lite scan both `drivers/*/include` and `drivers/*/src` — **don't** maintain per-file lists.
 
 The `DRIVER_REGISTER` entries in the source are authoritative; re-run dtc-lite after adding/removing drivers.
 

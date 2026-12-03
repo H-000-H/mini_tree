@@ -1,16 +1,11 @@
 /**
- *@copyright SPDX-License-Identifier: Apache-2.0
- *@file cc.h
- *@brief cc 头文件
- *@author H-000-H
- *@details
- *   net/arch/cc.h
- *   lwIP 移植层编译器/平台抽象头 (mini_tree 适配)
- *   职责 (对应 lwip/arch.h 约定, 不得放进 lwipopts.h):
- *   - 平台字节序 BYTE_ORDER
- *   - 诊断输出 LWIP_PLATFORM_DIAG / 断言 LWIP_PLATFORM_ASSERT
- *   - 结构体紧凑打包 (网络协议头)
- *   - 随机数 LWIP_RAND()
+ * @file cc.h
+ * @author H-000-H
+ * @brief cc 头文件
+ * @note net/arch/cc.h
+ * @note lwIP 移植层编译器/平台抽象头 (mini_tree 适配)
+ * @note 职责 (对应 lwip/arch.h 约定, 不得放进 lwipopts.h):
+ * @copyright SPDX-License-Identifier: Apache-2.0
  */
 
 #ifndef LWIP_ARCH_CC_H
@@ -23,9 +18,11 @@
 #include <stdio.h>
 #include <stdlib.h>
 
+/* compiler_compat.h 含 C++ 模板, 必须在 extern "C" 之外引入 */
+#include "compiler_compat.h"
+
 #ifdef __cplusplus
-extern "C"
-{
+extern "C" {
 #endif
 
 /* -------------------------------------------------------------------------- */
@@ -55,7 +52,6 @@ typedef uint32_t sys_prot_t;
 /* -------------------------------------------------------------------------- */
 /* 结构体紧凑打包宏 (网络协议头禁止对齐填充)                                   */
 /* -------------------------------------------------------------------------- */
-#include "compiler_compat.h"
 #define PACK_STRUCT_BEGIN
 #define PACK_STRUCT_STRUCT MINI_PACKED
 #define PACK_STRUCT_END
@@ -69,20 +65,19 @@ typedef uint32_t sys_prot_t;
  * @brief lwIP 诊断输出
  * @param[in] x 双括号形式的参数列表 (fmt, args...)
  */
-void lwip_diag(const char* fmt, ...);
+void lwip_diag(const char *fmt, ...);
 
-#define LWIP_PLATFORM_DIAG(x)                                                                                                                        \
-    do                                                                                                                                               \
-    {                                                                                                                                                \
-        lwip_diag x;                                                                                                                                 \
-    } while (0)
-#define LWIP_PLATFORM_ASSERT(x)                                                                                                                      \
-    do                                                                                                                                               \
-    {                                                                                                                                                \
-        MT_LOG_ERROR("lwIP", "Assertion \"%s\" failed at line %d in %s", x, __LINE__, __FILE__);                                                         \
-        while (1)                                                                                                                                    \
-            ;                                                                                                                                        \
-    } while (0)
+#define LWIP_PLATFORM_DIAG(x) \
+	do {                  \
+		lwip_diag x;  \
+	} while (0)
+#define LWIP_PLATFORM_ASSERT(x)                                                               \
+	do {                                                                                  \
+		MT_LOG_ERROR("lwIP", "Assertion \"%s\" failed at line %d in %s", x, __LINE__, \
+			     __FILE__);                                                       \
+		while (1)                                                                     \
+			;                                                                     \
+	} while (0)
 
 /* -------------------------------------------------------------------------- */
 /* 随机数生成宏 (TCP 初始序号 / DHCP XID)                                     */

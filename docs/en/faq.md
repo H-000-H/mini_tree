@@ -27,9 +27,7 @@ The dtc-lite generated headers are missing. The IDE relies on `ide/stubs/board_n
 
 ### ETL / `etl/string.h` not found
 
-ETL is the **upper-layer C++ base library**, vendored under `lib/etl` (include + cmake only), linked into `mini_tree` by default at configure time (with a Fetch fallback in `cmake/etl.cmake` if missing).
-
-If the IDE still reports `etl/string.h` not found: confirm `lib/etl/include` exists, or refresh `compile_commands.json` / the root `compile_flags.txt` (which already contains `-Ilib/etl/include`). See [ecosystem.md](ecosystem.md).
+ETL has been removed from the build. There is no `MINI_TREE_ETL_*` option and no `cmake/etl.cmake`; C++ modules use native `std::` only. If your code still includes `etl/...`, replace it with the standard library or a project-local fixed-size type.
 
 ### Can Keil be the main IDE?
 
@@ -65,7 +63,7 @@ Check the DTS `status`, whether clock properties expand to 0, whether `compatibl
 
 ### Changed a driver macro but the table did not change
 
-Clean the build directory, make sure CMake depends on that `.c`, and let dtc-lite rerun. Also confirm `lark` is installed (`pip install lark`) for dtc-lite.
+Clean the build directory, make sure CMake depends on that `.c`, and let dtc-lite rerun. dtc-lite has no third-party dependencies (the old `lark` requirement was removed), so no extra install is needed.
 
 ---
 

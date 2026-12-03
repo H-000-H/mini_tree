@@ -7,7 +7,11 @@
 
 # ── OS 后端选择 (默认裸机; 读 mini_tree/.config) ──
 set(OS_BACKEND "BARE")
-set(_MINI_TREE_CONFIG "${CMAKE_CURRENT_LIST_DIR}/../.config")
+if(DEFINED MINI_TREE_DOTCONFIG)
+    set(_MINI_TREE_CONFIG "${MINI_TREE_DOTCONFIG}")
+else()
+    set(_MINI_TREE_CONFIG "${CMAKE_CURRENT_LIST_DIR}/../.config")
+endif()
 if(EXISTS "${_MINI_TREE_CONFIG}")
     file(STRINGS "${_MINI_TREE_CONFIG}" _os_choice REGEX "^CONFIG_OS_(MINI_OS|FREERTOS|RTTHREAD|BARE)=y$")
     if(_os_choice STREQUAL "CONFIG_OS_FREERTOS=y")
@@ -36,7 +40,7 @@ target_include_directories(core
         "include"
         "${KCONFIG_GEN_DIR}"
     PRIVATE
-        "${PROJECT_SOURCE_DIR}/system_c/include"
+        "${PROJECT_SOURCE_DIR}/system/include"
         # 三个 OS 后端实现读 board_config.h 取池尺寸 (MINI_MUTEX_POOL_SIZE / MINI_SEM_POOL_SIZE)
         "${PROJECT_SOURCE_DIR}/board/include"
 )

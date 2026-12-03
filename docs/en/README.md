@@ -49,7 +49,7 @@
 | [peripherals.md](peripherals.md) | Peripheral compatible / ioctl overview |
 | [usb_tusb_port.md](usb_tusb_port.md) | TinyUSB board-level contract |
 | [amp.md](amp.md) | Dual-core AMP |
-| [mini-os.md](mini-os.md) | In-tree mini-os kernel (scheduler/time wheels/PI/heap/port/integration) |
+| [mini-os.md](../../lib/mini-os/docs/mini-os.md) | In-tree mini-os kernel (scheduler/time wheels/PI/heap/port/integration) |
 | [backend_switching.md](backend_switching.md) | OS backend switching |
 | [net.md](net.md) | Network protocol stack glue (MQTT / TCP / PPP / USB NIC) |
 
@@ -58,7 +58,7 @@
 | Document | Description |
 | :--- | :--- |
 | [coding_style.md](coding_style.md) | Language rules: naming & formatting (enforced below `app/`, recommended in `app/`) |
-| [app_cpp_guide.md](app_cpp_guide.md) | Upper-layer C++ restrictions and recommendations (ETL containers / tiering / forbidden) |
+| [app_cpp_guide.md](app_cpp_guide.md) | Upper-layer C++ restrictions and recommendations (native std / fixed-size / forbidden) |
 | [memory_footprint.md](memory_footprint.md) | Memory footprint: fixed static RAM overhead & trimming knobs |
 | [service_spec.md](service_spec.md) | Application-layer do's and don'ts |
 | [runtime_services.md](runtime_services.md) | EventBus / VIRQ / System Runtime / buffers |
@@ -73,6 +73,7 @@
 | [debug_monitor.md](debug_monitor.md) | Logging, generated artifacts, clangd |
 | [keil_integration.md](keil_integration.md) | Keil Studio (supported) / µVision (not recommended) · IDE |
 | [problem_summary.md](problem_summary.md) | Historical problem timeline |
+| [../../test/TEST.md](../../test/TEST.md) | Renode integration tests: build, reproduce, per-case coverage |
 
 ### Planning & Index
 

@@ -1,19 +1,9 @@
 /**
- *@copyright SPDX-License-Identifier: Apache-2.0
- *@file spi_bus.h
- *@brief spi bus 头文件
- *@author H-000-H
- *@details
- *   --------------------------------------------------------------------------
- *   SPI BUS — SPI 总线子系统 bus 层
- *   架构: VFS → [Bus (本文件)] → HAL; hal_spi_bus_host 嵌入 spi_bus_host (无 vtable)
- *   职责: host/client 池 + atomic ref_count + controller_ops (host 生命周期) +
- *   client I/O (open/close/transfer) + 同步传输 (poll, master)
- *   隔离: 未定义 SPI_BUS_IMPL 时 #pragma GCC poison 禁止外部调 hal_spi_* 与 spi_sync;
- *   允许 config 类型供 VFS 填充, 强制走 spi_bus API
- *   引用计数: host->ref_count atomic, register +1/unregister -1, deinit >0 返回 BUSY
- *   @see bus/bus.h  通用总线框架
- *   --------------------------------------------------------------------------
+ * @file spi_bus.h
+ * @author H-000-H
+ * @brief SPI 总线 bus 层: host/client 池 + 同步传输
+ * @note  隔离: 未定义 SPI_BUS_IMPL 时 poison 禁止外部调 hal_spi_*
+ * @copyright SPDX-License-Identifier: Apache-2.0
  */
 
 #ifndef SPI_BUS_H
@@ -25,8 +15,7 @@
 #include <stdint.h>
 
 #ifdef __cplusplus
-extern "C"
-{
+extern "C" {
 #endif
 
 struct device;
@@ -44,19 +33,20 @@ struct spi_bus_client;
  * @param[in] cfg host 配置 (VFS 填充 DTSI 硬件直投值)
  * @return 成功返回 MINI_OK, 失败返回 MINI_ERR_*
  */
-mt_err_t spi_bus_host_init(struct device* pdev, const struct hal_spi_bus_config* cfg) MINI_WARN_UNUSED_RESULT;
+mt_err_t spi_bus_host_init(struct device		   *pdev,
+			   const struct hal_spi_bus_config *cfg) MINI_WARN_UNUSED_RESULT;
 /**
  * @brief SPI host 反初始化 (ref_count > 0 时返回 BUSY)
  * @param[in] pdev controller device (host)
  * @return 成功返回 MINI_OK, BUSY 返回 MINI_ERR_BUSY, 失败返回 MINI_ERR_*
  */
-mt_err_t spi_bus_host_deinit(struct device* pdev) MINI_WARN_UNUSED_RESULT;
+mt_err_t spi_bus_host_deinit(struct device *pdev) MINI_WARN_UNUSED_RESULT;
 /**
  * @brief 查询 SPI host 角色 (master/slave)
  * @param[in] pdev controller device (host)
  * @return master 返回 SPI_BUS_ROLE_MASTER, slave 返回 SPI_BUS_ROLE_SLAVE, 失败返回 -1
  */
-int spi_bus_host_role(struct device* pdev) MINI_WARN_UNUSED_RESULT;
+int spi_bus_host_role(struct device *pdev) MINI_WARN_UNUSED_RESULT;
 /* -------------------------------------------------------------------------- */
 
 /*Client API (VFS 层调用)*/
@@ -68,25 +58,26 @@ int spi_bus_host_role(struct device* pdev) MINI_WARN_UNUSED_RESULT;
  * @param[out] out 输出 spi_bus_client 指针
  * @return 成功返回 MINI_OK, 失败返回 MINI_ERR_*
  */
-mt_err_t spi_bus_client_register(struct device* pdev, const struct hal_spi_device_config* cfg, struct spi_bus_client** out) MINI_WARN_UNUSED_RESULT;
+mt_err_t spi_bus_client_register(struct device *pdev, const struct hal_spi_device_config *cfg,
+				 struct spi_bus_client **out) MINI_WARN_UNUSED_RESULT;
 /**
  * @brief 注销 SPI client 并递减 host 引用计数 (ref_count -1, 清零槽位)
  * @param[in] pdev client device
  */
-void spi_bus_client_unregister(struct device* pdev);
+void spi_bus_client_unregister(struct device *pdev);
 
 /**
  * @brief 打开 SPI client 硬件 (幂等)
  * @param[in] pdev client device
  * @return 成功返回 MINI_OK, 失败返回 MINI_ERR_*
  */
-mt_err_t spi_bus_open(struct device* pdev) MINI_WARN_UNUSED_RESULT;
+mt_err_t spi_bus_open(struct device *pdev) MINI_WARN_UNUSED_RESULT;
 /**
  * @brief 关闭 SPI client 硬件 (幂等)
  * @param[in] pdev client device
  * @return 成功返回 MINI_OK, 失败返回 MINI_ERR_*
  */
-mt_err_t spi_bus_close(struct device* pdev) MINI_WARN_UNUSED_RESULT;
+mt_err_t spi_bus_close(struct device *pdev) MINI_WARN_UNUSED_RESULT;
 /**
  * @brief SPI 同步全双工传输
  * @param[in] pdev client device
@@ -97,8 +88,8 @@ mt_err_t spi_bus_close(struct device* pdev) MINI_WARN_UNUSED_RESULT;
  * @param[in] xfer_mode HAL_SPI_XFER_AUTO / POLL / DMA
  * @return 成功返回 MINI_OK, 失败返回 MINI_ERR_*
  */
-mt_err_t spi_bus_transfer(struct device* pdev, const uint8_t* tx, uint8_t* rx, size_t len, uint32_t timeout_ms,
-                     uint32_t xfer_mode) MINI_WARN_UNUSED_RESULT;
+mt_err_t spi_bus_transfer(struct device *pdev, const uint8_t *tx, uint8_t *rx, size_t len,
+			  uint32_t timeout_ms, uint32_t xfer_mode) MINI_WARN_UNUSED_RESULT;
 /**
  * @brief SPI slave 模式同步传输
  * @param[in] pdev client device
@@ -108,7 +99,8 @@ mt_err_t spi_bus_transfer(struct device* pdev, const uint8_t* tx, uint8_t* rx, s
  * @param[in] timeout_ms 超时 (毫秒)
  * @return 成功返回 MINI_OK, 失败返回 MINI_ERR_*
  */
-mt_err_t spi_bus_slave_sync(struct device* pdev, const uint8_t* tx, uint8_t* rx, size_t len, uint32_t timeout_ms) MINI_WARN_UNUSED_RESULT;
+mt_err_t spi_bus_slave_sync(struct device *pdev, const uint8_t *tx, uint8_t *rx, size_t len,
+			    uint32_t timeout_ms) MINI_WARN_UNUSED_RESULT;
 /**
  * @brief SPI slave 模式排队发送
  * @param[in] pdev client device
@@ -117,7 +109,8 @@ mt_err_t spi_bus_slave_sync(struct device* pdev, const uint8_t* tx, uint8_t* rx,
  * @param[in] timeout_ms 超时 (毫秒)
  * @return 成功返回 MINI_OK, 失败返回 MINI_ERR_*
  */
-mt_err_t spi_bus_slave_queue_tx(struct device* pdev, const uint8_t* data, size_t len, uint32_t timeout_ms) MINI_WARN_UNUSED_RESULT;
+mt_err_t spi_bus_slave_queue_tx(struct device *pdev, const uint8_t *data, size_t len,
+				uint32_t timeout_ms) MINI_WARN_UNUSED_RESULT;
 /**
  * @brief SPI slave 模式获取传输结果
  * @param[in] pdev client device
@@ -127,8 +120,9 @@ mt_err_t spi_bus_slave_queue_tx(struct device* pdev, const uint8_t* data, size_t
  * @param[in] timeout_ms 超时 (毫秒)
  * @return 成功返回 MINI_OK, 失败返回 MINI_ERR_*
  */
-mt_err_t spi_bus_slave_get_trans_result(struct device* pdev, uint8_t* rx_data, size_t rx_cap, size_t* trans_len,
-                                   uint32_t timeout_ms) MINI_WARN_UNUSED_RESULT;
+mt_err_t spi_bus_slave_get_trans_result(struct device *pdev, uint8_t *rx_data, size_t rx_cap,
+					size_t	*trans_len,
+					uint32_t timeout_ms) MINI_WARN_UNUSED_RESULT;
 
 /**
  * @brief SPI 异步传输 (master 模式, 回调在 ISR 触发)
@@ -140,15 +134,16 @@ mt_err_t spi_bus_slave_get_trans_result(struct device* pdev, uint8_t* rx_data, s
  * @param[in] userdata 回调用户数据
  * @return 成功返回 MINI_OK, 失败返回 MINI_ERR_*
  */
-mt_err_t spi_bus_transfer_async(struct device* pdev, const uint8_t* tx, uint8_t* rx, size_t len,
-                           void (*cb)(struct device* pdev, const void* trans, void* userdata), void* userdata) MINI_WARN_UNUSED_RESULT;
+mt_err_t spi_bus_transfer_async(struct device *pdev, const uint8_t *tx, uint8_t *rx, size_t len,
+				void (*cb)(struct device *pdev, const void *trans, void *userdata),
+				void *userdata) MINI_WARN_UNUSED_RESULT;
 /**
  * @brief 轮询等待异步传输完成
  * @param[in] pdev client device
  * @param[in] timeout_ms 超时 (毫秒)
  * @return 成功返回 MINI_OK, 失败返回 MINI_ERR_*
  */
-mt_err_t spi_bus_transfer_poll(struct device* pdev, uint32_t timeout_ms) MINI_WARN_UNUSED_RESULT;
+mt_err_t spi_bus_transfer_poll(struct device *pdev, uint32_t timeout_ms) MINI_WARN_UNUSED_RESULT;
 /* -------------------------------------------------------------------------- */
 
 #ifdef __cplusplus

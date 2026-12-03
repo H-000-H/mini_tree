@@ -17,6 +17,9 @@
 
 # ── mini_tree/.config 路径 (供 Kconfig 派生的开关读取) ──
 # 独立入口未定义该变量时回退到同级 ../.config (即 mini_tree/.config)
+if(NOT DEFINED MINI_TREE_CONFIG AND DEFINED MINI_TREE_DOTCONFIG)
+    set(MINI_TREE_CONFIG "${MINI_TREE_DOTCONFIG}")
+endif()
 if(NOT DEFINED MINI_TREE_CONFIG)
     set(MINI_TREE_CONFIG "${CMAKE_CURRENT_LIST_DIR}/../.config")
 endif()
@@ -157,6 +160,9 @@ target_include_directories(freertos_kernel
     PRIVATE
         "${PROJECT_SOURCE_DIR}/board/include"     # board_config.h → dt_config_gen.h (DTS 时钟)
         "${PROJECT_BINARY_DIR}/board/generated"     # dt_config_gen.h (由 dtc-lite.py 生成)
+        # Kconfig 生成的 config.h：FreeRTOSConfig.h 里的 CONFIG_FREERTOS_HEAP_SIZE
+        # 等开关只有在能看到它时才生效，否则永远走模板缺省值
+        "${MINI_TREE_KCONFIG_GEN_DIR}"
 )
 
 # ── 依赖 DTS 代码生成 + Kconfig ──

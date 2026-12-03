@@ -1,12 +1,16 @@
 # ==============================================================================
 # lib — 按 OS 后端条件编入的内核 + 基础设施
 # ==============================================================================
-# 保留 vendor：freeRTOS / rtthread（按 Kconfig）· ETL（仅 include + cmake）
+# 保留 vendor：freeRTOS / rtthread（按 Kconfig）
 # 其余基础设施（tinyusb / lwIP / cJSON）通过 cmake/*.cmake FetchContent 按需拉取
 # ==============================================================================
 
 get_filename_component(MINI_TREE_ROOT "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
-set(MINI_TREE_CONFIG "${MINI_TREE_ROOT}/.config")
+if(DEFINED MINI_TREE_DOTCONFIG)
+    set(MINI_TREE_CONFIG "${MINI_TREE_DOTCONFIG}")
+else()
+    set(MINI_TREE_CONFIG "${MINI_TREE_ROOT}/.config")
+endif()
 
 if(NOT DEFINED MINI_TREE_KCONFIG_GEN_DIR)
     set(MINI_TREE_KCONFIG_GEN_DIR "${CMAKE_BINARY_DIR}/generated/kconfig/mini_tree")
@@ -15,20 +19,14 @@ if(NOT DEFINED MINI_TREE_BOARD_GEN_DIR)
     set(MINI_TREE_BOARD_GEN_DIR "${CMAKE_BINARY_DIR}/generated/board/mini_tree")
 endif()
 
-# 本板 monolithic 构建用 mini_tree_gen；为子目录 RTOS cmake 提供兼容别名
+# 占位目标：真正的生成命令在父工程 (mini_tree_gen)，这里只占位，
+# 由父工程在定义 mini_tree_gen 之后补 add_dependencies；
+# 直接把 KCONFIG_OUT / GEN_SRCS 写进 DEPENDS 会在子目录里变成"无规则可生成"的相对路径。
 if(NOT TARGET kconfig_generate)
-    if(DEFINED KCONFIG_OUT)
-        add_custom_target(kconfig_generate DEPENDS "${KCONFIG_OUT}")
-    else()
-        add_custom_target(kconfig_generate)
-    endif()
+    add_custom_target(kconfig_generate)
 endif()
 if(NOT TARGET board_dts_generate)
-    if(DEFINED GEN_SRCS)
-        add_custom_target(board_dts_generate DEPENDS ${GEN_SRCS} ${GEN_HDRS})
-    else()
-        add_custom_target(board_dts_generate)
-    endif()
+    add_custom_target(board_dts_generate)
 endif()
 
 # ── OS 后端（读 mini_tree/.config）──
@@ -77,12 +75,11 @@ if(OS_BACKEND STREQUAL "MINI_OS")
         set(MINI_OS_MCU cortex-m0)
     endif()
     add_subdirectory(mini-os)
-    # 错误码对齐: mini-os err.h 需看到 mini_tree 的 config.h / compiler_compat.h,
-    # 才能使 MINI_OS_ERR_* == MINI_ERR_* 零转换互转
-    target_include_directories(mini-os SYSTEM PRIVATE
-        "${MINI_TREE_KCONFIG_GEN_DIR}"
-        "${MINI_TREE_ROOT}/core/include"
-    )
+    # mini-os 也是 mini_tree 的"消费者"：它必须看到生成的 config.h（决定
+    # MINI_OS_ARCH 与各功能开关，拿不到就静默退回 MINI_OS_ARCH_M4 → 上电在
+    # cpu_probe 里死等）以及 core/include（minierr 与 MINI_ERR_* 对齐）。
+    # 统一从 mini_tree_usage 取，不再在这里手抄 -I。
+    target_link_libraries(mini-os PRIVATE mini_tree_usage)
     add_library(mini_os_kernel ALIAS mini-os)
 endif()
 # ThreadX 端口: 未通过 -D 指定时按 Kconfig PLATFORM 派生 (ports/cortex_*/gnu)

@@ -27,9 +27,7 @@
 
 ### ETL / `etl/string.h` not found
 
-ETL 是 **上层 C++ 基础库**，vendor 于 `lib/etl`（仅 include + cmake），配置时默认链入 `mini_tree`（缺失时由 `cmake/etl.cmake` Fetch 兜底）。
-
-若 IDE 仍报 `etl/string.h` not found：确认 `lib/etl/include` 存在，或刷新 `compile_commands.json` / 根 `compile_flags.txt`（已含 `-Ilib/etl/include`）。详见 [ecosystem.md](ecosystem.md)。
+ETL 已从构建中移除：不再有 `MINI_TREE_ETL_*` 选项和 `cmake/etl.cmake`，C++ 模块只用原生 `std::`。如果代码里还在 `#include <etl/...>`，请改成标准库或项目内的定容类型。
 
 ### 能不能用 Keil 当主 IDE？
 

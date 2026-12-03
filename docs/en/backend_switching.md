@@ -27,7 +27,7 @@
 | Macro | Implementation | Link deps | Task model |
 | :--- | :--- | :--- | :--- |
 | `CONFIG_OS_BARE` | `core/src/mini_backend_bare.c` | `time_slice/task` (`xtask_coop.c` or `xtask_preempt.c`, picked by the `Kconfig.mini_tree` bare-metal scheduler choice `XTASK_NONE`/`XTASK_COOP`/`XTASK_PREEMPT`; shares `xtask.h` API) | No scheduler (`XTASK_NONE`, hand-written `while(1)`) <br>**or** cooperative round-robin (default, `XTASK_COOP`)<br>**or** N+1 preemptive multi-priority (`XTASK_PREEMPT`) |
-| `CONFIG_OS_MINI_OS` | `core/src/mini_backend_mini_os.c` | `lib/mini-os` (in-tree kernel, Cortex-M only; see [mini-os.md](mini-os.md)) | Preemptive (32-level ready bitmap, O(1)) |
+| `CONFIG_OS_MINI_OS` | `core/src/mini_backend_mini_os.c` | `lib/mini-os` (in-tree kernel, Cortex-M only; see [mini-os.md](../../lib/mini-os/docs/mini-os.md)) | Preemptive (32-level ready bitmap, O(1)) |
 | `CONFIG_OS_FREERTOS` | `core/src/mini_backend_freertos.c` | `lib/freeRTOS` (v11.3.0) | Preemptive |
 | `CONFIG_OS_RTTHREAD` | `core/src/mini_backend_rtthread.c` | `lib/rtthread` (v5.3.0) | Preemptive |
 
@@ -36,9 +36,9 @@ The bare-metal backend (`CONFIG_OS_BARE`) picks one scheduler from the "bare-met
 - **Cooperative** (default, `XTASK_COOP`) — `time_slice/task/xtask_coop.c`, round-robin time slices, non-preemptive.
 - **Preemptive** (`XTASK_PREEMPT`) — `time_slice/task/xtask_preempt.c`, N+1 linked-list multi-priority (grouped priority + CLZ lookup; delayable / sleepable / preemptible; precise WFI to the earliest deadline when idle); **finished & compilable.**
 
-The public surface is `core/include/mini_backend.h`. Business code and VFS should depend on this header only.
+`core/include/mini_backend.h` is an **internal portability layer**, not a public API: it only lets in-tree code (board / VFS / bus / core / system / net) be dispatched at compile time across the four backends. Application code should use the backend's native interface instead (xtask / mini-os / FreeRTOS / RT-Thread) — it is semantically complete and does not get flattened by a thin abstraction.
 
-Current `lib/` state: **mini-os (in-tree), FreeRTOS (v11.3.0), RT-Thread (v5.3.0), and ETL** are vendored; TinyUSB / lwIP are config-time FetchContent, and the rest (littlefs, FatFs, MultiButton, MCUBoot, coreMQTT, LVGL, u8g2, FlashDB, SFUD, EasyFlash, EasyLogger) are link-time FetchContent (`mini_tree_link_*`).
+Current `lib/` state: **mini-os (in-tree), FreeRTOS (v11.3.0), and RT-Thread (v5.3.0)** are vendored; TinyUSB / lwIP are config-time FetchContent, and the rest (littlefs, FatFs, MultiButton, MCUBoot, coreMQTT, LVGL, u8g2, FlashDB, SFUD, EasyFlash, EasyLogger) are link-time FetchContent (`mini_tree_link_*`).
 
 ---
 
@@ -86,7 +86,7 @@ The same business constants **must** be re-mapped when switching backends, or yo
 
 ## 5. Startup Differences
 
-| Backend | After `system_init_complete` |
+| Backend | After `mini_tree_start` |
 | :--- | :--- |
 | NULL | `for(;;) mini_tree_system_loop();` |
 | FreeRTOS | `vTaskStartScheduler();` |
@@ -121,5 +121,5 @@ Don't link or call RTOS scheduler entry points under a NULL configuration.
 ## Related Docs
 
 - [getting_started.md](getting_started.md) · [service_spec.md](service_spec.md)
-- [mini-os.md](mini-os.md) (mini-os kernel deep-dive) · [memory_footprint.md](memory_footprint.md) (four-backend memory benchmark)
+- [mini-os.md](../../lib/mini-os/docs/mini-os.md) (mini-os kernel deep-dive) · [memory_footprint.md](memory_footprint.md) (four-backend memory benchmark)
 - [design_decisions.md](design_decisions.md)

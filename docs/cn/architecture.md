@@ -1,5 +1,7 @@
 # mini_tree 架构总览
 
+> 启动代码请用 `mini_tree_init()` → 建对象 → `mini_tree_start()`；本文的分步流程是其内部实现，完整示例见 [getting_started.md §6.1](getting_started.md#61-csystem_inith)。
+
 > 当前中间件 shelf 的分层、启动、数据流与安全模型。不绑定厂商 SDK。
 
 | 项 | 内容 |
@@ -53,9 +55,10 @@
 ┌────────────────────────────▼────────────────────────────────┐
 │ 厂商 SDK / LL / 标准外设库 / ESP-IDF …（不在本仓库）           │
 └─────────────────────────────────────────────────────────────┘
+
 ```
 
-横向: core · interrupt · system_c|cpp · time_slice · can_hook · net · ui · tools
+横向: core · interrupt · system|cpp · time_slice · can_hook · net · ui · tools
 
 ### 1.1 层间契约
 
@@ -83,13 +86,13 @@ DTSI 中 `#include <厂商头>` → `cpp` 展开 → 属性写成整数 → VFS 
 | `core/` | 错误码、兼容宏、事件、日志 | `MINI_ERR_*`、`event_bus_*` |
 | `core/` | 锁/队列/任务/时间 | `mini_mutex_lock` |
 | `interrupt/` | VIRQ、上/下半部 | `interrupt_virtual_dispatch` |
-| `system_c`（`system_cpp` 仅 cmd） | 启动、WDT、scrubber、safe_state、task_manager；命令派发 | `mini_tree_pre_os_init` / `SystemCmd` |
+| `system`（`system` 仅 cmd） | 启动、WDT、scrubber、safe_state、task_manager；命令派发 | `mini_tree_pre_os_init` / `SystemCmd` |
 | `time_slice/` | 裸机调度 — 由 Kconfig 三态 choice (`XTASK_NONE` / `XTASK_COOP` / `XTASK_PREEMPT`) 选择; 协调式 (`xtask_coop.c`, 默认) 与抢占式 (`xtask_preempt.c`, N+1 多优先级) 二选一, 共用 `xtask.h` API; CMake + `#ifdef` 双重互斥; 仅 `OS_BARE` | `x_scheduler` / `x_task` |
 | `drivers/<chip>/` | 产品驱动（39 个，`{include,src}` 结构） | `DRIVER_REGISTER` / ioctl；dtc-lite 编译期 probe |
 | `can_hook/` | CAN 钩子扩展 | — |
 | `net/` | 网络协议栈胶水（MQTT 客户端 / PPP 网卡 / USB 网卡），经 lwIP + coreMQTT 等积木，只经 device/VFS 模型触硬件 | `mqtt_client_*`、`pppif_*`、`usbethif_*` |
 | `ui/`（**不在本仓**，在工程顶层） | UI 库胶水层（LVGL / u8g2 显示桥接），只经 device/VFS 模型（`DISPLAY_CMD_*`）触显示硬件 | `display_lvgl_flush_callback`、`display_u8g2_flush_frame_buffer` |
-| `lib/` + `cmake/*.cmake` | vendor：mini-os / FreeRTOS / RT-Thread / ETL；TinyUSB / lwIP 为配置期 FetchContent，其余积木链接期 FetchContent | OS 内核按 Kconfig；其余 `mini_tree_link_*`（见 [ecosystem.md](ecosystem.md)） |
+| `lib/` + `cmake/*.cmake` | vendor：mini-os / FreeRTOS / RT-Thread；TinyUSB / lwIP 为配置期 FetchContent，其余积木链接期 FetchContent | OS 内核按 Kconfig；其余 `mini_tree_link_*`（见 [ecosystem.md](ecosystem.md)） |
 
 ### 2.1 外设覆盖（当前）
 
@@ -106,14 +109,14 @@ DTSI 中 `#include <厂商头>` → `cpp` 展开 → 属性写成整数 → VFS 
 
 ## 3. 启动时序（两段式点火）
 
-### 3.1 C API（`system_c/include/system_init.h`）
+### 3.1 C API（`system/include/system_init.h`）
 
 | 阶段 | API | 典型工作 |
 | :---: | :--- | :--- |
 | 1 | `mini_tree_pre_os_init()` | 关全局中断、EventBus、safe_state、可选 WDT、`device_tree_init` |
 | — | （可选）业务/平台准备 | 静态配置、额外注册 |
 | 2 | `mini_tree_start_tasks()` | `board_driver_probe_all`、TWDT、Flash Scrubber |
-| 3 | `system_init_complete()` | 释放全局中断 |
+| 3 | `mini_tree_start()` | 释放全局中断 |
 | 4 | 调度或裸机循环 | `vTaskStartScheduler` / `rt_system_scheduler_start` / `mini_os_schedule_start` / `mini_tree_system_loop` |
 
 ### 3.2 Probe 协作

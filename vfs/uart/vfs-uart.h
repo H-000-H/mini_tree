@@ -1,20 +1,11 @@
 /**
- *@copyright SPDX-License-Identifier: Apache-2.0
- *@file vfs-uart.h
- *@brief vfs-uart 头文件
- *@author H-000-H
- *@details
- *   --------------------------------------------------------------------------
- *   UART VFS — UART 总线子系统 VFS 层
- *   架构位置: [VFS Layer (本文件)] → Bus Layer → HAL Layer
- *   职责: file_operations 挂载 + dev_lifecycle (互斥/引用计数) + DTS 解析; I/O 全走 bus 层。
- *   隔离: 本文件定义 UART_VFS_IMPL 可调 uart_bus API; 其他文件包含本头时 uart_bus 符号被 #pragma
- *GCC poison。 Driver 注册:
- *   - vfs_uart_priv: "mt-uart" (host)
- *   - uart_vfs:      "mt-uart-client" (client)
- *   @see bus/uart/uart_bus.h  bus 层接口
- *   @see bus/bus.h           通用总线框架
- *   --------------------------------------------------------------------------
+ * @file vfs-uart.h
+ * @author H-000-H
+ * @brief vfs-uart 头文件
+ * @note UART VFS — UART 总线子系统 VFS 层
+ * @note 架构位置: [VFS Layer (本文件)] → Bus Layer → HAL Layer
+ * @note 职责: file_operations 挂载 + dev_lifecycle (互斥/引用计数) + DTS 解析; I/O 全走 bus 层。
+ * @copyright SPDX-License-Identifier: Apache-2.0
  */
 
 #ifndef UART_VFS_H
@@ -26,21 +17,19 @@
 #include <stdint.h>
 
 #ifdef __cplusplus
-extern "C"
-{
+extern "C" {
 #endif
 
-#define UART_CMD_BASE MINI_MAGIC(UART)
+#define UART_CMD_BASE MINI_MAGIC_REGISTER(UART)
 #define UART_CMD_TRANSFER UART_CMD_BASE + 0x01
 #define UART_CMD_COUNT 1
 
 /** @brief UART 收发参数 (ioctl TRANSFER) */
-struct uart_transfer_arg
-{
-    const uint8_t* tx;     /**< 发送缓冲区 (可为 NULL) */
-    uint8_t*       rx;     /**< 接收缓冲区 (可为 NULL) */
-    size_t         tx_len; /**< 发送长度 */
-    size_t         rx_len; /**< 接收长度 */
+struct uart_transfer_arg {
+	const uint8_t *tx;     /**< 发送缓冲区 (可为 NULL) */
+	uint8_t	      *rx;     /**< 接收缓冲区 (可为 NULL) */
+	size_t	       tx_len; /**< 发送长度 */
+	size_t	       rx_len; /**< 接收长度 */
 };
 
 /**
@@ -48,14 +37,14 @@ struct uart_transfer_arg
  * @param[in] pdev 设备对象指针
  * @return 成功返回 MINI_OK, 失败返回负数错误码
  */
-mt_err_t uart_vfs_probe(struct device* pdev) MINI_WARN_UNUSED_RESULT;
+mt_err_t uart_vfs_probe(struct device *pdev) MINI_WARN_UNUSED_RESULT;
 
 /**
  * @brief UART Client 设备移除: 拒新 IO, 排空已有 IO, 注销 client, 释放池槽
  * @param[in] pdev 设备对象指针
  * @return 成功返回 MINI_OK, 失败返回负数错误码
  */
-mt_err_t uart_vfs_remove(struct device* pdev) MINI_WARN_UNUSED_RESULT;
+mt_err_t uart_vfs_remove(struct device *pdev) MINI_WARN_UNUSED_RESULT;
 
 #ifdef __cplusplus
 }

@@ -1,5 +1,7 @@
 # 设备树移植手册（集中版）
 
+> 启动代码请用 `mini_tree_init()` → 建对象 → `mini_tree_start()`；本文的分步流程是其内部实现，完整示例见 [getting_started.md §6.1](getting_started.md#61-csystem_inith)。
+
 > 把 mini_tree 中间件接到新 SoC / 新板级时，**设备树（DTS/DTSI）相关的全部步骤都收在这篇**，不再分散到 architecture / porting_guide / getting_started 各处。HAL 后端、OS 后端、CMake 总流程见文末"相关文档"。
 >
 > 本文所有示例均对照当前仓库真实机制（`tools/dtc-lite.py`、`board/dtsi/*`、`drivers/bmp280` 等）与当前 API 编写。
@@ -14,7 +16,7 @@
 
 ## 1. 为什么用设备树，以及它在这里怎么工作
 
-mini_tree 走 **Linux 式设备树**，但**不依赖内核 dtc**：自研 `tools/dtc-lite.py`（Lark 文法 + Transformer）在**编译期**把 `*.dts` / `*.dtsi` 解析成普通 C 静态表（`board_nodes.h`、`dt_config_gen.h`、`board_devtable.c`、`board_probe.c`）。
+mini_tree 走 **Linux 式设备树**，但**不依赖内核 dtc**：自研 `tools/dtc-lite.py`（手写词法 + 递归下降解析器）在**编译期**把 `*.dts` / `*.dtsi` 解析成普通 C 静态表（`board_nodes.h`、`dt_config_gen.h`、`board_devtable.c`、`board_probe.c`）。
 
 关键区别（与 Zephyr 等）：
 
@@ -31,7 +33,7 @@ board/dts/board.dts                ← 板级入口 (/dts-v1/; includes; / { } ;
         │
         │  ① C 预处理器（#include / #define / #ifdef，系统 cpp；dt-bindings 常量在此展开）
         ▼
-        │  ② Lark 解析 → AST（节点树、属性、&label 引用解析）
+        │  ② 递归下降解析 → AST（节点树、属性、&label 引用解析）
         ▼
         │  ③ Transformer 生成：
         ▼
@@ -287,17 +289,17 @@ struct bmp280_device {
 };
 
 /* 静态池：编译期固定大小，无运行时堆分配 */
-static struct bmp280_device s_bmp280_pool[BMP280_POOL_COUNT] MINI_ALIGNED(4);
-static uint8_t s_bmp280_used[BMP280_POOL_COUNT] MINI_ALIGNED(4);
+static struct bmp280_device bmp280_pool[BMP280_POOL_COUNT] MINI_ALIGNED(4);
+static uint8_t bmp280_used[BMP280_POOL_COUNT] MINI_ALIGNED(4);
 
 static struct bmp280_device* bmp280_claim(void)
 {
     for (int i = 0; i < BMP280_POOL_COUNT; i++)
     {
-        if (!s_bmp280_used[i])
+        if (!bmp280_used[i])
         {
-            s_bmp280_used[i] = 1u;
-            return &s_bmp280_pool[i];
+            bmp280_used[i] = 1u;
+            return &bmp280_pool[i];
         }
     }
     return NULL;
@@ -350,6 +352,7 @@ set(BOARD_DTS              ${MINI_TREE_BOARD_PORT}/board.dts)
 set(BOARD_DTSI_DIR         ${MINI_TREE_BOARD_PORT}/dtsi)   # 含 my_soc.dtsi
 # 若需厂商宏：
 # set(VENDOR_INC_DIRS      ${MINI_TREE_BOARD_PORT}/vendor_inc)
+
 ```
 
 | 变量 | 作用 |
@@ -393,7 +396,8 @@ set(BOARD_DTSI_DIR         ${MINI_TREE_BOARD_PORT}/dtsi)   # 含 my_soc.dtsi
 | Cortex-M | 已配 | **chosen TIM 显式覆盖**（`CHOSEN_SCHEDULER_TIM` 编译期判定，可用通用 TIM 换出 SysTick） |
 | RISC-V | **必配** | chosen TIM（mtime / SoC 定时器走普通 `tim` 节点），SysTick 路径编译剔除 |
 
-> **频率走 DTS**：SysTick 的 tick 频率取自 `/chosen` 的 `tick-rate`（`DTC_GEN_TICK_RATE_HZ`），CPU 主频取自 `/cpus/cpu@0` 的 `clock-frequency`（`DTC_GEN_CPU_CLOCK_HZ`）；`hal_systick` 仅写死寄存器基址（`HAL_SYSTICK_BASE`，默认 `0xE000E010`，可覆盖），不写死任何频率。RISC-V 板必须显式在 DTS 配 `scheduler-tim`，否则 `hal_systick_init` 返回 `MINI_ERR_NOTSUPP`，调度器不启动。
+> **频率走 DTS**：SysTick 的 tick 频率取自 `/chosen` 的 `tick-rate`（`DTC_GEN_TICK_RATE_HZ`），CPU 主频取自 `/cpus/cpu@0` 的 `clock-frequency`（`DTC_GEN_CPU_CLOCK_HZ`）；`hal_systick` 仅写死寄存器基址（`HAL_SYSTICK_BASE`，默认 `0xE000E010`，可覆盖），不写死任何频率。RISC-V 板必须显式在 DTS 配 `scheduler-tim`，否则 `hal_systick_init` 返回 `MINI_ERR_NOTSUPP`，
+`xscheduler_start()` 会把该错误码返回给调用方（此时调度器没有 tick 源，任务不会运行）。
 
 #### 9.2.1 SysTick 的 DTS 配置（无 VFS 层，靠 dtc-lite 宏注入）
 
@@ -472,7 +476,10 @@ int main(void)
 
     mini_tree_pre_os_init();          /* 框架静态初始化 */
     mini_tree_start_tasks();          /* probe 外设 + 启动框架任务 */
-    xscheduler_start();               /* 默认 SysTick；DTS 配 chosen 则显式覆盖走通用 TIM */
+    if (xscheduler_start() != MINI_OK) /* 默认 SysTick；DTS 配 chosen 则显式覆盖走通用 TIM */
+    {
+        /* 两个 tick 源都不可用：调度器无滴答，任务不会运行 */
+    }
 
     App_Led_register();               /* 注册应用任务 */
 
@@ -529,7 +536,7 @@ namespace App_Led
         static constexpr const char* kTag = "Led";
 
 #ifndef CONFIG_XTASK_PREEMPT
-        static x_task s_tcb;   // 协调式：静态 TCB
+        static x_task tcb;   // 协调式：静态 TCB
 #endif
     };
 } // namespace App_Led
@@ -547,13 +554,13 @@ namespace App_Led
 namespace App_Led
 {
 #ifndef CONFIG_XTASK_PREEMPT
-    x_task Led::s_tcb;   // 协调式 TCB 定义
+    x_task Led::tcb;   // 协调式 TCB 定义
 #endif
 
     Led& Led::get_instance()
     {
-        static Led s_instance;
-        return s_instance;
+        static Led instance;
+        return instance;
     }
 
     Led::Led()
@@ -600,7 +607,7 @@ namespace App_Led
             [](x_task* self) { get_instance().thread(self); }, nullptr);
 #else
         x_task_handle_t handle = xscheduler_task_create(
-            &s_tcb, kName,
+            &tcb, kName,
             [](x_task* self) { get_instance().thread(self); },
             kDelay);
 #endif
@@ -610,7 +617,7 @@ namespace App_Led
 ```
 
 > 要点：
-> - **回调必须返回 `void`**：`PT_BEGIN` / `PT_DELAY` 内部是无值 `return`，返回 `etl::optional` 之类的类型会编译失败。
+> - **回调必须返回 `void`**：`PT_BEGIN` / `PT_DELAY` 内部是无值 `return`，返回非 `void` 的类型会编译失败。
 > - 抢占式走 `x_scheduler_task_create(name, period_ms, priority, cb, param)`；协调式走 `xscheduler_task_create(&tcb, name, cb, period_ms)`，需要类内静态 TCB。
 > - 注册成功后由 `main` 启动调度器（`xscheduler_start()`），入口处逐个调用 `xxx::get_instance().thread_register()`。
 
@@ -629,7 +636,7 @@ namespace App_Led
 #define APP_LED_PERIOD_MS 500u
 
 void App_Led_register(void);          /* 任务注册入口（main 调用） */
-extern x_task g_led_task;             /* 静态 TCB（协调式需调用方分配） */
+extern x_task led_task;             /* 静态 TCB（协调式需调用方分配） */
 ```
 
 `led.c`（业务回调 + 注册，协调式 `XTASK_COOP`）：
@@ -642,10 +649,10 @@ extern x_task g_led_task;             /* 静态 TCB（协调式需调用方分�
 #include "system_log.h"
 #include "vfs-gpio.h"
 
-static const char* const s_kTag = "Led_Task";
-x_task g_led_task;                    /* 静态 TCB */
+static const char* const tag = "Led_Task";
+x_task led_task;                    /* 静态 TCB */
 
-static struct device* s_led_dev = NULL;
+static struct device* led_dev = NULL;
 
 /* 任务回调：每次到期翻转 LED（DTS 未配 led 节点时安全空转） */
 static void led_task_cb(x_task* self)
@@ -654,29 +661,29 @@ static void led_task_cb(x_task* self)
     int ret;
     MINI_IGNORE_RESULT(self);
 
-    if (s_led_dev == NULL)
+    if (led_dev == NULL)
     {
         struct device* pdev = device_find_by_label("led");
         if (IS_ERR_OR_NULL(pdev))
             return;
         if (device_open(pdev, NULL) != MINI_OK)
         {
-            MT_LOG_ERROR(s_kTag, "device_open(led) failed");
+            MT_LOG_ERROR(tag, "device_open(led) failed");
             return;
         }
-        s_led_dev = pdev;
+        led_dev = pdev;
     }
 
-    ret = device_ioctl(s_led_dev, GPIO_CMD_TOGGLE, &arg, sizeof(arg), 100);
+    ret = device_ioctl(led_dev, GPIO_CMD_TOGGLE, &arg, sizeof(arg), 100);
     if (ret != MINI_OK)
-        MT_LOG_ERROR(s_kTag, "device_ioctl(TOGGLE) failed: %d", ret);
+        MT_LOG_ERROR(tag, "device_ioctl(TOGGLE) failed: %d", ret);
 }
 
 /* 任务注册：协调式新签名（task, name, cb, period_ms） */
 void App_Led_register(void)
 {
-    if (xscheduler_task_create(&g_led_task, APP_LED_NAME, led_task_cb, APP_LED_PERIOD_MS) == 0)
-        MT_LOG_ERROR(s_kTag, "register failed");
+    if (xscheduler_task_create(&led_task, APP_LED_NAME, led_task_cb, APP_LED_PERIOD_MS) == 0)
+        MT_LOG_ERROR(tag, "register failed");
 }
 ```
 

@@ -30,11 +30,12 @@
 | Dependency | Purpose | Notes |
 | :--- | :--- | :--- |
 | CMake ≥ 3.16 | Build the static library | Ninja / Make either works |
-| Python 3 | genconfig, dtc-lite, gen_compile_db | — |
-| `lark` | dtc-lite parsing | `pip install lark` |
+| Python 3 | genconfig, dtc-lite, gen_magic_defs, gen_compile_db | — |
+| ~~`lark`~~ | ~~dtc-lite parsing~~ | **Removed**: dtc-lite now uses a hand-written recursive-descent parser and only needs the Python stdlib |
 | Built-in kconfiglib (`tools/_vendor/`) | menuconfig / guiconfig | Bundled in the repo, **no install needed**; both UIs in [tools_guide.md](../tools_guide.md) |
 | clang-format ≥ 15 / clang-tidy (optional) | Code style and naming checks | see [coding_style.md](coding_style.md) |
 | Platform toolchain + SDK | Real hardware | **Only** linked into the platform project, never into middleware public headers |
+| No third-party C++ library | Native `std::` only | `SystemCmd` and other C++ modules use the standard library; no ETL or other C++ template library is fetched. Avoid dynamic containers in embedded code. |
 
 ---
 
@@ -83,12 +84,12 @@ The root `CMakeLists.txt` runs the same logic during the configure stage (the ES
 | Multi-core | `CPU_CORES` | 1=single core; 2=AMP (mutex switches to atomic CAS; no separate switch) |
 | OS 后端 | `OS_BARE` / `OS_MINI_OS` / `OS_FREERTOS` / `OS_RTTHREAD` | runtime backend: bare-metal (cooperative / preemptive) / mini-os (in-tree, Cortex-M only) / FreeRTOS v11.3.0 / RT-Thread v5.3.0 |
 | the unified interface Capacity | `OS_BARE_MAX_QUEUES` (base queue count, +1 auto when EventBus on) / `OS_BARE_QUEUE_BUF_SZ` / `FREERTOS_HEAP_SIZE` / `RTT_HEAP_SIZE` | queue & heap RAM (backend-scoped) |
-| System | `SYSTEM` | master switch (default on); the system layer is pure C (`system_c/`) |
+| System | `SYSTEM` | master switch (default on); the system layer is pure C (`system/`) |
 | Log | `SYS_LOG_USE_MINI_LOG` / `SYS_LOG_USE_ESP` | `MT_LOG_*` backend (bundled mini-log / ESP-IDF esp_log) |
 | Board Features | `SYSTEM_WDT` / `SYSTEM_SCRUBBER` etc. | framework watchdog (on) / CRC scrubber (off), depends on `SYSTEM` |
 | Runtime | `EVENT_BUS` / `EVENT_BUS_*` / `MINI_MUTEX_POOL_SIZE` / `BOTTOM_HALF_QUEUE_DEPTH` | master switch + capacity |
 
-`SYSTEM` is an optional module **enabled by default**; `EVENT_BUS` and `SYSTEM_CMD` are **off by default**: turning off `SYSTEM` trims `system_c/` and EventBus together (the command module `system_cmd` follows `SYSTEM_CMD`); turning on `EVENT_BUS` adds the pub/sub bus while keeping the two-phase boot and watchdogs.
+`SYSTEM` is an optional module **enabled by default**; `EVENT_BUS` and `SYSTEM_CMD` are **off by default**: turning off `SYSTEM` trims `system/` and EventBus together (the command module `system_cmd` follows `SYSTEM_CMD`); turning on `EVENT_BUS` adds the pub/sub bus while keeping the two-phase boot and watchdogs.
 
 The repository's bundled `.config` uses common defaults: `OS_BARE` + `SYSTEM` + `SYSTEM_WDT` + `SYS_LOG_USE_MINI_LOG` (`EVENT_BUS` / `SYSTEM_CMD` / `SYSTEM_SCRUBBER` off).
 
@@ -125,7 +126,6 @@ set(VENDOR_INC_DIRS "${CUBE_INC};${HAL_INC}" CACHE STRING "" FORCE)
 | `BOARD_DTSI_DIR` | `PATH` | dtsi search directory |
 | `VENDOR_INC_DIRS` | `STRING` | vendor-header `-I` for dtc/cpp macro expansion |
 | `VENDOR_DEFINES` | `STRING` | extra `-D` (rarely used) |
-| ETL (`cmake/etl.cmake`) | — | **vendored in `lib/etl`** (include + cmake only); always linked by the root CMake (Fetch fallback if missing) |
 | Other open-source bricks | — | TinyUSB / lwIP are **config-time** FetchContent (root CMake directly `include`s their `cmake/*.cmake`); the rest (LVGL, u8g2, littlefs, FatFs, SFUD, coreMQTT, MCUBoot, MultiButton, EasyFlash, EasyLogger, FlashDB) use link-time FetchContent, enabled via `mini_tree_link_*`, fetching over the network on first use, see [ecosystem.md](ecosystem.md) |
 | `mini_tree_add_rust_crate` | — | optional; see `cmake/rust.cmake` |
 | `CONFIG_BUILD_DISASM` | Kconfig | adds a disassembly post-build step when enabled (`cmake/disasm.cmake`) |
@@ -135,7 +135,7 @@ Set `... CACHE ... FORCE` **before** `add_subdirectory(mini_tree)` to avoid lock
 The `mini_tree` target will:
 
 1. Run `genconfig.py`
-2. Run dtc-lite (scan `DRIVER_REGISTER` in vfs/bus/drivers and generate the compile-time probe table)
+2. Run dtc-lite (scan `DRIVER_REGISTER` in vfs/bus/drivers for the compile-time probe table) and `gen_magic_defs.py` (scan `MINI_MAGIC_REGISTER`, inject `-DMINI_IOTCAL_MAGIC_*`)
 3. Pick the unified interface / SYSTEM sources per `.config`; link the vendored kernels in `lib/` (mini-os / FreeRTOS v11.3.0 / RT-Thread v5.3.0)
 4. Config-time bricks (TinyUSB / lwIP) are directly `include`d by the root CMake via their `cmake/*.cmake`; the rest are enabled at link time by the product side via `mini_tree_link_*` (may fetch over the network on first use)
 
@@ -152,6 +152,8 @@ git clone -b espidf-branch https://github.com/H-000-H/mini_tree.git
 ```
 
 Alternatively, pull via the Espressif Component Registry: add `h-000-h/mini_tree: ">=1.2.0"` to `idf_component.yml`.
+
+**Both channels ship identical content and work right after download**: the `h-000-h/mini-tree` component on the registry is packaged from the very same source tree as the `esp` branch — files map one-to-one with what `git clone -b espidf-branch` gives you, the only difference being that packaging drops the RTOS kernels (FreeRTOS / RT-Thread / mini-os) and FetchContent deps that ESP-IDF already provides, per `files.exclude` in `idf_component.yml`. So whichever path you take, no extra porting and no missing board-level files are required.
 
 ---
 
@@ -181,27 +183,29 @@ int main(void)
 {
     /* platform: clocks, heap, console … */
 
-    mini_tree_pre_os_init();
-    /* optional: static init of business services */
+    mini_tree_init();          /* pre-init -> driver probe -> framework tasks; EventBus open, scheduler not started yet */
 
-    mini_tree_start_tasks();   /* probe + framework tasks */
-    /* optional: create business tasks via mini_task_create */
+    /* create your objects and call event_bus_subscribe() here (objects first, scheduler last) */
 
-    system_init_complete();
+    /* Pick one:
+     * 1) Let the framework start the backend scheduler / bare-metal super-loop (does not return): */
+    mini_tree_start_with_schedule();
 
-#if defined(CONFIG_OS_BARE)
-    for (;;)
-        mini_tree_system_loop();
-#elif defined(CONFIG_OS_MINI_OS)
-    mini_os_schedule_start();
-#elif defined(CONFIG_OS_FREERTOS)
-    vTaskStartScheduler();
-#elif defined(CONFIG_OS_RTTHREAD)
-    rt_system_scheduler_start();
-#endif
+    /* 2) Or finalize & unmask IRQs and return, then start scheduling / own while(1) yourself:
+     * mini_tree_start();
+     * vTaskStartScheduler(); // or mini_scheduler_start() / bare-metal while(1) { mini_tree_system_loop(); }
+     */
     return 0;
 }
 ```
+
+> - `mini_tree_start_with_schedule()`: posts `EVENT_SYS_READY`, seals `EventBus`, and starts scheduling
+>   automatically — invoking `mini_scheduler_start()` on OS backends (atomically unmasking IRQs on first
+>   thread switch; on ESP-IDF `app_main` is already a task so it unmasks IRQs and returns), or starting
+>   the `xtask` tick source (unless `XTASK_NONE` is selected), unmasking IRQs, and running
+>   `mini_tree_system_loop()` on bare metal.
+> - `mini_tree_start()`: seals `EventBus`, unmasks global IRQs, and returns so you can start the
+>   scheduler or write your own `while(1)` loop yourself.
 
 > The system layer is pure C; the ignition functions above are all `extern "C"`, so C++ projects call the same C API directly (except the command infra `SystemCmd`, which stays C++).
 
@@ -220,7 +224,7 @@ Phase meanings are in [architecture.md §3](architecture.md#3-startup-sequence-t
 
 1. Open the **mini_tree repository root** in your editor (not just a subfolder).
 2. Make sure the root `compile_flags.txt` exists, and **delete** any `compile_flags.txt` inside subdirectories.
-3. ETL headers: already under `lib/etl`; clangd can use the root `compile_flags.txt` (which contains `-Ilib/etl/include`).
+3. Magic numbers are injected as `-DMINI_IOTCAL_MAGIC_*` at configure time; regenerate `compile_commands.json` after configuring so clangd sees them.
 4. If you need `compile_commands.json`, generate it by running `python3 tools/gen_compile_db.py` at the mini_tree root (covers `.c/.cpp` sources and `.h/.hpp` header entries; a parent-project configure will not clobber it).
 5. Command palette: `Clangd: Restart language server`.
 

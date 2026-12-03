@@ -52,7 +52,7 @@
 | :--- | :--- |
 | **几乎无法干净集成** | 无第一公民 CMake；`BOARD_DTS` / genconfig / dtc-lite / `ide/stubs` 工作流都要手工或旁路脚本搬进工程 |
 | **跳转与索引弱** | 相对 clangd / CLion 差一截；不做自动化时 Include/文件列表极易漂 |
-| **C++ 支持差** | `SystemCmd`、ETL、现代方言体验弱 |
+| **C++ 支持差** | `SystemCmd`、现代方言体验弱 |
 | **AI 集成度差** | 与 Cursor / Qoder 多文件理解工作流不兼容 |
 | **工程文件难协作** | `.uvprojx` 易冲突、难 diff |
 

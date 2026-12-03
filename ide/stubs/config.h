@@ -1,17 +1,11 @@
 /**
- *@copyright SPDX-License-Identifier: Apache-2.0
- *@file config.h
- *@brief config 头文件
- *@author H-000-H
- *@details
- *   IDE-only stub — 无构建树时的 clangd 兜底默认值。
- *   角色定位（非 ESP 平台 CH32V307 / STM32 等亦共用此文件）:
- *   - 有构建树: #include "config.h" 由构建 include 顺序优先命中真实头
- *   (非 ESP: KCONFIG_GEN_DIR 由 genconfig.py 生成; ESP: 转发 sdkconfig.h),
- *   clangd 拿到真实 CONFIG_*。
- *   - 无构建树: 仅靠本文件兜底, 值须与 mini_tree/.config 尽量同步, 否则
- *   会出现 P9 (ide/stubs 与 real 头不同步 → clangd 误报) 已知问题。
- *   本文件由 CMake configure 钩子自动再生的计划见 roadmap T5。
+ * @file config.h
+ * @author H-000-H
+ * @brief config 头文件
+ * @note IDE-only stub — 无构建树时的 clangd 兜底默认值。
+ * @note 角色定位（非 ESP 平台 CH32V307 / STM32 等亦共用此文件）:
+ * @note - 有构建树: #include "config.h" 由构建 include 顺序优先命中真实头
+ * @copyright SPDX-License-Identifier: Apache-2.0
  */
 
 #ifndef KCONFIG_CONFIG_H
@@ -31,19 +25,33 @@
 #define CONFIG_MINI_LOG_DEFAULT_ALIGIN 4
 #define CONFIG_MINI_LOG_MAGIC 4
 #define CONFIG_SYSTEM 1
+#define CONFIG_SYSTEM_BOOTLOOP_THRESHOLD 5
 #define CONFIG_USB 1
-#define CONFIG_VIRQ 1
+#define CONFIG_BOTTOM_HALF 1
+#define CONFIG_BOTTOM_HALF_PRIO_LEVELS 8
 #define CONFIG_SYSTEM_WDT 1
+#define CONFIG_SYSTEM_IWDG_TIMEOUT_MS 8000
+#define CONFIG_SYSTEM_TWDT_TIMEOUT_MS 3000
 #define CONFIG_OS_BARE_MAX_QUEUES 0
 #define CONFIG_OS_BARE_QUEUE_BUF_SZ 2048
 #define CONFIG_EVENT_BUS_QUEUE_LEN 64
 #define CONFIG_EVENT_BUS_MAX_SUBSCRIBERS 24
 #define CONFIG_EVENT_BUS_DISPATCH_STACK 2048
-#define CONFIG_BOTTOM_HALF_QUEUE_DEPTH 16
+#define CONFIG_EVENT_BUS_DISPATCH_PRIO 20
+#define CONFIG_EVENT_BUS_STOP_WAIT_MS 500
+#define CONFIG_BOTTOM_HALF_TASK_STACK_SIZE 2048
+#define CONFIG_BOTTOM_HALF_TASK_PRIO 1
 #ifndef CONFIG_OS_MUTEX_POOL_SIZE
 #define CONFIG_OS_MUTEX_POOL_SIZE 24
 #endif
+#ifndef CONFIG_OS_SEM_POOL_SIZE
+#define CONFIG_OS_SEM_POOL_SIZE 4
+#endif
+#define CONFIG_OS_LOCK_TIMEOUT_DEFAULT_MS 100
 #define CONFIG_BOARD_STACK_MONITOR_MAX_TASKS 8
+#define CONFIG_BOARD_STACK_ALARM_RATIO 15
+#define CONFIG_BOARD_CONFIG_STORE_MAX_ENTRIES 8
+#define CONFIG_BOARD_CONFIG_STORE_BLOB_MAX 4096
 #define CONFIG_COMPILER_GNU_EXTENSIONS 1
 #define CONFIG_COMPILER_WARN_UNUSED_RESULT 1
 /* CONFIG_DEVICE_WARN_UNUSED_RESULT off by default (app-layer relaxed, mirror .config) */

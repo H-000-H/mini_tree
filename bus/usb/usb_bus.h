@@ -1,19 +1,9 @@
 /**
- *@copyright SPDX-License-Identifier: Apache-2.0
- *@file usb_bus.h
- *@brief usb bus 头文件
- *@author H-000-H
- *@details
- *   --------------------------------------------------------------------------
- *   USB BUS — USB 总线子系统 bus 层
- *   架构: VFS → [Bus (本文件)] → HAL(基建) + TinyUSB(协议/端点)
- *   职责: host/client 池 + atomic ref_count + controller_ops +
- *   CDC/ECM/HID 分类 I/O; TinyUSB 经 usb_tusb_port 调用 (与 mini_tree 后端隔离)
- *   隔离: 未定义 USB_BUS_IMPL 时 #pragma GCC poison 禁止外部调本层符号;
- *   允许 config 类型供 VFS 填充, 强制走 usb_bus API
- *   引用计数: host->ref_count atomic, register +1/unregister -1, deinit >0 返回 BUSY
- *   @see bus/bus.h  通用总线框架
- *   --------------------------------------------------------------------------
+ * @file usb_bus.h
+ * @author H-000-H
+ * @brief USB 总线 bus 层: host/client 池 + CDC/ECM/HID 分类 I/O
+ * @note  隔离: 未定义 USB_BUS_IMPL 时 poison 禁止外部调本层符号
+ * @copyright SPDX-License-Identifier: Apache-2.0
  */
 
 #ifndef USB_BUS_H
@@ -25,19 +15,17 @@
 #include <stdint.h>
 
 #ifdef __cplusplus
-extern "C"
-{
+extern "C" {
 #endif
 
 struct device;
 struct usb_bus_client;
 
 /** @brief USB class 客户端类型 (与 DTS compatible 对应) */
-enum usb_client_class
-{
-    USB_CLIENT_CDC = 0, /**< CDC ACM 虚拟串口 */
-    USB_CLIENT_ECM = 1, /**< CDC-ECM 虚拟网卡 */
-    USB_CLIENT_HID = 2, /**< HID */
+enum usb_client_class {
+	USB_CLIENT_CDC = 0, /**< CDC ACM 虚拟串口 */
+	USB_CLIENT_ECM = 1, /**< CDC-ECM 虚拟网卡 */
+	USB_CLIENT_HID = 2, /**< HID */
 };
 
 /* -------------------------------------------------------------------------- */
@@ -49,13 +37,14 @@ enum usb_client_class
  * @param[in] cfg host 配置
  * @return MINI_OK 或 MINI_ERR_*
  */
-mt_err_t usb_bus_host_init(struct device* pdev, const struct hal_usb_bus_config* cfg) MINI_WARN_UNUSED_RESULT;
+mt_err_t usb_bus_host_init(struct device		   *pdev,
+			   const struct hal_usb_bus_config *cfg) MINI_WARN_UNUSED_RESULT;
 /**
  * @brief USB host 反初始化 (仍有 client 引用时返回 BUSY)
  * @param[in] pdev controller device (host)
  * @return MINI_OK / MINI_ERR_BUSY / MINI_ERR_*
  */
-mt_err_t usb_bus_host_deinit(struct device* pdev) MINI_WARN_UNUSED_RESULT;
+mt_err_t usb_bus_host_deinit(struct device *pdev) MINI_WARN_UNUSED_RESULT;
 
 /* -------------------------------------------------------------------------- */
 /* Client API (VFS 层调用) */
@@ -67,25 +56,26 @@ mt_err_t usb_bus_host_deinit(struct device* pdev) MINI_WARN_UNUSED_RESULT;
  * @param[out] out 输出 client 句柄
  * @return MINI_OK 或 MINI_ERR_*
  */
-mt_err_t usb_bus_client_register(struct device* pdev, enum usb_client_class cls, struct usb_bus_client** out) MINI_WARN_UNUSED_RESULT;
+mt_err_t usb_bus_client_register(struct device *pdev, enum usb_client_class cls,
+				 struct usb_bus_client **out) MINI_WARN_UNUSED_RESULT;
 /**
  * @brief 注销 USB class client, ref_count -1
  * @param[in] pdev client device
  */
-void usb_bus_client_unregister(struct device* pdev);
+void usb_bus_client_unregister(struct device *pdev);
 
 /**
  * @brief 打开 client (幂等)
  * @param[in] pdev client device
  * @return MINI_OK 或 MINI_ERR_*
  */
-mt_err_t usb_bus_open(struct device* pdev) MINI_WARN_UNUSED_RESULT;
+mt_err_t usb_bus_open(struct device *pdev) MINI_WARN_UNUSED_RESULT;
 /**
  * @brief 关闭 client (幂等)
  * @param[in] pdev client device
  * @return MINI_OK 或 MINI_ERR_*
  */
-mt_err_t usb_bus_close(struct device* pdev) MINI_WARN_UNUSED_RESULT;
+mt_err_t usb_bus_close(struct device *pdev) MINI_WARN_UNUSED_RESULT;
 
 /**
  * @brief 解析传输路径 (AUTO/POLL/DMA)
@@ -93,7 +83,8 @@ mt_err_t usb_bus_close(struct device* pdev) MINI_WARN_UNUSED_RESULT;
  * @param[in] xfer_mode HAL_USB_XFER_*
  * @return HAL_USB_XFER_POLL / HAL_USB_XFER_DMA, 或负数 MINI_ERR_*
  */
-mt_err_t usb_bus_resolve_xfer_mode(struct device* client_or_host, uint32_t xfer_mode) MINI_WARN_UNUSED_RESULT;
+mt_err_t usb_bus_resolve_xfer_mode(struct device *client_or_host,
+				   uint32_t	  xfer_mode) MINI_WARN_UNUSED_RESULT;
 
 /**
  * @brief 推进 TinyUSB 事件队列 (主循环或调度任务周期调用)
@@ -109,7 +100,8 @@ void usb_bus_task(void);
  * @param[in] xfer_mode HAL_USB_XFER_*
  * @return 已写字节数, 或负数 MINI_ERR_*
  */
-int usb_bus_cdc_write(struct device* pdev, const void* buf, size_t len, uint32_t timeout_ms, uint32_t xfer_mode) MINI_WARN_UNUSED_RESULT;
+int usb_bus_cdc_write(struct device *pdev, const void *buf, size_t len, uint32_t timeout_ms,
+		      uint32_t xfer_mode) MINI_WARN_UNUSED_RESULT;
 /**
  * @brief CDC ACM 读
  * @param[in] pdev client device
@@ -119,7 +111,8 @@ int usb_bus_cdc_write(struct device* pdev, const void* buf, size_t len, uint32_t
  * @param[in] xfer_mode HAL_USB_XFER_*
  * @return 已读字节数, 或负数 MINI_ERR_*
  */
-int usb_bus_cdc_read(struct device* pdev, void* buf, size_t len, uint32_t timeout_ms, uint32_t xfer_mode) MINI_WARN_UNUSED_RESULT;
+int usb_bus_cdc_read(struct device *pdev, void *buf, size_t len, uint32_t timeout_ms,
+		     uint32_t xfer_mode) MINI_WARN_UNUSED_RESULT;
 
 /**
  * @brief CDC-ECM 发送一帧
@@ -130,7 +123,8 @@ int usb_bus_cdc_read(struct device* pdev, void* buf, size_t len, uint32_t timeou
  * @param[in] xfer_mode HAL_USB_XFER_*
  * @return 帧长或 MINI_ERR_*
  */
-int usb_bus_ecm_write(struct device* pdev, const void* frame, size_t len, uint32_t timeout_ms, uint32_t xfer_mode) MINI_WARN_UNUSED_RESULT;
+int usb_bus_ecm_write(struct device *pdev, const void *frame, size_t len, uint32_t timeout_ms,
+		      uint32_t xfer_mode) MINI_WARN_UNUSED_RESULT;
 /**
  * @brief CDC-ECM 接收一帧
  * @param[in] pdev client device
@@ -140,7 +134,8 @@ int usb_bus_ecm_write(struct device* pdev, const void* frame, size_t len, uint32
  * @param[in] xfer_mode HAL_USB_XFER_*
  * @return 帧长 / 0(无数据且非阻塞) / 负数 MINI_ERR_*
  */
-int usb_bus_ecm_read(struct device* pdev, void* frame, size_t len, uint32_t timeout_ms, uint32_t xfer_mode) MINI_WARN_UNUSED_RESULT;
+int usb_bus_ecm_read(struct device *pdev, void *frame, size_t len, uint32_t timeout_ms,
+		     uint32_t xfer_mode) MINI_WARN_UNUSED_RESULT;
 
 /**
  * @brief HID 发送 report
@@ -151,7 +146,8 @@ int usb_bus_ecm_read(struct device* pdev, void* frame, size_t len, uint32_t time
  * @param[in] xfer_mode HAL_USB_XFER_*
  * @return 已发字节数或 MINI_ERR_*
  */
-int usb_bus_hid_write(struct device* pdev, const void* report, size_t len, uint32_t timeout_ms, uint32_t xfer_mode) MINI_WARN_UNUSED_RESULT;
+int usb_bus_hid_write(struct device *pdev, const void *report, size_t len, uint32_t timeout_ms,
+		      uint32_t xfer_mode) MINI_WARN_UNUSED_RESULT;
 
 #ifdef __cplusplus
 }

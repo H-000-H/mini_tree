@@ -30,15 +30,14 @@ python3 tools/dtc-lite.py <board.dts> <output_dir> [driver_source_dirs...] [-I <
 
 ### 依赖
 
-```bash
-pip install lark
-```
+**无第三方依赖**：`dtc_lite` 自带手写递归下降解析器，只用 Python 标准库（`re` / `typing` / `pathlib`）。
+历史上依赖的 `lark` 已移除，无需 `pip install`。
 
 ### 包结构（`tools/dtc_lite/`）/ Package Layout (`tools/dtc_lite/`)
 
 | 模块 / Module | 职责 / Responsibility |
 | :--- | :--- |
-| `grammar.py` | Lark 文法 / Lark grammar |
+| `grammar.py` | 词法/常量表达式求值 / Tokenizer & C constant-expression evaluator |
 | `parser.py` | parse tree → AST |
 | `dts_ast.py` | `DtsNode` / `DtsProperty` |
 | `compiler.py` | `#include`、overlay 合并、驱动扫描 / `#include`, overlay merging, driver scan |
@@ -49,6 +48,16 @@ pip install lark
 ### 输出（常见）/ Outputs (Typical)
 
 编写契约见 [driver_guide.md](../driver_guide.md)。
+
+### 1.1 `gen_magic_defs.py` / 魔数生成器
+
+扫描注册目录里的 `MINI_MAGIC_REGISTER(NAME[, GROUP])`，在 configure 期生成 CMake `-D` 定义
+（`MINI_IOTCAL_MAGIC_<NAME>=<value>`）。数值用注册点文件路径的 ASCII 折叠值作高位、组内号作低字节，
+冲突自动消解；不生成头文件。
+
+```bash
+python3 tools/gen_magic_defs.py vfs drivers --root . --output build/generated/magic/mini_magic_defs.cmake
+```
 See [driver_guide.md](../driver_guide.md) for the authoring contract.
 
 ## 2. gen_compile_db.py / gen_compile_db.py
@@ -113,8 +122,8 @@ python tools/_vendor/guiconfig.py Kconfig.non_esp   # 从仓库根运行, 读写
 #define SYSTEM_SCRUBBER_IMAGE_LEN    0U
 ```
 
-链接后跑 `tools/post_build_crc.py <firmware.bin> <头文件>` 会同时刷新 CRC 基线**与镜像长度** `SYSTEM_SCRUBBER_IMAGE_LEN`（校验必须 CRC 与长度同源）。
-After linking, `tools/post_build_crc.py <firmware.bin> <header>` refreshes both the CRC baseline **and** the image length `SYSTEM_SCRUBBER_IMAGE_LEN` (CRC and length must come from the same artifact).
+链接后跑 `tools/post_build_crc.py --input <firmware.bin> --output <头文件>` 会同时刷新 CRC 基线**与镜像长度** `SYSTEM_SCRUBBER_IMAGE_LEN`（校验必须 CRC 与长度同源）。
+After linking, `tools/post_build_crc.py --input <firmware.bin> --output <header>` refreshes both the CRC baseline **and** the image length `SYSTEM_SCRUBBER_IMAGE_LEN` (CRC and length must come from the same artifact).
 
 ## 6. 与 CMake 的关系
 
@@ -122,7 +131,8 @@ After linking, `tools/post_build_crc.py <firmware.bin> <header>` refreshes both 
 The root `CMakeLists.txt` automatically, when building `mini_tree`:
 
 1. 调用 genconfig / invokes genconfig
-2. 调用 dtc-lite（并传入 vfs/bus/drivers 扫描路径）/ invokes dtc-lite (passing the vfs/bus/drivers scan paths)
+2. 调用 dtc-lite（扫描 `DRIVER_REGISTER`）/ invokes dtc-lite (scanning `DRIVER_REGISTER`)
+3. 调用 `gen_magic_defs.py`（扫描 `MINI_MAGIC_REGISTER` 并注入 `-D` 定义）/ invokes `gen_magic_defs.py` (scanning `MINI_MAGIC_REGISTER` and injecting `-D` definitions)
 3. 拷贝 scrubber stub / copies the scrubber stub
 
 手动跑工具主要用于调试生成物或 IDE 预生成（如 `gen_compile_db.py`）。

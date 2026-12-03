@@ -10,9 +10,6 @@
                              [--define FIRMWARE_CRC_BASELINE]
                              [--algo crc32]
 
-    # 传统 ESP-IDF 兼容模式 (位置参数):
-    python post_build_crc.py firmware.bin system_scrubber_crc_gen.h
-
 输出示例 (system_scrubber_crc_gen.h):
     #ifndef SYSTEM_SCRUBBER_CRC_BASELINE
     #define SYSTEM_SCRUBBER_CRC_BASELINE 0xA1B2C3D4
@@ -106,19 +103,14 @@ def _write_new_header(path: Path, define_name: str, crc_hex: str, fw_path: Path,
 
 
 def _replace_len_in_file(path: Path, len_define: str, size: int) -> Optional[str]:
-    """就地刷新长度宏; 宏不存在时追加 (兼容只写了 CRC 宏的旧头文件)"""
+    """就地刷新长度宏; 宏不存在时返回 None (由调用方重建头文件)."""
     if not path.exists():
         return None
     content: str = path.read_text(encoding="utf-8")
     pattern: str = rf'(#define\s+{re.escape(len_define)}\s+)\d+U?'
-    new_content: str
-    count: int
     new_content, count = re.subn(pattern, rf'\g<1>{size}U', content)
     if count == 0:
-        new_content = content.rstrip("\n") + (
-            f"\n#ifndef {len_define}\n#define {len_define} {size}U\n"
-            f"#endif /* {len_define} */\n"
-        )
+        return None
     _atomic_write(path, new_content)
     return len_define
 
@@ -139,14 +131,10 @@ def main() -> None:
         "--len-define", default="SYSTEM_SCRUBBER_IMAGE_LEN",
         help="C macro name for the input length (default: SYSTEM_SCRUBBER_IMAGE_LEN)",
     )
-    # 位置参数: 兼容旧版 ESP-IDF 用法
-    parser.add_argument("pos_input", nargs="?", type=Path, help=argparse.SUPPRESS)
-    parser.add_argument("pos_output", nargs="?", type=Path, help=argparse.SUPPRESS)
-
     args = parser.parse_args()
 
-    fw_path: Optional[Path] = args.input or args.pos_input
-    out_path: Optional[Path] = args.output or args.pos_output
+    fw_path: Optional[Path] = args.input
+    out_path: Optional[Path] = args.output
     define_name: str = args.define
     len_define: str = args.len_define
     algo: str = args.algo
@@ -183,11 +171,16 @@ def main() -> None:
     replaced: Optional[str] = _replace_in_file(out_path, define_name, crc_hex)
     if replaced is not None:
         replaced_len: Optional[str] = _replace_len_in_file(out_path, len_define, size)
+        if replaced_len is not None:
+            print(
+                f"CRC updated in {out_path}: {replaced} = {crc_hex}, "
+                f"{replaced_len} = {size} ({size} bytes)"
+            )
+            return
         print(
-            f"CRC updated in {out_path}: {replaced} = {crc_hex}, "
-            f"{replaced_len} = {size} ({size} bytes)"
+            f"WARNING: {len_define} missing in {out_path}; rewriting header",
+            file=sys.stderr,
         )
-        return
 
     # 不存在 → 写全新头文件
     _write_new_header(out_path, define_name, crc_hex, fw_path, algo, len_define)

@@ -14,7 +14,12 @@ find_package(Python3 REQUIRED COMPONENTS Interpreter)
 
 # USB 软编码：对齐 Kconfig 语义 — .config 显式 "CONFIG_USB=y" 才编入；
 # 未置位或 "# CONFIG_USB is not set" 时不编入（对齐 Kconfig default n）
-file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/../.config" CONFIG_USB_ON REGEX "^CONFIG_USB=y$")
+if(DEFINED MINI_TREE_DOTCONFIG)
+    set(_BOARD_DOTCONFIG "${MINI_TREE_DOTCONFIG}")
+else()
+    set(_BOARD_DOTCONFIG "${CMAKE_CURRENT_SOURCE_DIR}/../.config")
+endif()
+file(STRINGS "${_BOARD_DOTCONFIG}" CONFIG_USB_ON REGEX "^CONFIG_USB=y$")
 if(CONFIG_USB_ON)
     set(USB_DTC_SCAN_DIRS
         "${CMAKE_CURRENT_SOURCE_DIR}/../bus/usb"
@@ -50,30 +55,39 @@ file(GLOB BOARD_PRODUCT_DRV_SRC_DIRS LIST_DIRECTORIES true
 file(GLOB BOARD_PRODUCT_DRV_SRCS
     "${CMAKE_CURRENT_SOURCE_DIR}/../drivers/*/src/*.c")
 
+include("${PROJECT_SOURCE_DIR}/cmake/mini_tree_scan.cmake")
+mini_tree_register_scan(
+    DIRS
+        "${CMAKE_CURRENT_SOURCE_DIR}/../drivers"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../vfs/spi"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../vfs/gpio"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../vfs/uart"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../vfs/i2c"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../vfs/tim"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../vfs/adc"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../vfs/dac"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../bus/spi"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../bus/uart"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../bus/i2c"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../bus/can"
+        ${USB_DTC_SCAN_DIRS}
+        "${CMAKE_CURRENT_SOURCE_DIR}/../bus/i2s"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../vfs/can"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../vfs/rtc"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../vfs/iwdg"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../vfs/wwdg"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../vfs/i2s"
+)
+mini_tree_collect_scan(_DTC_SCAN_DIRS _DTC_SCAN_FILES _DTC_SCAN_DEPS)
+mini_tree_generate_magic_defs(MINI_MAGIC_DEFINITIONS "${Python3_EXECUTABLE}")
+
 add_custom_command(
     OUTPUT  ${GENERATED_BOARD_SRCS} ${GENERATED_BOARD_HDRS}
     COMMAND ${Python3_EXECUTABLE}
             "${DTC_LITE}" "${BOARD_DTS}" "${GENERATED_BOARD_DIR}"
-            "${CMAKE_CURRENT_SOURCE_DIR}/../vfs/spi"
-            "${CMAKE_CURRENT_SOURCE_DIR}/../vfs/gpio"
-            "${CMAKE_CURRENT_SOURCE_DIR}/../vfs/uart"
-            "${CMAKE_CURRENT_SOURCE_DIR}/../vfs/i2c"
-            "${CMAKE_CURRENT_SOURCE_DIR}/../vfs/tim"
-            "${CMAKE_CURRENT_SOURCE_DIR}/../vfs/adc"
-            "${CMAKE_CURRENT_SOURCE_DIR}/../vfs/dac"
-            "${CMAKE_CURRENT_SOURCE_DIR}/../bus/spi"
-            "${CMAKE_CURRENT_SOURCE_DIR}/../bus/uart"
-            "${CMAKE_CURRENT_SOURCE_DIR}/../bus/i2c"
-            "${CMAKE_CURRENT_SOURCE_DIR}/../bus/can"
-            ${USB_DTC_SCAN_DIRS}
-            "${CMAKE_CURRENT_SOURCE_DIR}/../bus/i2s"
-            "${CMAKE_CURRENT_SOURCE_DIR}/../vfs/can"
-            "${CMAKE_CURRENT_SOURCE_DIR}/../vfs/rtc"
-            "${CMAKE_CURRENT_SOURCE_DIR}/../vfs/iwdg"
-            "${CMAKE_CURRENT_SOURCE_DIR}/../vfs/wwdg"
-            "${CMAKE_CURRENT_SOURCE_DIR}/../vfs/i2s"
-            ${BOARD_PRODUCT_DRV_SRC_DIRS}
+            ${_DTC_SCAN_DIRS}
     DEPENDS
+        ${_DTC_SCAN_DEPS}
         "${BOARD_DTS}"
         ${BOARD_DTSI_FILES}
         ${BOARD_PRODUCT_DRV_SRCS}
@@ -109,6 +123,10 @@ target_include_directories(board
     PRIVATE
         "${PROJECT_SOURCE_DIR}/core/include"
         "${PROJECT_SOURCE_DIR}/mini-log/inc"
+)
+
+target_compile_definitions(board PUBLIC
+    ${MINI_MAGIC_DEFINITIONS}
 )
 
 target_link_libraries(board

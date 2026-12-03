@@ -91,7 +91,7 @@ return ret;
 | `pre_os_init` 之前 | 仅平台极早期（时钟） |
 | `pre_os` 后、`start_tasks` 前 | 静态服务构造、无依赖 probe 的准备 |
 | `start_tasks` 后 | 依赖已 probe 设备的业务、`device_find` |
-| `system_init_complete` 后 | 允许中断；再启动调度器 |
+| `mini_tree_start` 后 | 允许中断；再启动调度器 |
 
 ---
 

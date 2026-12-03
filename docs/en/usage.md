@@ -1,5 +1,7 @@
 # mini_tree Usage Manual
 
+> Boot with `mini_tree_init()` → create objects → `mini_tree_start()`; the step-by-step flow in this document is the implementation behind those calls. Full example: [getting_started.md §6.1](getting_started.md#61-csystem_inith).
+
 > Master entry point: terminology, reading paths, and the document map. For step-by-step tasks, see the topic docs in this folder; for architecture details, see [architecture.md](architecture.md).
 
 | Item | Content |
@@ -37,7 +39,7 @@
 | **VIRQ** | virtual IRQ number + top/bottom halves | `interrupt/` |
 | **status / MINI_ERR_*** | unified error codes | `core/include/status.h` |
 | **Brick** | optional open-source capability block (GUI/network/FS…) | [ecosystem.md](ecosystem.md); `mini_tree_link_*` |
-| **vendor / Fetch** | only mini-os / FreeRTOS / RT-Thread / ETL live permanently in `lib/`; TinyUSB / lwIP are config-time FetchContent, the rest link-time | [ecosystem.md](ecosystem.md) §0 |
+| **vendor / Fetch** | only mini-os / FreeRTOS / RT-Thread live permanently in `lib/`; TinyUSB / lwIP are config-time FetchContent, the rest link-time | [ecosystem.md](ecosystem.md) §0 |
 | **two-phase ignition** | pre-os → start-tasks → complete → scheduler | `system_init.h` |
 
 ---
@@ -77,7 +79,7 @@
 | `core` / `interrupt` / `system_*` | runtime infrastructure | OS backends may pull kernels from `lib/` |
 | `tools` | dtc-lite, genconfig, gen_compile_db, menuconfig | No |
 | `ide/stubs` | clangd placeholder headers without a build | No |
-| `lib/` | vendored: mini-os / FreeRTOS / RT-Thread / ETL; TinyUSB / lwIP at config time, the rest at link time | Open-source bricks, see [ecosystem.md](ecosystem.md) |
+| `lib/` | vendored: mini-os / FreeRTOS / RT-Thread; TinyUSB / lwIP at config time, the rest at link time | Open-source bricks, see [ecosystem.md](ecosystem.md) |
 
 ---
 
@@ -117,7 +119,7 @@ One two-phase ignition:
 mini_tree_pre_os_init()
   → (business/platform optional prep)
 mini_tree_start_tasks()      // includes board_driver_probe_all
-system_init_complete()
+mini_tree_start()
   → vTaskStartScheduler / rt_system_scheduler_start / mini_os_schedule_start / mini_tree_system_loop (bare-metal)
 ```
 

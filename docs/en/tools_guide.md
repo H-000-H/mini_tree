@@ -17,15 +17,14 @@ python3 tools/dtc-lite.py <board.dts> <output_dir> [driver_source_dirs...] [-I <
 
 ### Dependency
 
-```bash
-pip install lark
-```
+**No third-party dependencies**: `dtc_lite` ships a hand-written recursive-descent parser and only
+uses the Python stdlib (`re` / `typing` / `pathlib`). The historical `lark` requirement is gone.
 
 ### 包结构（`tools/dtc_lite/`）/ Package Layout (`tools/dtc_lite/`)
 
 | 模块 / Module | 职责 / Responsibility |
 | :--- | :--- |
-| `grammar.py` | Lark 文法 / Lark grammar |
+| `grammar.py` | 词法/常量表达式求值 / Tokenizer & C constant-expression evaluator |
 | `parser.py` | parse tree → AST |
 | `dts_ast.py` | `DtsNode` / `DtsProperty` |
 | `compiler.py` | `#include`、overlay 合并、驱动扫描 / `#include`, overlay merging, driver scan |
@@ -36,6 +35,17 @@ pip install lark
 ### 输出（常见）/ Outputs (Typical)
 
 `board_nodes.h`、`board_devtable.h/.c`、`board_probe.c`、`board_handles.h`、`dt_config_gen.h`。
+
+### 1.1 `gen_magic_defs.py` / Magic-number generator
+
+Scans `MINI_MAGIC_REGISTER(NAME[, GROUP])` in the registered source roots and produces CMake `-D`
+definitions (`MINI_IOTCAL_MAGIC_<NAME>=<value>`) at configure time. Values use the registration file's
+ASCII path fold as high bits and the group number as the low byte; conflicts are resolved automatically.
+No generated header is written.
+
+```bash
+python3 tools/gen_magic_defs.py vfs drivers --root . --output build/generated/magic/mini_magic_defs.cmake
+```
 
 ---
 ## 2. gen_compile_db.py / gen_compile_db.py

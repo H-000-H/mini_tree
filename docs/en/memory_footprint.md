@@ -59,7 +59,7 @@
 
 > Measured with `arm-none-eabi-gcc 13.3.1` (Windows, older than the previous 14.2.1/Linux — builds fine on the older toolchain), `-mcpu=cortex-m4 -mthumb -mfloat-abi=hard -mfpu=fpv4-sp-d16 -Os -ffunction-sections -fdata-sections` + `--gc-sections`. Minimal firmware = `startup` (vector table + Reset_Handler) + `main` (standard system-layer startup sequence) + linking the whole `mini_tree` library (RTOS kernel included, `--start-group` for circular references), linked with an STM32F4-like script (FLASH 1 MiB / RAM 128 KiB). Units in bytes; `RAM total = data + bss`. Two libc baselines are reported: **newlib-nano** (`--specs=nano.specs`, the usual minimal-size choice) and **full newlib** (the previous table's baseline); the `.config` baseline is the current repo default (event bus/WDT/printing logging on), unreferenced modules (lwIP/USB, etc.) are kept out of the closure by `--gc-sections`. Absolute values drift with toolchain and baseline config — **relative deltas** are the meaningful comparison.
 
-> **Note (backend simplified)**: the C++ system backend (formerly `SYSTEM_CPP`) has been removed; the system layer is now pure C (`system_c/`, except the command module `SystemCmd`). The `system backend = C++` rows below are **historical measurements**, kept only to compare C/C++ overhead and justify the "go pure C" decision; that column is no longer reproducible with the current config.
+> **Note (backend simplified)**: the C++ system backend (formerly `SYSTEM_CPP`) has been removed; the system layer is now pure C (`system/`, except the command module `SystemCmd`). The `system backend = C++` rows below are **historical measurements**, kept only to compare C/C++ overhead and justify the "go pure C" decision; that column is no longer reproducible with the current config.
 
 ### 4.1 newlib-nano (recommended baseline)
 
@@ -98,7 +98,7 @@
 **Heap accounting (why bss is not directly comparable across backends)**:
 
 - FreeRTOS: heap is a static array `ucHeap[CONFIG_FREERTOS_HEAP_SIZE]` (default 8192), **counted in bss**;
-- RT-Thread: heap is a static array `s_rtt_heap[CONFIG_RTT_HEAP_SIZE]` (default 32×1024, see `mini_backend_rtthread.c`), **counted in bss**;
+- RT-Thread: heap is a static array `rtt_heap[CONFIG_RTT_HEAP_SIZE]` (default 32×1024, see `mini_backend_rtthread.c`), **counted in bss**;
 - mini-os: heap is a link-time region (`__mini_os_heap_start`→`__mini_os_heap_end`, from end of bss to top of stack), **not counted in bss** — all remaining RAM goes to the heap;
 - bare-metal xtask: no heap.
 

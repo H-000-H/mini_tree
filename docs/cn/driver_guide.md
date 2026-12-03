@@ -77,7 +77,7 @@ python3 tools/dtc-lite.py <board.dts> <out_dir> \
 | 步骤 | 行为 |
 | :--- | :--- |
 | 预处理 | 处理 `#include`，可对厂商头做 cpp |
-| 解析 | Lark 文法 → AST |
+| 解析 | 手写词法 + 递归下降 → AST |
 | 合并 | `/ { }`、`&label { }` overlay |
 | 扫驱动 | 在给定源目录找 `DRIVER_REGISTER` |
 | 生成 | 见下表 |
@@ -113,7 +113,29 @@ dtc-lite 把它们收进静态表；**运行期不再 `strcmp` 匹配驱动名**
 - `compatible`：与 DTS 节点 `compatible = "..."` **完全一致**
 - `probe`/`remove`：返回 `MINI_OK` 或 `MINI_ERR_*`
 
-命名统一小写（`.clang-tidy` 的 `readability-identifier-naming` 强制）：`x_task` / `x_scheduler` / `list_node` / `k_tag` / `struct event` 等；`.clang-format` 为 Allman、单语句去括号、4 空格、200 列。app 层为建议，app 以下为强规定。
+### 3.1 MINI_MAGIC_REGISTER（ioctl 命令基址）
+
+模块头用注册宏声明自己的 ioctl 命令基址，不再维护集中表：
+
+```c
+#define SPI_CMD_BASE MINI_MAGIC_REGISTER(SPI)
+#define SPI_CMD_TRANSFER (SPI_CMD_BASE + 0x01)
+```
+
+- `MINI_MAGIC_REGISTER(NAME)`：组内号从 0 向上自动分配；
+- `MINI_MAGIC_REGISTER(NAME, GROUP)`：显式指定组内号（占魔数低字节）；
+- 宏展开为 `MINI_IOTCAL_MAGIC_<NAME>`；真实数值在 CMake configure 期由 `tools/gen_magic_defs.py` 按注册点文件路径（ASCII 折叠，占高位）+ 组内号（低字节）生成，冲突自动消解，并以 `-DMINI_IOTCAL_MAGIC_<NAME>=<value>` 注入，不需要生成头文件；
+- 外部工程在 `add_subdirectory(mini_tree)` **之前**注册自己的扫描目录：
+
+```cmake
+include(${MINI_TREE_DIR}/cmake/mini_tree_scan.cmake)
+mini_tree_register_scan(DIRS ${CMAKE_CURRENT_SOURCE_DIR}/my_vfs
+                             ${CMAKE_CURRENT_SOURCE_DIR}/my_drivers)
+```
+
+同一份扫描列表同时供 dtc-lite 的 `DRIVER_REGISTER` 扫描和魔数生成使用。
+
+命名全小写 `snake_case`，**不加 `s_`/`g_`/`k_` 前缀**（Linux 内核命名，`.clang-tidy` 的 `readability-identifier-naming` 强制，函数以模块名作前缀）：`x_task` / `list_node` / `struct event` 等；文件作用域静态对象直接起名（`client_pool_ctrl`）。代码风格即 **Linux 内核风**（Tab=8 缩进、100 列、函数大括号换行、指针靠右），见 [coding_style.md](coding_style.md)。app 层为建议，app 以下为强规定。
 
 ---
 
@@ -121,16 +143,16 @@ dtc-lite 把它们收进静态表；**运行期不再 `strcmp` 匹配驱动名**
 
 | 区域 | 示例 compatible / 注册名 |
 | :--- | :--- |
-| `vfs/spi` | `spi-master` / `spi-slave` / `heterogeneous,spi-*-client` |
-| `vfs/uart` | host + client 一对 |
-| `vfs/i2c` · `vfs/i2s` | master/slave + heterogeneous client |
-| `vfs/can` | host + client |
-| `vfs/usb` | `usb-otg-host`、`heterogeneous,usb-cdc-acm/ecm`、`heterogeneous,usb-hid` |
-| `vfs/gpio` · `adc` · `dac` · `tim` · `rtc` · `iwdg` · `wwdg` | 各外设 compatible |
+| `vfs/spi` | `mt-spi-master` / `mt-spi-slave` / `mt-spi-{master,slave}-client` |
+| `vfs/uart` | `mt-uart` / `mt-uart-client` |
+| `vfs/i2c` · `vfs/i2s` | `mt-i2c-{master,slave}` / `mt-i2s-{master,slave}` + `*-client` |
+| `vfs/can` | `mt-can-host` / `mt-can-client` |
+| `vfs/usb` | `mt-usb-otg-host` / `mt-usb-cdc-acm` / `mt-usb-cdc-ecm` / `mt-usb-hid` |
+| `vfs/gpio` · `adc` · `dac` · `tim` · `rtc` · `iwdg` · `wwdg` | `mt-gpios` / `mt-adc` / `mt-dac` / `mt-tim` / `mt-rtc` / `mt-iwdg` / `mt-wwdg` |
 | `drivers/<chip>/` | 产品驱动 39 个（GLOB 扫描）；例：`winbond,w25qxx`、`sitronix,st7789`、`solomon,ssd1306`、`modbus,rtu-rs485` … |
 | `board` | `board,safety-hw` |
 
-产品驱动目录约定：`drivers/<chip>/{include,src}`。CMake / dtc-lite 用 `drivers/*/src` 扫描，**勿**再维护逐文件列表。
+产品驱动目录约定：`drivers/<chip>/{include,src}`。CMake / dtc-lite 同时扫描 `drivers/*/include` 与 `drivers/*/src`，**勿**再维护逐文件列表。
 
 以源码中 `DRIVER_REGISTER` 行为准；增删驱动后需重跑 dtc-lite。
 

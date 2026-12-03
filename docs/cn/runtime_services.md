@@ -1,5 +1,7 @@
 # 运行时服务
 
+> 启动代码请用 `mini_tree_init()` → 建对象 → `mini_tree_start()`；本文的分步流程是其内部实现，完整示例见 [getting_started.md §6.1](getting_started.md#61-csystem_inith)。
+
 > 启动后常用的横向能力：事件总线、VIRQ、系统运行时后端，以及可选的看门狗 / CRC 巡检 / 安全停机模块。分层总览见 [architecture.md](architecture.md)。
 
 | 项 | 内容 |
@@ -67,6 +69,7 @@
   → 自动 submit 下半部
   → interrupt_bottom_half_poll() 或 bottom_half 任务
   → bottom_half 回调（可 device_ioctl / EventBus / 协议）
+
 ```
 
 | 概念 | 说明 |
@@ -97,19 +100,19 @@ ISR 禁止：`printf`、长时间锁、无界工作 — [fast_path.md](fast_path
 
 ## 3. 系统运行时后端
 
-> **可选模块（默认自开）**：总开关 `CONFIG_SYSTEM`。关闭后 `system_c/` 不编入（`CONFIG_SYSTEM_WDT` / `CONFIG_SYSTEM_SCRUBBER` / `CONFIG_EVENT_BUS` 也依赖本开关）。
+> **可选模块（默认自开）**：总开关 `CONFIG_SYSTEM`。关闭后 `system/` 不编入（`CONFIG_SYSTEM_WDT` / `CONFIG_SYSTEM_SCRUBBER` / `CONFIG_EVENT_BUS` 也依赖本开关）。
 
-系统层为**纯 C 实现**（`system_c/`），不再提供 C/C++ 语言后端二选一——避免维护两套等价 API。
+系统层为**纯 C 实现**（`system/`），不再提供 C/C++ 语言后端二选一——避免维护两套等价 API。
 
-| 阶段 | C API（`system_c/include/system_init.h`） |
+| 阶段 | C API（`system/include/system_init.h`） |
 | :--- | :--- |
 | 阶段 1 | `mini_tree_pre_os_init()` |
 | 阶段 2 | `mini_tree_start_tasks()` |
-| 收尾 | `system_init_complete()` |
+| 收尾 | `mini_tree_start()` |
 | 裸机 loop | `mini_tree_system_loop()` |
-| 任务创建 | `task_manager_create()` / `task_manager_create_task()`（`system_c/include/task_manager.h`） |
+| 任务创建 | `task_manager_create()` / `task_manager_create_task()`（`system/include/task_manager.h`） |
 
-**唯一的 C++ 例外**：命令派发基础设施 `SystemCmd`（`system_cpp/src/system_cmd.cpp`，`CONFIG_SYSTEM_CMD`，默认关闭，依赖 ETL）；启用时根 CMake 会为 C++ 追加 `-fno-rtti` / `-fno-exceptions`。南向 HAL/VFS **仍是 C ABI**，不受影响。
+**唯一的 C++ 例外**：命令派发基础设施 `SystemCmd`（`system/src/system_cmd.cpp`，`CONFIG_SYSTEM_CMD`，默认关闭）；启用时根 CMake 会为 C++ 追加 `-fno-rtti` / `-fno-exceptions`。南向 HAL/VFS **仍是 C ABI**，不受影响。
 
 ---
 

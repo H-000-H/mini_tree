@@ -1,11 +1,72 @@
-# Changelog / 变更记录
+## [Unreleased] / 未发布
 
-> 记录中间件 shelf 用户可见的变化。更细的设计动机见 [docs/design_decisions.md](docs/cn/design_decisions.md)。
+### 网络层全协议 host 侧联调 + 源码修复 / Full net stack host integration
+
+**新增 `test/net-host`**：用真实网卡（有线 AF_PACKET）或 TAP 自动降级，把 `net/port` 的协议模块编到 Linux 上，与 Python 对端做真实收发。覆盖 8 个模块：
+
+| 模块 | 对端 | 结果 |
+|---|---|---|
+| tcp_client | Python echo | PASS |
+| tcp_server | Python client | PASS |
+| mqtt_broker | Python MQTT client | PASS |
+| mqtt_client | Python MQTT broker | PASS |
+| http_client | Python http.server | PASS（200） |
+| tls_client | Python SSL echo | PASS |
+| https_client | Python HTTPS | PASS（200） |
+| mqtts_client | Python MQTTS broker | PASS |
+
+`pppif` / `usbethif` 需要 4G 模组 / USB 硬件，未覆盖。
+
+**源码修复（均为实现缺陷，不是测试补丁）**：
+
+- `mqtt_broker.c`：
+  - 固定头原用 `MQTT_ProcessIncomingPacketTypeAndLength()`，那是 coreMQTT **client 侧** API，类型白名单不含 CONNECT，broker 第一个包即被判非法；改为按 MQTT 3.1.1 自行解析首字节 + 变长剩余长度，`packet.type` 用**原始首字节**（`MQTT_PACKET_TYPE_SUBSCRIBE=0x82` 含 flags）。
+  - PUBLISH 原用 v5 的 `MQTT_DeserializePublish()`，对纯 3.1.1 报文报 "remaining length less than 117"；改为手动解 `topic_len + topic + [pid] + payload`。
+  - 转发原用 v5 的 `MQTT_SerializePublish()`，会在 topic 后多写 1 字节属性长度 `0x00`，而 `MQTT_GetPublishPacketSize()` 未计入，客户端 payload 前多一个 `\x00`；改为手动组 3.1.1 PUBLISH。
+- `transport_glue.c`：新增 `network_transport_idle()` 弱钩子，默认实现 `sys_check_timeouts()`（`ENABLE_LOOPBACK` 时再 `netif_poll`），在 `network_transport_read` 的等待循环里调用——同步 coreMQTT/coreHTTP 在 `NO_SYS=1` 下阻塞等响应时，必须有人推进协议栈。
+- `https_client.c` / `mqtts_client.c`：`*_transport_recv` 原直接读 FIFO 就返回，改为等待循环 + 泵送，且**先读 FIFO 再判 `is_connected`**（对端发完响应即 FIN 时，解密数据还在缓冲里）。
+- `tls_client.c`：`ip_addr_aton` → `ip4addr_aton`（lwIP 1.x → 2.x）；`mbedtls_platform_set_time` 用 `MBEDTLS_PLATFORM_TIME_ALT` 条件编译（mbedTLS 2.28 无此 API）。
+- `mqtts_client.h`：补 `#include "status.h"`（`mt_err_t` 定义来源）。
+
+录中间件 shelf 用户可见的变化。更细的设计动机见 [docs/design_decisions.md](docs/cn/design_decisions.md)。
 > User-visible changes to the middleware shelf. Deeper design rationale: [docs/design_decisions.md](docs/cn/design_decisions.md).
 
 ---
 
 ## [Unreleased] / 未发布
+
+### 网络层首次打通端到端测试 / Network layer: first end-to-end test path
+
+- **走 lwIP loopif，不走真网卡**：Renode 的 `stm32h743.repl` 没有 ETH 模型，`net/port` 也没有 `ethernetif` 驱动，真实网卡路径不可用。新增 Phase 18：固件内部起 TCP echo server，`tcp_client` 连 `127.0.0.1`，完整走一遍 `bind/listen/accept → connect → send → recv`。
+- **修 5 个让网络层根本编不过的问题**：
+  1. `net/local.cmake` 用 `if(NOT _net_local_altcp_tls_off)` 判断，配置里缺这一行时（LWIP 关闭、Kconfig 不生成子选项）会误判为"开启"，把 TLS/HTTPS 硬编进来 —— 改正向判断（只有显式 `=y` 才编）。
+  2. `http_client.c` 依赖 coreHTTP 却被无条件编入 —— 加 `CONFIG_NET_HTTP_USE_COREHTTP` 开关。
+  3. `LWIP_PROVIDE_ERRNO` 未定义，`api/err.c` 里的 `ENOMEM`/`EINVAL` 全部未声明 —— 在 `lwipopts.h` 打开。
+  4. `net/arch/cc.h` 把 `compiler_compat.h`（含 C++ 模板）包进了 `extern "C"` —— 移到外面。
+  5. `mini_tree-usage.cmake` 在 `add_subdirectory(net)` **之前**生成，`get_target_property` 拿不到 net 的 include —— net 块前移，并把 lwIP 头与 `lwipopts.h` 所在目录显式挂到 `mini_tree` 的 PUBLIC include。
+- **修 `tcp_client_poll_send` 不发包**：它只调 `tcp_write` 把数据排进 lwIP 发送队列，缺 `tcp_output`。真实网卡下要等 slowtmr 才发，loopback 下永远发不出去。
+- **测试结果**：bare 548 / bare-preempt 502 / FreeRTOS 502 / RT-Thread 502 / mini_os 501 / net 567，全 0 fail。
+
+**Network layer: first end-to-end test path**: Renode's `stm32h743.repl` has no ETH model and `net/port` has no `ethernetif` driver, so real NICs are not testable. Phase 18 uses lwIP's loopif: the firmware runs a TCP echo server and `tcp_client` connects to `127.0.0.1`, exercising bind/listen/accept → connect → send → recv end to end. Five build blockers were fixed: `net/local.cmake` treated a missing `# CONFIG_LWIP_ALTCP_TLS is not set` line as "enabled" and compiled TLS/HTTPS unconditionally (now positive-only); `http_client.c` depended on coreHTTP but was always compiled (now behind `CONFIG_NET_HTTP_USE_COREHTTP`); `LWIP_PROVIDE_ERRNO` was undefined so `api/err.c` could not see `ENOMEM`/`EINVAL`; `net/arch/cc.h` wrapped `compiler_compat.h` (C++ templates) inside `extern "C"`; and `mini_tree-usage.cmake` was generated before `add_subdirectory(net)`, so lwIP include paths never reached consumers. Also fixed `tcp_client_poll_send`: it called `tcp_write` but never `tcp_output`, so on loopback nothing was ever transmitted. Results: bare 548 / bare-preempt 502 / FreeRTOS 502 / RT-Thread 502 / mini_os 501 / net 567, all 0 fail.
+
+### 统一 `mt_err_t` 为 int，修掉 C/C++ 结构体布局错位 / Unify `mt_err_t` as int
+
+- **C 与 C++ 的 `mt_err_t` 宽度不同**：`status.h` 原来在 C 侧是 `typedef enum mt_err`，C++ 侧是 `typedef int`。ARM EABI 会把值域 `[-27..0]` 的 enum 压成 **1 字节**，而 int 是 4 字节。于是任何跨语言共享的结构体（`x_task`）两边字段偏移不一致：C++ 侧读 `wait_status` 得到 `248` 而不是 `-8`，它之后的 `wait_node` / `node` 等字段也全部读错。
+- **影响**：C 库写、C++ 测试读的字段错位，信号量超时结果、时间轮槽位、就绪链表节点全部不可信；此前因为 Phase 13 恰好没执行（见下条）而未暴露。现统一 `typedef int mt_err_t`，`enum mt_err` 仅保留作具名常量。
+- **Phase 13 补上缺失的 `#include "config.h"`**：`runtime-coroutine-case.cc` 从未包含 config.h，`CONFIG_OS_BARE` 在条件编译时永远未定义，整个协程 + 信号量用例一直走 `skipped` 分支——**43 条断言从未真正执行**。补上 include 后立即抓出上面的 `mt_err_t` 问题。
+- **补测信号量缺口**：新增计数信号量（`x_sem_init(max, init)`、`try_take` 耗尽、`give` 到上限后返回 `BUSY`、非法参数拒绝）与任务上下文 `x_sem_give()` 唤醒等待者（此前只测了 `give_isr`）。
+- **测试结果**：bare 547 / bare-preempt 501 / FreeRTOS 501 / RT-Thread 501 / mini_os 500，全 0 fail。
+
+**Unify `mt_err_t` as int**: `status.h` used `typedef enum mt_err` on the C side but `typedef int` on the C++ side. ARM EABI packs the `[-27..0]` enum into **one byte** while int is four, so any struct shared across languages (`x_task`) got different field offsets: the C++ side read `wait_status` as `248` instead of `-8`, and everything after it (`wait_node`, `node`) was garbage. It stayed hidden because Phase 13 never actually ran — `runtime-coroutine-case.cc` was missing `#include "config.h"`, so `CONFIG_OS_BARE` was never defined and the whole coroutine/semaphore case took the `skipped` branch, leaving **43 assertions unexecuted**. Adding the include immediately surfaced the ABI mismatch. Also added coverage for counting semaphores (`x_sem_init(max, init)`, take-to-empty, give-to-max returning `BUSY`, invalid arguments) and task-context `x_sem_give()` wakeup (previously only `give_isr` was tested). Results: bare 547 / bare-preempt 501 / FreeRTOS 501 / RT-Thread 501 / mini_os 500, all 0 fail.
+
+### 修复 mini-os 启用 FPU 时的上下文恢复错位 / Fix mini-os context restore with FPU enabled
+
+- **PendSV 恢复顺序与保存不一致**：`pendsv_handler` 保存时依次压入 `FP flag → s16-s31 → r4-r11`，恢复时却按 `FP flag → r4-r11 → s16-s31` 读回。启用 `CONFIG_MINI_OS_USE_FPU` 时，每次任务切换都会把 `s16-s31` 的内容装进 `r4-r11`，真正的 `r4-r11` 连同硬件栈帧被错位读进浮点寄存器，`psp` 也随之偏移。表现是切换返回后指针/循环变量变成垃圾值：mini_os 下中断下半部批量提交时第 2 个节点 `bind` 直接收到 `NULL`、用例循环失控，全量测试挂死；bare / FreeRTOS / RT-Thread 不经过这段汇编，因此无感。
+- **首线程启动同步修正**：`mini_os_start_first_thread` 的 FPU 恢复块是同一份错序，一并改为 `flag → s16-s31 → r4-r11`。
+- **顺带修复下半部丢唤醒**：`interrupt_bottom_half_submit` 原先在"优先级位图对应位已置位"时提前返回、不再唤醒 worker；若 worker 刚消费完上一批、已阻塞在 `sem_wait` 而位图尚未及时清除，新提交的一批会永久滞留。二值信号量 post 本身幂等，改为始终唤醒。
+- **测试补充**：新增 Phase 17 `bottom-half` —— 40 个同级节点（远超 8/32 级上限）仍严格 FIFO、全优先级 CLZ 降序、越界优先级钳位、重复提交去重、RERUN 补跑 + 跨级抢占；另加四组中断场景压测：4 级 × 8 个交错批量（全局降序 + 同级 FIFO）、A→B→C 链式触发（回调内提交更高优节点）、首跑内连提 4 次的 RERUN 合并、`submit` 后连续手动 `poll` 不重复执行。四后端 505 / 501 / 501 / 500 全过。
+
+**Fix mini-os context restore with FPU enabled**: `pendsv_handler` pushed `FP flag → s16-s31 → r4-r11` on save but popped `FP flag → r4-r11 → s16-s31`. With `CONFIG_MINI_OS_USE_FPU` on, every context switch loaded `s16-s31` into `r4-r11` and read the real `r4-r11` (plus the hardware frame) into the floating-point registers, shifting `psp` as well — after the switch, pointers and loop counters held garbage, so the bottom-half batch test's second `bind` got `NULL` and the mini_os run hung. bare / FreeRTOS / RT-Thread never execute this path, which is why only mini_os broke. `mini_os_start_first_thread` carried the same wrong order and was fixed too. Also fixed a lost wakeup in `interrupt_bottom_half_submit`: it returned early when the priority bit was already set, so a batch submitted while the worker had just drained the previous one and blocked in `sem_wait` could sit forever; a binary-semaphore post is idempotent, so submit now always wakes the worker. Added Phase 17 `bottom-half` (40 same-priority nodes still strictly FIFO, CLZ ordering across all levels, out-of-range priority clamping, duplicate-submit coalescing, RERUN plus cross-level preemption), plus four interrupt-scenario stress groups: a 4-level × 8-node interleaved burst (global descending order plus per-level FIFO), A→B→C chained triggering (a callback submits a higher-priority node), RERUN coalescing when a first run submits itself four times, and repeated manual `poll` after `submit` without double execution. All four backends pass: 505 / 501 / 501 / 500.
 
 ### 三个子体系的私有错误码落片 / Private error codes for mini-os / log / ota
 
@@ -187,6 +248,97 @@
   **RT-Thread M0 falls back to software atomics**: M0/M0+ lacks `LDREX/STREX`; `rtconfig.h` disables `RT_USING_HW_ATOMIC` on `__ARM_ARCH_6M__`, using the inline `rt_soft_atomic_*` (IRQ-lock) implementations and excluding `atomic_arm.c`.
 - **修复 `FREERTOS_PORT` 默认值遮蔽 Kconfig 派生**：`lib/CMakeLists.txt` 原写死 `GCC_ARM_CM4F`，导致 `lib/freeRTOS/CMakeLists.txt` 的 Kconfig 平台自动选 port 逻辑永远不执行；现在未通过 `-D` 指定时完全按 `CONFIG_PLATFORM_*` 自动选择。
   **Fixed `FREERTOS_PORT` default shadowing Kconfig derivation**: `lib/CMakeLists.txt` hardcoded `GCC_ARM_CM4F`, which made the Kconfig-driven port selection in `lib/freeRTOS/CMakeLists.txt` dead code; the port is now always derived from `CONFIG_PLATFORM_*` unless overridden via `-D`.
+
+---
+
+## [v1.4.6.5] / 2026-12-01 / 对照 v1.4.6.0 / vs v1.4.6.0
+
+> **相对 GitHub 最新发布 v1.4.6.0 的定位**：内核语义纠偏 + 启动体验收敛 + 依赖减重。本版**不含 API 破坏性重命名**，
+> 但有两处**行为变更**（kill 错误码、DTS `compatible` 命名）需要按迁移一节处理。
+> Positioned against v1.4.6.0 (latest GitHub release): kernel semantics corrected, boot experience simplified, dependency weight
+> reduced. No breaking API renames, but two **behaviour changes** (kill error code, DTS `compatible`
+> naming) need the migration steps below.
+>
+> 本版同时收进此前 `[Unreleased]` 段已落地的错误码配额调整（通用段 + 每片 32 码的子体系配额）。
+> This release also packages the error-code quota work that had been sitting under `[Unreleased]`.
+
+### 对照表 / At a glance
+
+| 维度 / Area | v1.4.6.0 | v1.4.6.5 |
+| :--- | :--- | :--- |
+| 启动写法 / Boot | 6 行固定序列（`pre_os_init` → `start_tasks` → `complete` → 后端启动） | 2 个调用：`mini_tree_init()` → 建对象 → `mini_tree_start()`（自管调度）或 `mini_tree_start_with_schedule()`（框架接管调度） |
+| 裸机主循环 / Bare loop | 框架固定接管 super-loop | 按需选择：`mini_tree_start()` 交还用户自写循环，`mini_tree_start_with_schedule()` 由框架接管 |
+| kill 语义 / kill semantics | 信号量唤醒者得 `TIMEOUT`，队列/事件组得 `DEAD` | 三者统一 `MINI_OS_ERR_DEAD` |
+| ETL | 随仓 vendor（8.1MB）并默认链入 | 配置期按需拉取，仓库不再携带 |
+| dtc-lite 依赖 | 需 `pip install lark` | 零第三方依赖（手写递归下降） |
+| mini-os 文档 | `docs/{cn,en}/mini-os.md`，与代码脱节 | 下沉到 `lib/mini-os/docs/mini-os.md`，仅英文，随内核演进 |
+| F103 / Cortex-M3 实机路径 | 无验证结论 | Renode 实测：后端可跑，186 项自检通过 |
+
+### 修复 / Fixed
+
+- **`mini_os_semaphore_take()` 在对象被强删后误报成功**：销毁唤醒时 `mini_os_sync_wait_park()` 按设计返回 OK，
+  但信号量缺少队列那样的 `mini_os_obj_is_destroyed()` 复查，直接把 OK 传给调用方——等待者以为拿到了信号量。
+  已按 `mini_os_queue_receive()` 的写法补上复查，返回 `MINI_OS_ERR_DEAD`。
+  **`mini_os_semaphore_take()` reported success after a killed object**: the destroy wake returns OK by design
+  (so the caller can re-check), but the semaphore lacked the `mini_os_obj_is_destroyed()` re-check the queue has,
+  so the waiter believed it had acquired a unit. Fixed by mirroring `mini_os_queue_receive()`, returning `DEAD`.
+- **kill 错误码统一**：`semaphore_enable_kill()` 原走 `mini_os_obj_enable_kill_reports_timeout()`（唤醒者得 `-8`），
+  现与队列 / 事件组一致走 `mini_os_obj_enable_kill()`（`-256 DEAD`）。
+  **Kill error code unified**: `enable_kill` on semaphores now uses the plain object-kill path, so all three
+  primitives report `-256 DEAD` instead of the semaphore-specific `-8 TIMEOUT`.
+- **`mini_os_thread_join()` 自建的等待信号量改为收尸后当场释放**：原依赖 idle reaper 清除，
+  高频 create/join 时会出现"堆暂时不回落"的表象（实测 join 后立即测量每线程差 64B）。
+  **join() now releases its own wait semaphore immediately** on collection instead of leaving it to the idle reaper,
+  which used to look like transient heap growth in tight create/join loops.
+- 线程优先级提升 / 生命周期相关缺陷（`18da847`、`5bc52ac`、`f185567`）：优先级恢复、pin/join 与 delete 竞态、
+  持锁线程被删时的交接语义。
+  Thread priority-boost rollback and lifecycle defects (`18da847`, `5bc52ac`, `f185567`).
+
+### 新增 / Added
+
+- **`mini_tree_init()` + `mini_tree_start()` / `mini_tree_start_with_schedule()`**：把 6 行样板收敛为 2 个调用，顺序与 FreeRTOS 一致
+  （先建对象、再开调度）：`mini_tree_start()` 完成收尾并开中断后返回，由用户自行启动调度或编写主循环；
+  `mini_tree_start_with_schedule()` 由框架自动启动后端调度器（`mini_scheduler_start()`）或接管裸机主循环，并兜底防止后端意外返回后跑飞。
+  Two-call boot (`mini_tree_init()` → create objects → `mini_tree_start()` to manage scheduling yourself, or `mini_tree_start_with_schedule()` to let the framework start the backend scheduler / bare-metal super-loop).
+
+### 变更 / Changed
+
+- **DTS `compatible` 命名统一为 `mt-*`**（`mt-spi-master`、`mt-gpio`… 见 `docs/*/driver_guide.md`）。
+  文档此前仍写旧名（`spi-master`、`heterogeneous,spi-*-client`），照写会 probe 失败。
+  `compatible` strings are `mt-*`; the docs previously listed pre-rename values that no longer match.
+- **ETL 改为按需拉取**：删除随仓 `lib/etl`（8.1MB / 459 个文件），`cmake/etl.cmake` 新增
+  `MINI_TREE_ETL_LOCAL` + `MINI_TREE_ETL_LOCAL_DIR`，离线构建指本地 checkout 即可。
+  ETL is fetched on demand now; the vendored copy is gone and offline builds point `MINI_TREE_ETL_LOCAL_DIR`
+  at a local checkout.
+- **mini-os 文档下沉并统一英文**：`docs/{cn,en}/mini-os.md` → `lib/mini-os/docs/mini-os.md`；
+  索引与交叉链接同步，中文索引标注"文档为英文"。
+  mini-os deep-dive moved into the kernel and is English-only.
+
+### 移除 / Removed
+
+- `lib/etl/`（随仓副本）、dtc-lite 的 `lark` 依赖、`docs/{cn,en}/mini-os.md`。
+  Vendored ETL, the `lark` dependency, and the two old mini-os docs.
+
+### 迁移 / Migration
+
+1. **启动代码**：`mini_tree_pre_os_init(); board_register_all_drivers(); mini_tree_start_tasks();
+   system_init_complete(); <后端启动>;` → `mini_tree_init(); /*…建对象…*/ mini_tree_start_with_schedule();`（或调 `mini_tree_start();` 后自行启动调度器）。
+2. **裸机**：需要框架托管 `xtask` + `super-loop` 时调 `mini_tree_start_with_schedule()`；想自己写
+   `while (1) { mini_tree_system_loop(); }` 时调 `mini_tree_start()`。
+3. **kill 错误码**：把等待 `-8 TIMEOUT` 的判断改为 `MINI_OS_ERR_DEAD`（三者一致）。
+4. **DTS**：按 `docs/*/driver_guide.md` 的 `mt-*` 表核对 `compatible`。
+5. **构建**：首次配置会拉 ETL；内网/离线用 `-DMINI_TREE_ETL_LOCAL=ON -DMINI_TREE_ETL_LOCAL_DIR=<checkout>`。
+
+### 验证 / Verification
+
+F103C8T6（Cortex-M3）+ Renode：后端接线（`SysTick_Handler` → `mini_os_systick_handler()`、
+`PendSV_Handler` → `pendsv_handler()`、`SVC_Handler` → `svc_handler()`）后，固件启动完整、
+4 个设备 `4 ok, 0 fail`，自检 **186 项全过**；边界实测堆 **448KB** / 线程 **934 个** 耗尽；
+占用 `text 33,888 / bss 14,096`（Flash 34.2KB）。
+
+F103C8T6 (Cortex-M3) on Renode: with the three exception entries wired, the image boots, all four devices
+probe OK and **186 self-tests pass**; boundary runs exhaust the heap at 448KB and threads at 934;
+footprint `text 33,888 / bss 14,096`.
 
 ---
 

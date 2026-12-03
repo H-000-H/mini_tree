@@ -1,5 +1,7 @@
 # Device-Tree Porting Guide (Consolidated)
 
+> Boot with `mini_tree_init()` → create objects → `mini_tree_start()`; the step-by-step flow in this document is the implementation behind those calls. Full example: [getting_started.md §6.1](getting_started.md#61-csystem_inith).
+
 > All device-tree (DTS/DTSI) porting steps for wiring mini_tree to a new SoC / new board are consolidated here — no longer scattered across architecture / porting_guide / getting_started. For HAL backends, OS backends and the overall CMake flow, see "Related Docs" at the end.
 >
 > Every example below is written against the current repo mechanisms (`tools/dtc-lite.py`, `board/dtsi/*`, `drivers/bmp280`, etc.) and current APIs.
@@ -14,7 +16,7 @@
 
 ## 1. Why device tree, and how it works here
 
-mini_tree uses a **Linux-style device tree**, but does **not** depend on the kernel `dtc`: the self-authored `tools/dtc-lite.py` (Lark grammar + Transformer) parses `*.dts` / `*.dtsi` **at compile time** into plain C static tables (`board_nodes.h`, `dt_config_gen.h`, `board_devtable.c`, `board_probe.c`).
+mini_tree uses a **Linux-style device tree**, but does **not** depend on the kernel `dtc`: the self-authored `tools/dtc-lite.py` (hand-written lexer + recursive-descent parser) parses `*.dts` / `*.dtsi` **at compile time** into plain C static tables (`board_nodes.h`, `dt_config_gen.h`, `board_devtable.c`, `board_probe.c`).
 
 Key differences (vs Zephyr and others):
 
@@ -31,7 +33,7 @@ board/dts/board.dts                ← board entry (/dts-v1/; includes; / { } ; 
         │
         │  ① C preprocessor (#include / #define / #ifdef, system cpp; dt-bindings constants expand here)
         ▼
-        │  ② Lark parse → AST (node tree, properties, &label reference resolution)
+        │  ② recursive-descent parse → AST (node tree, properties, &label reference resolution)
         ▼
         │  ③ Transformer generates:
         ▼
@@ -287,17 +289,17 @@ struct bmp280_device {
 };
 
 /* Static pool: fixed size at compile time, no runtime heap allocation */
-static struct bmp280_device s_bmp280_pool[BMP280_POOL_COUNT] MINI_ALIGNED(4);
-static uint8_t s_bmp280_used[BMP280_POOL_COUNT] MINI_ALIGNED(4);
+static struct bmp280_device bmp280_pool[BMP280_POOL_COUNT] MINI_ALIGNED(4);
+static uint8_t bmp280_used[BMP280_POOL_COUNT] MINI_ALIGNED(4);
 
 static struct bmp280_device* bmp280_claim(void)
 {
     for (int i = 0; i < BMP280_POOL_COUNT; i++)
     {
-        if (!s_bmp280_used[i])
+        if (!bmp280_used[i])
         {
-            s_bmp280_used[i] = 1u;
-            return &s_bmp280_pool[i];
+            bmp280_used[i] = 1u;
+            return &bmp280_pool[i];
         }
     }
     return NULL;
@@ -350,6 +352,7 @@ set(BOARD_DTS              ${MINI_TREE_BOARD_PORT}/board.dts)
 set(BOARD_DTSI_DIR         ${MINI_TREE_BOARD_PORT}/dtsi)   # contains my_soc.dtsi
 # vendor macros if needed:
 # set(VENDOR_INC_DIRS      ${MINI_TREE_BOARD_PORT}/vendor_inc)
+
 ```
 
 | Variable | Effect |
@@ -472,7 +475,10 @@ int main(void)
 
     mini_tree_pre_os_init();          /* framework static init */
     mini_tree_start_tasks();          /* probe peripherals + start framework tasks */
-    xscheduler_start();               /* SysTick by default; DTS chosen overrides to generic TIM */
+    if (xscheduler_start() != MINI_OK) /* SysTick by default; DTS chosen overrides to generic TIM */
+    {
+        /* both tick sources unavailable: no tick, tasks never run */
+    }
 
     App_Led_register();               /* register app task */
 
@@ -529,7 +535,7 @@ namespace App_Led
         static constexpr const char* kTag = "Led";
 
 #ifndef CONFIG_XTASK_PREEMPT
-        static x_task s_tcb;   // cooperative: static TCB
+        static x_task tcb;   // cooperative: static TCB
 #endif
     };
 } // namespace App_Led
@@ -547,13 +553,13 @@ namespace App_Led
 namespace App_Led
 {
 #ifndef CONFIG_XTASK_PREEMPT
-    x_task Led::s_tcb;   // cooperative TCB definition
+    x_task Led::tcb;   // cooperative TCB definition
 #endif
 
     Led& Led::get_instance()
     {
-        static Led s_instance;
-        return s_instance;
+        static Led instance;
+        return instance;
     }
 
     Led::Led()
@@ -601,7 +607,7 @@ namespace App_Led
             [](x_task* self) { get_instance().thread(self); }, nullptr);
 #else
         x_task_handle_t handle = xscheduler_task_create(
-            &s_tcb, kName,
+            &tcb, kName,
             [](x_task* self) { get_instance().thread(self); },
             kDelay);
 #endif
@@ -611,7 +617,7 @@ namespace App_Led
 ```
 
 > Key points:
-> - **The callback must return `void`**: `PT_BEGIN` / `PT_DELAY` expand to a bare `return`, so a value-returning type (e.g. `etl::optional`) fails to compile.
+> - **The callback must return `void`**: `PT_BEGIN` / `PT_DELAY` expand to a bare `return`, so any non-`void` return type fails to compile.
 > - Preemptive backend: `x_scheduler_task_create(name, period_ms, priority, cb, param)`; cooperative backend: `xscheduler_task_create(&tcb, name, cb, period_ms)` — the latter needs a static TCB inside the class.
 > - After a successful registration, `main` starts the scheduler (`xscheduler_start()`) and calls `xxx::get_instance().thread_register()` for each task.
 
@@ -630,7 +636,7 @@ namespace App_Led
 #define APP_LED_PERIOD_MS 500u
 
 void App_Led_register(void);          /* task-registration entry (called from main) */
-extern x_task g_led_task;             /* static TCB (caller-allocated for cooperative) */
+extern x_task led_task;             /* static TCB (caller-allocated for cooperative) */
 ```
 
 `led.c` (business callback + registration, cooperative `XTASK_COOP`):
@@ -643,10 +649,10 @@ extern x_task g_led_task;             /* static TCB (caller-allocated for cooper
 #include "system_log.h"
 #include "vfs-gpio.h"
 
-static const char* const s_kTag = "Led_Task";
-x_task g_led_task;                    /* static TCB */
+static const char* const tag = "Led_Task";
+x_task led_task;                    /* static TCB */
 
-static struct device* s_led_dev = NULL;
+static struct device* led_dev = NULL;
 
 /* task callback: toggle LED each deadline (no-op safely if DTS lacks a led node) */
 static void led_task_cb(x_task* self)
@@ -655,29 +661,29 @@ static void led_task_cb(x_task* self)
     int ret;
     MINI_IGNORE_RESULT(self);
 
-    if (s_led_dev == NULL)
+    if (led_dev == NULL)
     {
         struct device* pdev = device_find_by_label("led");
         if (IS_ERR_OR_NULL(pdev))
             return;
         if (device_open(pdev, NULL) != MINI_OK)
         {
-            MT_LOG_ERROR(s_kTag, "device_open(led) failed");
+            MT_LOG_ERROR(tag, "device_open(led) failed");
             return;
         }
-        s_led_dev = pdev;
+        led_dev = pdev;
     }
 
-    ret = device_ioctl(s_led_dev, GPIO_CMD_TOGGLE, &arg, sizeof(arg), 100);
+    ret = device_ioctl(led_dev, GPIO_CMD_TOGGLE, &arg, sizeof(arg), 100);
     if (ret != MINI_OK)
-        MT_LOG_ERROR(s_kTag, "device_ioctl(TOGGLE) failed: %d", ret);
+        MT_LOG_ERROR(tag, "device_ioctl(TOGGLE) failed: %d", ret);
 }
 
 /* task registration: cooperative signature (task, name, cb, period_ms) */
 void App_Led_register(void)
 {
-    if (xscheduler_task_create(&g_led_task, APP_LED_NAME, led_task_cb, APP_LED_PERIOD_MS) == 0)
-        MT_LOG_ERROR(s_kTag, "register failed");
+    if (xscheduler_task_create(&led_task, APP_LED_NAME, led_task_cb, APP_LED_PERIOD_MS) == 0)
+        MT_LOG_ERROR(tag, "register failed");
 }
 ```
 

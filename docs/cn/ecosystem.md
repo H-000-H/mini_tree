@@ -4,7 +4,7 @@
 >
 > 能力扩展走 **积木型链接**：需要什么能力，就按需链入对应开源库，用板级 port 补齐配置与硬件胶水。
 >
-> **`lib/` 只保留 vendor**（mini-os、FreeRTOS、RT-Thread、ETL 四个）；TinyUSB / lwIP 为**配置期 FetchContent**（根 CMake 直接 include 对应 `cmake/*.cmake`），其余开源积木为**链接期 FetchContent**（本地 `lib/<Name>` 仍优先，离线可手动 clone）。**不接入**需付费商业授权的闭源中间件。许可证见各库及 [`NOTICE`](../NOTICE)。
+> **`lib/` 只保留 vendor**（mini-os、FreeRTOS、RT-Thread 三个）；TinyUSB / lwIP 为**配置期 FetchContent**（根 CMake 直接 include 对应 `cmake/*.cmake`），其余开源积木为**链接期 FetchContent**（本地 `lib/<Name>` 仍优先，离线可手动 clone）。**不接入**需付费商业授权的闭源中间件。许可证见各库及 [`NOTICE`](../NOTICE)。
 
 | 项 | 内容 |
 | :--- | :--- |
@@ -17,10 +17,9 @@
 
 | 策略 | 做法 | 组件 |
 | :--- | :--- | :--- |
-| **vendor（进 git）** | 源码在 `lib/`，随仓库提交 | **mini-os**、**FreeRTOS**、**RT-Thread**、**ETL** |
+| **vendor（进 git）** | 源码在 `lib/`，随仓库提交 | **mini-os**、**FreeRTOS**、**RT-Thread** |
 | **配置期 Fetch** | 根 CMake 直接 `include(cmake/*.cmake)`，local-or-fetch | **TinyUSB**、**lwIP** |
 | **链接期 Fetch** | 调用 `mini_tree_link_*` 时才拉取；可手动 clone 到 `lib/<Name>` 离线 | littlefs、FatFs、MultiButton、MCUBoot、coreMQTT、LVGL、u8g2、FlashDB、SFUD、EasyFlash、EasyLogger… |
-| **C++ 基础（默认进库）** | ETL 在 `lib/etl`；根 CMake **始终** `mini_tree_link_etl(mini_tree)` | 上层 C++ / `SystemCmd` 基座 |
 
 实现：`cmake/dep_fetch.cmake` 的 `mini_tree_dep_get()`（本地标记文件存在则用本地，否则 `FetchContent`）。
 
@@ -35,10 +34,9 @@
 | 原则 | 含义 |
 | :--- | :--- |
 | **开源积木** | 均为开源项目；商用前请复核各库 `LICENSE` |
-| **基础设施 vendor，其余 Fetch** | 控体积；OS/ETL 常驻，全部积木首次链接需联网或预置本地 |
+| **基础设施 vendor，其余 Fetch** | 控体积；OS 内核常驻，全部积木首次链接需联网或预置本地 |
 | **核心保持瘦** | 中间件不绑定厂商 SDK，也不强制带齐 GUI / 文件系统 |
 | **按需链接** | 可选积木默认不编进固件；调用 `mini_tree_link_*`（或 OS Kconfig）时才进入镜像 |
-| **ETL 默认进库** | **不是可选积木**：上层 C++ 基础，源码在 `lib/etl`，根 CMake 默认链入 `mini_tree` |
 | **CMake 一块积木一个入口** | 多数库有 `cmake/<name>.cmake`，提供 `mini_tree_link_<name>(target …)` |
 | **板级补 port** | 配置头（如 `lv_conf.h`、`lwipopts.h`）与 diskio/SPI/显示 flush 等由平台提供 |
 
@@ -48,7 +46,7 @@
 └────────────────────────────┬─────────────────────────────┘
                              │ mini_tree_link_* / Kconfig
 ┌────────────────────────────▼─────────────────────────────┐
-│  基础设施 lib/（OS·ETL）+ 按需 Fetch 积木（link 时）   │
+│  基础设施 lib/（OS）+ 按需 Fetch 积木（link 时）       │
 └────────────────────────────┬─────────────────────────────┘
                              │ 设备 / ioctl / EventBus
 ┌────────────────────────────▼─────────────────────────────┐
@@ -100,7 +98,6 @@
 
 | 库 | 路径 | 版本 | 作用 | 接入方式 |
 | :--- | :--- | :--- | :--- | :--- |
-| ETL | `lib/etl` | 20.48.1 | **上层 C++ 基础** | **默认进库** |
 | EasyLogger | Fetch / `lib/EasyLogger` | 2.2.0 | 日志 | `mini_tree_link_easylogger` |
 
 ### 2.5 OTA / 引导
@@ -161,6 +158,5 @@ mini_tree 的积木生态建立在广大开源作者与社区之上。感谢（�
 | LVGL | kisvegabor 与 LVGL 社区 | 嵌入式 GUI |
 | u8g2 | olikraus 与贡献者 | 单色显示库 |
 | MultiButton | 0x1abin 与贡献者 | 按键状态机 |
-| ETL | John Wellbelove / ETLCPP | 无堆模板库 |
 
 若遗漏署名或许可表述有误，欢迎提 Issue / PR 更正。完整版权与许可声明以各组件目录内文件及 [`NOTICE`](../NOTICE) 为准。

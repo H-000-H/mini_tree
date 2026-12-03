@@ -13,7 +13,7 @@
 
 | 路径 | 说明 |
 | :--- | :--- |
-| `CMakeLists.txt` | 静态库 `mini_tree`、genconfig、dtc-lite、源文件集合 |
+| `CMakeLists.txt` | 静态库 `mini_tree`、genconfig、dtc-lite、魔数生成、源文件集合 |
 | `Kconfig.mini_tree` | 公开配置树（入库） |
 | `Kconfig.non_esp` / `Kconfig.projbuild` | 非 ESP / ESP-IDF 入口（各自 source `Kconfig.mini_tree`） |
 | `.config` | 功能裁剪点文件 |
@@ -74,11 +74,11 @@
 | `core/include/event_bus.h` | 事件总线 |
 | `core/include/system_log.h` | 日志 |
 | `core/src/*.c` | 上述实现 |
-| `core/include/mini_backend.h` | 统一接口总头 |
+| `core/include/mini_backend.h` | 内部可移植层总头（非对外 API） |
 | `core/src/mini_backend_{bare,mini_os,freertos,rtthread}.c` | 四后端 |
 | `interrupt/interrupt.{c,h}` | VIRQ |
-| `system_c/` | init、wdt、scrubber、safe_state、task_manager（系统层，纯 C） |
-| `system_cpp/` | 仅 cmd（`SystemCmd`，C++，`CONFIG_SYSTEM_CMD`，默认关） |
+| `system/` | init、wdt、scrubber、safe_state、task_manager（系统层，纯 C） |
+| `system/` | 仅 cmd（`SystemCmd`，C++，`CONFIG_SYSTEM_CMD`，默认关） |
 | `time_slice/task/xtask*.{c,h}` | 裸机调度（协调式 `xtask_coop.c` / 抢占式 `xtask_preempt.c` / 共用 `xtask.h`） |
 
 ---
@@ -89,6 +89,7 @@
 | :--- | :--- |
 | `tools/dtc-lite.py` · `tools/dtc_lite/` | 设备树编译器包 |
 | `tools/genconfig.py` | Kconfig → `config.h` |
+| `tools/gen_magic_defs.py` | 扫描 `MINI_MAGIC_REGISTER` → `-DMINI_IOTCAL_MAGIC_*` |
 | `tools/system_scrubber_crc_stub.h` | CRC 占位 |
 | `ide/stubs/` | clangd 生成头占位 |
 | `drivers/<chip>/` | 产品驱动共 **39 个**（`include/` + `src/`，`DRIVER_REGISTER` + dtc-lite 编译期 probe）；例 `w25qxx`、`st7789`、`ssd1306`…；**无**旧 `drivers/flash` |
@@ -122,7 +123,7 @@
 > 只经 `device_ioctl(DISPLAY_CMD_*)` 触显示硬件，零第三方库依赖。
 > 中间件只保留 `mini_tree_link_lvgl` 这类通用链接工具函数，不感知 UI 层的存在。
 
-> `lib/` 现状：vendor 仅 **mini-os、FreeRTOS、RT-Thread、ETL**，另有随仓 **mini-ota** OTA/引导（`CONFIG_MINI_OTA`）；**TinyUSB / lwIP** 为配置期 FetchContent，其余积木为链接期 FetchContent。
+> `lib/` 现状：vendor 仅 **mini-os、FreeRTOS、RT-Thread**，另有随仓 **mini-ota** OTA/引导（`CONFIG_MINI_OTA`）；**TinyUSB / lwIP** 为配置期 FetchContent，其余积木为链接期 FetchContent。
 
 ---
 

@@ -1,5 +1,16 @@
   # mini_tree (generic CMake build for non-ESP-IDF projects)
-if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+#
+# CMAKE_SCRIPT_MODE_FILE 判定: ESP-IDF 在依赖展开阶段会以脚本模式
+#   cmake -DESP_PLATFORM=1 -P scripts/component_get_requirements.cmake
+# 由该脚本 include 本文件 (tools/cmake/scripts/component_get_requirements.cmake
+# 第 107 行 include(${__component_dir}/CMakeLists.txt))，以提前取出组件的
+# REQUIRES/INCLUDE_DIRS。脚本模式下 CMAKE_SOURCE_DIR 与 CMAKE_CURRENT_SOURCE_DIR
+# 均为空串，原判定 "" STREQUAL "" 成立，会把脚本模式误当成独立构建而执行
+# project()；project 是 CMake 的 NOT_SCRIPTABLE 命令，直接报
+#   "project command is not scriptable"
+# 使整个 configure 阶段失败。用内建的 CMAKE_SCRIPT_MODE_FILE 显式排除脚本模式
+# (CMake >= 3.12 提供, IDF 要求 >= 3.16)。
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR AND NOT CMAKE_SCRIPT_MODE_FILE)
     cmake_minimum_required(VERSION 3.16)
     project(mini_tree LANGUAGES C CXX ASM)
 endif()
@@ -47,7 +58,7 @@ option(MINI_TREE_LWIP "Enable lwIP TCP/IP stack (mini_tree_net port layer)" OFF)
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 
 include("${CMAKE_CURRENT_LIST_DIR}/cmake/dep_fetch.cmake")
-include("${CMAKE_CURRENT_LIST_DIR}/cmake/etl.cmake")
+include("${CMAKE_CURRENT_LIST_DIR}/cmake/mini_tree_scan.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/cmake/lwip.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/cmake/cjson.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/cmake/littlefs.cmake")
@@ -70,8 +81,13 @@ include("${CMAKE_CURRENT_LIST_DIR}/cmake/miniz.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/cmake/freemodbus.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/hal/paths.cmake")
 
-set(KCONFIG_DOT "${CMAKE_CURRENT_LIST_DIR}/.config")
+# overridable so a test/ or product tree can point at its own Kconfig result
+set(KCONFIG_DOT "${CMAKE_CURRENT_LIST_DIR}/.config" CACHE FILEPATH "Kconfig .config used for this build")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${KCONFIG_DOT}")
+
+# 子目录 (board/core/lib/net/system) 统一读这个：默认与 KCONFIG_DOT 相同，
+# 项目用 -DKCONFIG_DOT 指定自己的配置时，整棵树（含 OS 后端选择）跟着走。
+set(MINI_TREE_DOTCONFIG "${KCONFIG_DOT}")
 
 # config.h 输出目录 (定义提前到此处, 供下方配置期 Kconfig 同步使用)
 set(KCONFIG_GEN_DIR "${CMAKE_BINARY_DIR}/generated/kconfig/mini_tree")
@@ -134,12 +150,12 @@ if(MINI_TREE_USB)
     include("${CMAKE_CURRENT_LIST_DIR}/cmake/tinyusb.cmake")
 endif()
 
-# VIRQ 软编码：对齐 Kconfig 语义 — 显式 "CONFIG_VIRQ=y" 才编入，缺失/未置位不编入。
-file(STRINGS "${KCONFIG_DOT}" CONFIG_VIRQ_ON REGEX "^CONFIG_VIRQ=y$")
-if(CONFIG_VIRQ_ON)
-    set(MINI_TREE_VIRQ ON)
+# 中断下半部软编码：对齐 Kconfig 语义 — 显式 "CONFIG_BOTTOM_HALF=y" 才编入，缺失/未置位不编入。
+file(STRINGS "${KCONFIG_DOT}" CONFIG_BOTTOM_HALF_ON REGEX "^CONFIG_BOTTOM_HALF=y$")
+if(CONFIG_BOTTOM_HALF_ON)
+    set(MINI_TREE_BOTTOM_HALF ON)
 else()
-    set(MINI_TREE_VIRQ OFF)
+    set(MINI_TREE_BOTTOM_HALF OFF)
 endif()
 
 # 裸机调度器三态 (choice: XTASK_NONE / XTASK_COOP / XTASK_PREEMPT)：
@@ -220,23 +236,23 @@ endif()
 
 
 if(MINI_TREE_SYSTEM)
-    # 系统运行时恒为纯 C (system_c/); safe_state 亦为 C, 同属 system_c/
+    # 系统运行时恒为纯 C (system/); safe_state 亦为 C, 同属 system/
     set(SYSTEM_SRCS
-        "system_c/src/system_init.c"
-        "system_c/src/system_wdt.c"
-        "system_c/src/task_manager.c"
-        "system_c/src/safe_state.c"
+        "system/src/system_init.c"
+        "system/src/system_wdt.c"
+        "system/src/task_manager.c"
+        "system/src/safe_state.c"
     )
     # system_scrubber 的校验原语来自 mini-ota (image_verify_area, 不再自带 CRC 表),
     # 故仅在 CONFIG_SYSTEM_SCRUBBER(已依赖 CONFIG_MINI_OTA) 开启时编入;
     # 否则会因缺 mini-ota 头/符号而编译失败。
     file(STRINGS "${KCONFIG_DOT}" MINI_TREE_SCRUBBER_ON REGEX "^CONFIG_SYSTEM_SCRUBBER=y$")
     if(MINI_TREE_SCRUBBER_ON)
-        list(APPEND SYSTEM_SRCS "system_c/src/system_scrubber.c")
+        list(APPEND SYSTEM_SRCS "system/src/system_scrubber.c")
     endif()
     # SystemCmd (命令分发器) 是系统层唯一保留的 C++ 模块, 仅 CONFIG_SYSTEM_CMD=y 时编入
     if(MINI_TREE_SYSTEM_CMD)
-        list(APPEND SYSTEM_SRCS "system_cpp/src/system_cmd.cpp")
+        list(APPEND SYSTEM_SRCS "system/src/system_cmd.cpp")
     endif()
 endif()
 
@@ -367,6 +383,34 @@ if(MINI_TREE_USB)
         "${CMAKE_CURRENT_LIST_DIR}/vfs/usb")
 endif()
 
+# 注册 dtc-lite / MINI_MAGIC_REGISTER 的扫描范围。
+# 外部工程可在 add_subdirectory(mini_tree) 前调用 mini_tree_register_scan() 追加自己的目录。
+mini_tree_register_scan(
+    DIRS
+        ${_PRODUCT_DRV_INC_DIRS}
+        ${_PRODUCT_DRV_SRC_DIRS}
+        "${CMAKE_CURRENT_LIST_DIR}/vfs/spi"
+        "${CMAKE_CURRENT_LIST_DIR}/vfs/gpio"
+        "${CMAKE_CURRENT_LIST_DIR}/vfs/uart"
+        "${CMAKE_CURRENT_LIST_DIR}/vfs/i2c"
+        "${CMAKE_CURRENT_LIST_DIR}/vfs/tim"
+        "${CMAKE_CURRENT_LIST_DIR}/vfs/adc"
+        "${CMAKE_CURRENT_LIST_DIR}/vfs/dac"
+        "${CMAKE_CURRENT_LIST_DIR}/bus/spi"
+        "${CMAKE_CURRENT_LIST_DIR}/bus/uart"
+        "${CMAKE_CURRENT_LIST_DIR}/bus/i2c"
+        "${CMAKE_CURRENT_LIST_DIR}/bus/can"
+        ${USB_DTC_SCAN_DIRS}
+        "${CMAKE_CURRENT_LIST_DIR}/bus/i2s"
+        "${CMAKE_CURRENT_LIST_DIR}/vfs/can"
+        "${CMAKE_CURRENT_LIST_DIR}/vfs/rtc"
+        "${CMAKE_CURRENT_LIST_DIR}/vfs/iwdg"
+        "${CMAKE_CURRENT_LIST_DIR}/vfs/wwdg"
+        "${CMAKE_CURRENT_LIST_DIR}/vfs/i2s"
+)
+mini_tree_collect_scan(_DTC_SCAN_DIRS _DTC_SCAN_FILES _DTC_SCAN_DEPS)
+mini_tree_generate_magic_defs(MINI_MAGIC_DEFINITIONS "${Python3_EXECUTABLE}")
+
 # 板级 dtsi 也必须进 DEPENDS: 只改 .dtsi 是最常见的改法 (加外设属性/换引脚/开 DMA),
 set(_BOARD_DTSI_DEPENDS "")
 if(DEFINED BOARD_DTSI_DIR AND IS_DIRECTORY "${BOARD_DTSI_DIR}")
@@ -379,26 +423,9 @@ add_custom_command(
     COMMAND "${CMAKE_COMMAND}" -E make_directory "${GENERATED_BOARD_DIR}"
     COMMAND "${Python3_EXECUTABLE}" "${DTC_LITE}" "${BOARD_DTS}" "${GENERATED_BOARD_DIR}"
             ${DTC_LITE_ARGS}
-            ${_PRODUCT_DRV_SRC_DIRS}
-            "${CMAKE_CURRENT_LIST_DIR}/vfs/spi"
-            "${CMAKE_CURRENT_LIST_DIR}/vfs/gpio"
-            "${CMAKE_CURRENT_LIST_DIR}/vfs/uart"
-            "${CMAKE_CURRENT_LIST_DIR}/vfs/i2c"
-            "${CMAKE_CURRENT_LIST_DIR}/vfs/tim"
-            "${CMAKE_CURRENT_LIST_DIR}/vfs/adc"
-            "${CMAKE_CURRENT_LIST_DIR}/vfs/dac"
-            "${CMAKE_CURRENT_LIST_DIR}/bus/spi"
-            "${CMAKE_CURRENT_LIST_DIR}/bus/uart"
-            "${CMAKE_CURRENT_LIST_DIR}/bus/i2c"
-            "${CMAKE_CURRENT_LIST_DIR}/bus/can"
-            ${USB_DTC_SCAN_DIRS}
-            "${CMAKE_CURRENT_LIST_DIR}/bus/i2s"
-            "${CMAKE_CURRENT_LIST_DIR}/vfs/can"
-            "${CMAKE_CURRENT_LIST_DIR}/vfs/rtc"
-            "${CMAKE_CURRENT_LIST_DIR}/vfs/iwdg"
-            "${CMAKE_CURRENT_LIST_DIR}/vfs/wwdg"
-            "${CMAKE_CURRENT_LIST_DIR}/vfs/i2s"
+            ${_DTC_SCAN_DIRS}
     DEPENDS
+        ${_DTC_SCAN_DEPS}
         "${DTC_LITE}"
         "${CMAKE_CURRENT_LIST_DIR}/tools/dtc_lite/dts_ast.py"
         "${CMAKE_CURRENT_LIST_DIR}/tools/dtc_lite/grammar.py"
@@ -496,8 +523,8 @@ add_library(mini_tree STATIC
     vfs/dac/vfs-dac.c
 )
 
-# VIRQ 中断上下部 — 仅 CONFIG_VIRQ 编入
-if(MINI_TREE_VIRQ)
+# 中断下半部 — 仅 CONFIG_BOTTOM_HALF 且具备调度器 (RTOS 或裸机 xtask) 时编入
+if(MINI_TREE_BOTTOM_HALF AND NOT (MINI_OS_DEFINE STREQUAL "CONFIG_OS_BARE" AND NOT MINI_TREE_XTASK))
     target_sources(mini_tree PRIVATE interrupt/interrupt.c interrupt/interrupt.h)
 endif()
 
@@ -511,7 +538,11 @@ endif()
 #   - PREEMPT(PREEMPT=ON):           编 xtask_preempt.c (抢占式, 实验性)
 # COOP/PREEMPT 提供同一套对外 API (见 xtask.h), 调用方无感知; OS 后端用内核调度, 不编入.
 if(MINI_OS_DEFINE STREQUAL "CONFIG_OS_BARE" AND MINI_TREE_XTASK)
-    target_sources(mini_tree PRIVATE time_slice/task/xtask.h)
+    target_sources(mini_tree PRIVATE
+        time_slice/task/xtask.h
+        time_slice/task/xtask_internal.h
+        time_slice/task/xtask_sem.c
+    )
     if(MINI_TREE_XTASK_PREEMPT)
         target_sources(mini_tree PRIVATE time_slice/task/xtask_preempt.c)
         # xtask_preempt.c 顶部在 include 任何头之前即 #ifdef CONFIG_XTASK_PREEMPT,
@@ -564,13 +595,13 @@ target_include_directories(mini_tree
         "${CMAKE_CURRENT_LIST_DIR}/core/include"
         ${HAL_INCLUDE_DIRS}
         "${CMAKE_CURRENT_LIST_DIR}/interrupt"
-        "${CMAKE_CURRENT_LIST_DIR}/system_c/include"
-        "${CMAKE_CURRENT_LIST_DIR}/system_cpp/include"
+        "${CMAKE_CURRENT_LIST_DIR}/system/include"
         ${_PRODUCT_DRV_INC_DIRS}
         ${_PRODUCT_DRV_SRC_DIRS}
         "${CMAKE_CURRENT_LIST_DIR}/vfs/gpio"
         "${CMAKE_CURRENT_LIST_DIR}/vfs/uart"
         "${CMAKE_CURRENT_LIST_DIR}/vfs/adc"
+        "${CMAKE_CURRENT_LIST_DIR}/vfs/dac"
         "${CMAKE_CURRENT_LIST_DIR}/vfs/tim"
         "${KCONFIG_GEN_DIR}"
         "${GENERATED_BOARD_DIR}"
@@ -594,9 +625,12 @@ endif()
 
 
 
-target_compile_definitions(mini_tree PUBLIC ${MINI_OS_DEFINE})
+target_compile_definitions(mini_tree PUBLIC
+    ${MINI_OS_DEFINE}
+    ${MINI_MAGIC_DEFINITIONS}
+)
 # 系统层唯一的 C++ 模块是 SystemCmd (命令分发器); 编入时对其施加 no-rtti/no-exceptions
-# (嵌入式禁用异常与 RTTI, 与 ETL_NO_STL 一致)。COMPILE_LANGUAGE:CXX 保证只作用于 .cpp。
+# (嵌入式禁用异常与 RTTI)。COMPILE_LANGUAGE:CXX 保证只作用于 .cpp。
 if(MINI_TREE_SYSTEM_CMD)
     if(MSVC)
         target_compile_options(mini_tree PRIVATE
@@ -611,26 +645,6 @@ if(MINI_TREE_SYSTEM_CMD)
     endif()
 endif()
 
-# 第三方库：FreeRTOS / RT-Thread（按 .config）
-add_subdirectory(lib)
-target_link_libraries(mini_tree PUBLIC lib)
-
-if(MSVC)
-    target_compile_options(mini_tree PRIVATE /wd4100 /wd4101 /wd4102)
-else()
-    target_compile_options(mini_tree PRIVATE -Wno-unused-value -Wno-unused-variable)
-endif()
-# 上层 C++ 基础：ETL 默认进 mini_tree（SYSTEM_CPP / event_bus 等依赖）
-mini_tree_link_etl(mini_tree)
-add_custom_target(mini_tree_gen DEPENDS "${KCONFIG_OUT}" ${GEN_SRCS} ${GEN_HDRS} "${SCRUBBER_CRC_HDR}")
-add_dependencies(mini_tree mini_tree_gen)
-
-# TinyUSB: 仅 USB 使能时链接。usb_net_cb.c / usb_bus.c 需要 tusb.h 的
-# include 路径 (lib/tinyusb/src), 且 TINYUSB_OS 与 OS 后端联动 (Kconfig select)。
-if(MINI_TREE_USB)
-    mini_tree_link_tinyusb(mini_tree)
-endif()
-
 # lwIP 移植层 (net/) 是否编入, 由 Kconfig 总开关 CONFIG_LWIP 桥接决定。
 # 仿照仓库既有 file(STRINGS KCONFIG_DOT ...) 范式, 从 .config 提取开关,
 # 避免直接引用 Kconfig 未回流到 CMake 的 CONFIG_* 宏。
@@ -641,6 +655,92 @@ if(MINI_TREE_LWIP_ON)
 
     target_link_libraries(mini_tree_net PUBLIC lib)
     target_link_libraries(mini_tree PUBLIC mini_tree_net)
+endif()
+
+# ── 使用要求导出 (mini_tree_usage) ────────────────────────────────────────
+# mini_tree 的 PUBLIC include/宏是"谁用谁得"的东西：mini-os / FreeRTOS / RT-Thread
+# 这些被 mini_tree 反向链接进来的后端、以及 test/ 这种外部工程，都需要同一份。
+# 以前的做法是各自手抄 -I 或各自猜 KCONFIG 目录 —— 一旦抄漏就直接变成"上电没输出"
+# (mini-os 拿不到 config.h → 静默退回 M4 → cpu_probe 死等)。
+# 这里把 mini_tree 现成的 INTERFACE 属性镜像成一个 INTERFACE target，所有消费者
+# 只要 target_link_libraries(... mini_tree_usage) 就自动拿到，不再手写路径。
+add_library(mini_tree_usage INTERFACE)
+
+get_target_property(_mt_pub_incs mini_tree INTERFACE_INCLUDE_DIRECTORIES)
+if(_mt_pub_incs)
+    target_include_directories(mini_tree_usage INTERFACE ${_mt_pub_incs})
+endif()
+get_target_property(_mt_pub_defs mini_tree INTERFACE_COMPILE_DEFINITIONS)
+if(_mt_pub_defs)
+    target_compile_definitions(mini_tree_usage INTERFACE ${_mt_pub_defs})
+endif()
+get_target_property(_mt_pub_opts mini_tree INTERFACE_COMPILE_OPTIONS)
+if(_mt_pub_opts)
+    target_compile_options(mini_tree_usage INTERFACE ${_mt_pub_opts})
+endif()
+
+# 第三方库：FreeRTOS / RT-Thread（按 .config）
+add_subdirectory(lib)
+target_link_libraries(mini_tree PUBLIC lib)
+
+if(MSVC)
+    target_compile_options(mini_tree PRIVATE /wd4100 /wd4101 /wd4102)
+else()
+    target_compile_options(mini_tree PRIVATE -Wno-unused-value -Wno-unused-variable)
+endif()
+
+# ── 给"外部工程"用的 usage 文件 ──────────────────────────────────────────
+# test/ 这类独立工程只消费"构建好的静态库 + 生成的 config.h"，不 add_subdirectory
+# 整个仓。这里把编译期需要的东西落成一份 cmake 片段，外部工程：
+#     include("${MT_BUILD}/mini_tree-usage.cmake")
+# 然后直接用 ${MINI_TREE_INCLUDE_DIRS} / ${MINI_TREE_LIBRARY}，不必手抄路径。
+set(_mt_usage_incs "${_mt_pub_incs}")
+# 选中的 OS 内核头也导出：外部工程写"原生 API"用例（xTaskCreate / rt_thread_create /
+# mini_os_thread_create）时要有对应头文件，否则只能退回内部可移植层。
+foreach(_mt_kern freertos_kernel rtthread_kernel mini_os_kernel)
+    if(TARGET ${_mt_kern})
+        get_target_property(_mt_kinc ${_mt_kern} INTERFACE_INCLUDE_DIRECTORIES)
+        if(_mt_kinc)
+            list(APPEND _mt_usage_incs ${_mt_kinc})
+        endif()
+    endif()
+endforeach()
+list(REMOVE_DUPLICATES _mt_usage_incs)
+# get_target_property 失败时得到的是 "<var>-NOTFOUND"，别把它写进文件
+if(_mt_pub_defs AND NOT _mt_pub_defs STREQUAL "_mt_pub_defs-NOTFOUND")
+    string(JOIN ";" _mt_usage_defs_str ${_mt_pub_defs})
+else()
+    set(_mt_usage_defs_str "")
+endif()
+if(_mt_pub_opts AND NOT _mt_pub_opts STREQUAL "_mt_pub_opts-NOTFOUND")
+    string(JOIN ";" _mt_usage_opts_str ${_mt_pub_opts})
+else()
+    set(_mt_usage_opts_str "")
+endif()
+file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/mini_tree-usage.cmake" CONTENT
+"# 由 mini-tree 的 CMake 生成，勿手改。
+# 用法: include(\"${CMAKE_BINARY_DIR}/mini_tree-usage.cmake\")
+set(MINI_TREE_LIBRARY \"${CMAKE_BINARY_DIR}/libmini_tree.a\")
+set(MINI_TREE_INCLUDE_DIRS \"${_mt_usage_incs}\")
+set(MINI_TREE_COMPILE_DEFINITIONS \"${_mt_usage_defs_str}\")
+set(MINI_TREE_COMPILE_OPTIONS \"${_mt_usage_opts_str}\")
+# MINI_TREE_COMPILE_DEFINITIONS 含 MINI_IOTCAL_MAGIC_*，必须对全部源码目标生效:
+#   add_compile_definitions(\${MINI_TREE_COMPILE_DEFINITIONS})
+")
+add_custom_target(mini_tree_gen DEPENDS "${KCONFIG_OUT}" ${GEN_SRCS} ${GEN_HDRS} "${SCRUBBER_CRC_HDR}")
+add_dependencies(mini_tree mini_tree_gen)
+# lib/ 下的占位生成目标（供 freeRTOS / rtthread / mini-os 子构建依赖）统一挂到真正的生成目标上
+if(TARGET kconfig_generate)
+    add_dependencies(kconfig_generate mini_tree_gen)
+endif()
+if(TARGET board_dts_generate)
+    add_dependencies(board_dts_generate mini_tree_gen)
+endif()
+
+# TinyUSB: 仅 USB 使能时链接。usb_net_cb.c / usb_bus.c 需要 tusb.h 的
+# include 路径 (lib/tinyusb/src), 且 TINYUSB_OS 与 OS 后端联动 (Kconfig select)。
+if(MINI_TREE_USB)
+    mini_tree_link_tinyusb(mini_tree)
 endif()
 
 if(MINI_TREE_USB)

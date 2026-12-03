@@ -1,0 +1,12 @@
+[submodule "lib/mini-os"]
+	path = lib/mini-os
+	url = git@github.com:H-000-H/mini-os.git
+[submodule "lib/mini-ota"]
+	path = lib/mini-ota
+	url = git@github.com:H-000-H/mini-ota.git
+[submodule "lib/coreHTTP"]
+	path = lib/coreHTTP
+	url = https://github.com/FreeRTOS/coreHTTP.git
+[submodule "lib/coreMQTT"]
+	path = lib/coreMQTT
+	url = https://github.com/FreeRTOS/coreMQTT.git

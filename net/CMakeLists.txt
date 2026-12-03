@@ -9,7 +9,11 @@ file(GLOB MINI_TREE_NET_PORT_SRCS
     "${CMAKE_CURRENT_SOURCE_DIR}/port/transport_glue/*.c"
 )
 
-set(MINI_TREE_NET_DOTCONFIG "${CMAKE_CURRENT_SOURCE_DIR}/../.config")
+if(DEFINED MINI_TREE_DOTCONFIG)
+    set(MINI_TREE_NET_DOTCONFIG "${MINI_TREE_DOTCONFIG}")
+else()
+    set(MINI_TREE_NET_DOTCONFIG "${CMAKE_CURRENT_SOURCE_DIR}/../.config")
+endif()
 set(_net_mqtt_on "")
 if(EXISTS "${MINI_TREE_NET_DOTCONFIG}")
     file(STRINGS "${MINI_TREE_NET_DOTCONFIG}" _net_mqtt_y REGEX "^CONFIG_NET_MQTT_USE_COREMQTT=y$")
@@ -59,18 +63,30 @@ target_include_directories(mini_tree_net PUBLIC
     "${MINI_TREE_ROOT}"
     "${CMAKE_CURRENT_SOURCE_DIR}"
     "${CMAKE_CURRENT_SOURCE_DIR}/port"
-    "${MINI_TREE_ROOT}/lib/lwip/src/include"
     "${MINI_TREE_ROOT}/core/include"
     "${MINI_TREE_ROOT}/mini-log/inc"
     "${MINI_TREE_ROOT}/algorithm/buffer"
     "${MINI_TREE_ROOT}/board/include"
     "${MINI_TREE_ROOT}/hal/gpio"
-    "${MINI_TREE_ROOT}/system_c/include"
+    "${MINI_TREE_ROOT}/system/include"
     "${MINI_TREE_ROOT}/time_slice/task"
     "${CMAKE_BINARY_DIR}/generated/kconfig/mini_tree"
     "${CMAKE_BINARY_DIR}/generated/board/mini_tree"
 )
 mini_tree_link_lwip(mini_tree_net "${CMAKE_CURRENT_SOURCE_DIR}")
+
+# usage 导出用的是 get_target_property(mini_tree INTERFACE_INCLUDE_DIRECTORIES),
+# 它只取"直接设置"的 include, 不会展开 mini_tree -> mini_tree_net -> mini_tree_lwip
+# 这条链接链。这里把 lwIP 头显式挂到 mini_tree 的 PUBLIC, 保证
+# mini_tree-usage.cmake 的 MINI_TREE_INCLUDE_DIRS 带上 lwip/xxx.h。
+if(TARGET mini_tree AND TARGET mini_tree_lwip)
+    get_target_property(_mt_lwip_incs mini_tree_lwip INTERFACE_INCLUDE_DIRECTORIES)
+    if(_mt_lwip_incs)
+        target_include_directories(mini_tree PUBLIC ${_mt_lwip_incs})
+    endif()
+    # lwipopts.h 在 net/ 下 (lwIP 的 opt.h 会 #include "lwipopts.h"), 同样要导出
+    target_include_directories(mini_tree PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
+endif()
 
 if(_net_mqtt_on)
     mini_tree_link_coremqtt(mini_tree_net "${CMAKE_CURRENT_SOURCE_DIR}/port/mqtt")

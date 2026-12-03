@@ -34,8 +34,7 @@ _OUTPUT = _ROOT / "compile_commands.json"
 _SCAN_DIRS = [
     "core",
     "board",
-    "system_c",
-    "system_cpp",
+    "system",
     "hal",
     "bus",
     "vfs",
@@ -119,7 +118,7 @@ def _build_entries(flags: list[str], sources: list[Path], headers: list[Path]) -
     root_str = str(_ROOT)
 
     # 源文件：C++ 扩展名需去掉 -std 后按语言指定 gnu++17，与头文件分支一致；
-    # 否则 clangd 会用全局 -std=gnu17 把 .cpp 当 C 解析，导致 etl::optional 等全报错。
+    # 否则 clangd 会用全局 -std=gnu17 把 .cpp 当 C 解析，导致 C++ 头全报错。
     _cpp_no_std = [f for f in flags if not f.startswith("-std")]
     for src in sources:
         if src.suffix in {".cpp", ".cc", ".cxx"}:

@@ -30,11 +30,12 @@
 | 依赖 | 用途 | 备注 |
 | :--- | :--- | :--- |
 | CMake ≥ 3.16 | 构建静态库 | Ninja / Make 均可 |
-| Python 3 | genconfig、dtc-lite、gen_compile_db | — |
-| `lark` | dtc-lite 解析 | `pip install lark` |
+| Python 3 | genconfig、dtc-lite、gen_magic_defs、gen_compile_db | — |
+| ~~`lark`~~ | ~~dtc-lite 解析~~ | **已移除**：dtc-lite 改为手写递归下降解析器，只依赖 Python 标准库 |
 | 内置 kconfiglib（`tools/_vendor/`） | menuconfig / guiconfig | 仓库自带，**无需安装**；两种界面见 [tools_guide.md](../tools_guide.md) |
 | clang-format ≥ 15 / clang-tidy（可选） | 代码风格与命名检查 | 见 [coding_style.md](coding_style.md) |
 | 平台工具链 + SDK | 真机 | **只**链在平台工程，不进中间件公共头 |
+| 不引入第三方 C++ 库 | 仅用原生 `std::` | `SystemCmd` 等 C++ 模块使用标准库；不再拉取 ETL 或其它 C++ 模板库。嵌入式代码避免动态容器。 |
 
 ---
 
@@ -83,12 +84,12 @@ python3 tools/genconfig.py Kconfig build/generated/kconfig/mini_tree --config .c
 | Multi-core | `CPU_CORES` | 1=单核；2=AMP（互斥锁自动走原子 CAS，无独立开关） |
 | OS 后端 | `OS_BARE` / `OS_MINI_OS` / `OS_FREERTOS` / `OS_RTTHREAD` | 运行时后端：裸机 / mini-os（自研，仅 Cortex-M）/ FreeRTOS v11.3.0 / RT-Thread v5.3.0 |
 | 后端容量 | `OS_BARE_MAX_QUEUES`（基础队列数，EventBus 开自动 +1）/ `OS_BARE_QUEUE_BUF_SZ` / `FREERTOS_HEAP_SIZE` / `RTT_HEAP_SIZE` | 队列/堆内存（仅对应后端可见） |
-| System | `SYSTEM` | 总开关（默认自开）；系统层为纯 C（`system_c/`） |
+| System | `SYSTEM` | 总开关（默认自开）；系统层为纯 C（`system/`） |
 | Log | `SYS_LOG_USE_MINI_LOG` / `SYS_LOG_USE_ESP` | `MT_LOG_*` 后端（随仓库 mini-log / ESP-IDF esp_log） |
 | Board Features | `SYSTEM_WDT` / `SYSTEM_SCRUBBER` 等 | 框架看门狗（默认开）/ CRC 巡检（默认关）；后者依赖 `SYSTEM` + `MINI_OTA` |
 | Runtime | `EVENT_BUS` / `EVENT_BUS_*` / `MINI_MUTEX_POOL_SIZE` / `BOTTOM_HALF_QUEUE_DEPTH` | 总开关 + 容量 |
 
-`SYSTEM` 为**默认自开启**的可选模块，`EVENT_BUS` 与 `SYSTEM_CMD` 为**默认关闭**：关闭 `SYSTEM` 后 `system_c/` 与 EventBus 一并裁剪（命令模块 `system_cmd` 随 `SYSTEM_CMD` 关闭）；仅开启 `EVENT_BUS` 则保留两阶段启动与看门狗，加上发布/订阅总线。
+`SYSTEM` 为**默认自开启**的可选模块，`EVENT_BUS` 与 `SYSTEM_CMD` 为**默认关闭**：关闭 `SYSTEM` 后 `system/` 与 EventBus 一并裁剪（命令模块 `system_cmd` 随 `SYSTEM_CMD` 关闭）；仅开启 `EVENT_BUS` 则保留两阶段启动与看门狗，加上发布/订阅总线。
 
 仓库自带 `.config` 常见默认：`OS_BARE` + `SYSTEM` + `SYSTEM_WDT` + `SYS_LOG_USE_MINI_LOG`（`EVENT_BUS` / `SYSTEM_CMD` / `SYSTEM_SCRUBBER` 默认关）。
 
@@ -125,7 +126,6 @@ set(VENDOR_INC_DIRS "${CUBE_INC};${HAL_INC}" CACHE STRING "" FORCE)
 | `BOARD_DTSI_DIR` | `PATH` | dtsi 搜索目录 |
 | `VENDOR_INC_DIRS` | `STRING` | 厂商头 `-I`，供 dtc/cpp 展开宏 |
 | `VENDOR_DEFINES` | `STRING` | 额外 `-D`（少用） |
-| ETL（`cmake/etl.cmake`） | — | **vendor 于 `lib/etl`**（仅 include + cmake）；根 CMake 始终 link（缺失时 Fetch 兜底） |
 | 其它开源积木 | — | TinyUSB / lwIP 为**配置期** FetchContent（根 CMake 直接 include 对应 `cmake/*.cmake`），其余（LVGL、u8g2、littlefs、FatFs、SFUD、coreMQTT、MCUBoot、MultiButton、EasyFlash、EasyLogger、FlashDB）均为链接期 FetchContent，由 `mini_tree_link_*` 点亮，首次联网 Fetch，见 [ecosystem.md](ecosystem.md) |
 | `mini_tree_add_rust_crate` | — | 可选；见 `cmake/rust.cmake` |
 | `CONFIG_BUILD_DISASM` | Kconfig | 启用后可对目标加反汇编 post-build（`cmake/disasm.cmake`） |
@@ -135,7 +135,7 @@ set(VENDOR_INC_DIRS "${CUBE_INC};${HAL_INC}" CACHE STRING "" FORCE)
 `mini_tree` 目标会：
 
 1. 跑 `genconfig.py`
-2. 跑 `dtc-lite`（扫描 vfs/bus/drivers 中的 `DRIVER_REGISTER`，生成编译期 probe 表）
+2. 跑 `dtc-lite`（扫描 vfs/bus/drivers 中的 `DRIVER_REGISTER`，生成编译期 probe 表）；同时扫描 `MINI_MAGIC_REGISTER` 并通过 `-D` 注入魔数
 3. 按 `.config` 挑选 OS / SYSTEM 源；链入 `lib/` 中的 vendor 内核（mini-os / FreeRTOS v11.3.0 / RT-Thread v5.3.0）
 4. 配置期积木（TinyUSB / lwIP）由根 CMake 直接 `include` 对应 `cmake/*.cmake`；其余可选积木由产品侧 `mini_tree_link_*` 链接期点亮（首次可能联网 Fetch）
 
@@ -152,6 +152,8 @@ git clone -b espidf-branch https://github.com/H-000-H/mini_tree.git
 ```
 
 也可通过乐鑫组件注册表拉取：在 `idf_component.yml` 里添加 `h-000-h/mini_tree: ">=1.2.0"`。
+
+**这两种方式的内容完全一致，都是下载即可用**：注册表上的 `h-000-h/mini-tree` 组件就是从 `esp` 分支同一份源码树打包发布的，组件包与 `git clone -b espidf-branch` 拿到的工程逐文件对应，唯一差别是打包时按 `idf_component.yml` 的 `files.exclude` 省掉了 ESP-IDF 已内置的 RTOS 内核（FreeRTOS / RT-Thread / mini-os）与 FetchContent 依赖。因此无论走哪条路径，都不需要额外移植或补齐板级文件。
 
 ---
 
@@ -181,27 +183,26 @@ int main(void)
 {
     /* 平台：时钟、堆、控制台 … */
 
-    mini_tree_pre_os_init();
-    /* 可选：业务服务静态 init */
+    mini_tree_init();          /* 前置 -> 驱动注册(probe) -> 框架任务；EventBus 未封表、调度器未启动 */
 
-    mini_tree_start_tasks();   /* probe + 框架任务 */
-    /* 可选：mini_task_create 业务任务 */
+    /* 业务对象与 event_bus_subscribe() 在这里完成（与 FreeRTOS 一样：先建对象再开调度） */
 
-    system_init_complete();
+    /* 二选一:
+     * 1) 框架帮你启动后端调度器 / 裸机主循环（正常不返回）: */
+    mini_tree_start_with_schedule();
 
-#if defined(CONFIG_OS_BARE)
-    for (;;)
-        mini_tree_system_loop();
-#elif defined(CONFIG_OS_MINI_OS)
-    mini_os_schedule_start();
-#elif defined(CONFIG_OS_FREERTOS)
-    vTaskStartScheduler();
-#elif defined(CONFIG_OS_RTTHREAD)
-    rt_system_scheduler_start();
-#endif
+    /* 2) 或者只收尾开中断后返回, 自己启动调度 / 自己写 while(1):
+     * mini_tree_start();
+     * vTaskStartScheduler(); // 或 mini_scheduler_start() / 裸机 while(1) { mini_tree_system_loop(); }
+     */
     return 0;
 }
 ```
+
+> - `mini_tree_start_with_schedule()`：广播 `EVENT_SYS_READY` 并封禁 `EventBus` 后，在 OS 后端自动调
+>   `mini_scheduler_start()` 切入首线程并原子开中断（ESP-IDF `app_main` 已在任务中运行则开中断返回）；
+>   在裸机后端自动启动 `xtask` 时基（非 `XTASK_NONE` 时）、开中断并进入 `mini_tree_system_loop()` 主循环。
+> - `mini_tree_start()`：仅完成 `EventBus` 封表并释放全局中断后返回，把调度器启动或 `while(1)` 主循环完全交给用户。
 
 > 系统层为纯 C；上述点火函数均为 `extern "C"`，C++ 工程也直接调用同一套 C API（命令基础设施 `SystemCmd` 除外，仍为 C++）。
 
@@ -220,7 +221,7 @@ int main(void)
 
 1. 用编辑器打开 **mini_tree 仓库根**（不要只开子文件夹）。
 2. 确认存在根目录 `compile_flags.txt`，**删除**任何子目录里的 `compile_flags.txt`。
-3. ETL 头：已在 `lib/etl`；clangd 用根 `compile_flags.txt`（含 `-Ilib/etl/include`）即可。
+3. 魔数在配置期以 `-DMINI_IOTCAL_MAGIC_*` 注入；配置完成后重新生成 `compile_commands.json`，clangd 即可识别。
 4. 需要 `compile_commands.json` 时，在 mini_tree 根运行 `python3 tools/gen_compile_db.py` 生成（覆盖 `.c/.cpp` 与 `.h/.hpp` 头文件条目，父项目 configure 也不会覆盖）。
 5. 命令面板：`Clangd: Restart language server`。
 
