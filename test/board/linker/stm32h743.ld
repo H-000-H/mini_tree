@@ -53,6 +53,15 @@ SECTIONS
         _ebss = .;
     } > RAM
 
+    /* mini-log fault dump buffer (debug-screen-err-log-cortex-m.S).
+     * Must be reserved before the heap arenas below, otherwise the heap would
+     * overwrite the register snapshot. */
+    .severe_hault_log (NOLOAD) : {
+        . = ALIGN(8);
+        *(.severe_hault_log)
+        . = ALIGN(8);
+    } > RAM
+
     /* two disjoint arenas: the kernel heap (mini-os backend) and the C library
      * heap (bare backend). Sharing them corrupts one with the other. */
     . = ALIGN(8);

@@ -469,7 +469,8 @@ function(mini_tree_common_sources)
         "${MINI_TREE_SOURCE_DIR}/core/src/mini_time.c"
         "${MINI_TREE_SOURCE_DIR}/core/src/status.c"
         "${MINI_TREE_SOURCE_DIR}/mini-log/src/log.c"
-        "${MINI_TREE_SOURCE_DIR}/mini-log/src/crc.c")
+        "${MINI_TREE_SOURCE_DIR}/mini-log/src/crc.c"
+        "${MINI_TREE_SOURCE_DIR}/mini-log/src/mini_log_port.c")
     if(MINI_TREE_EVENT_BUS)
         list(APPEND _core "${MINI_TREE_SOURCE_DIR}/core/src/event_bus.c")
     endif()

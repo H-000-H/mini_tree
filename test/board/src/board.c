@@ -7,6 +7,7 @@
 #include "board.h"
 
 #include "config.h"
+#include "mini_log_port.h"
 #include "os_vectors.h"
 #include <stddef.h>
 #include <stdint.h>
@@ -36,10 +37,6 @@ void *__dso_handle = (void *)0;
 
 /* --- Cortex-M7 系统控制块 --- */
 #define SCB_CPACR 0xE000ED88u
-#define SCB_CFSR 0xE000ED28u
-#define SCB_HFSR 0xE000ED2Cu
-#define SCB_MMFAR 0xE000ED34u
-#define SCB_BFAR 0xE000ED38u
 
 extern int	main(void);
 extern uint32_t _estack, _sidata, _sdata, _edata, _sbss, _ebss;
@@ -77,6 +74,9 @@ void board_uart_init(void)
 
 	REG32(USART1_BRR) = 0x6C8u; /* 200 MHz APB2 / 115200 */
 	REG32(USART1_CR1) = (USART_CR1_UE | USART_CR1_TE | USART_CR1_RE);
+
+	/* 让 mini-log 的故障处理汇编能把现场打到串口 */
+	mini_log_set_putc(board_putc);
 }
 
 void board_fpu_init(void)
@@ -173,22 +173,8 @@ void *_sbrk(ptrdiff_t incr)
 }
 
 /* --- 异常与复位入口 --- */
-void Fault_Handler(void)
-{
-	uint32_t msp = 0u;
-	uint32_t psp = 0u;
-
-	__asm volatile("mrs %0, msp" : "=r"(msp));
-	__asm volatile("mrs %0, psp" : "=r"(psp));
-
-	printf("\n[FAULT] pc=%08lx lr=%08lx cfsr=%08lx hfsr=%08lx\n"
-	       "        mmfar=%08lx bfar=%08lx msp=%08lx psp=%08lx\n",
-	       (unsigned long)((uint32_t *)msp)[6], (unsigned long)((uint32_t *)msp)[5],
-	       (unsigned long)REG32(SCB_CFSR), (unsigned long)REG32(SCB_HFSR),
-	       (unsigned long)REG32(SCB_MMFAR), (unsigned long)REG32(SCB_BFAR), (unsigned long)msp,
-	       (unsigned long)psp);
-	fault_loop();
-}
+/* mini-log/port/debug-screen-err-log-cortex-m.S: naked 故障现场转储 */
+extern void HARD_FAULT_Handler(void);
 
 void Default_Handler(void)
 {
@@ -221,11 +207,11 @@ void Reset_Handler(void)
 __attribute__((section(".isr_vector"), used)) void (*const g_vectors[16 + VEC_IRQ_COUNT])(void) = {
 	(void (*)(void))&_estack,
 	Reset_Handler,
-	Fault_Handler,
-	Fault_Handler,
-	Fault_Handler,
-	Fault_Handler,
-	Fault_Handler,
+	HARD_FAULT_Handler,
+	HARD_FAULT_Handler,
+	HARD_FAULT_Handler,
+	HARD_FAULT_Handler,
+	HARD_FAULT_Handler,
 	0,
 	0,
 	0,

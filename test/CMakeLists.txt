@@ -21,6 +21,7 @@ set(CPU_FLAGS "-mcpu=cortex-m7 -mthumb -mfloat-abi=hard -mfpu=fpv5-d16")
 
 set(CMAKE_C_FLAGS "${CPU_FLAGS} -Os -g -ffunction-sections -fdata-sections -fno-common -Wall")
 set(CMAKE_CXX_FLAGS "${CMAKE_C_FLAGS} -std=c++17 -fno-exceptions -fno-rtti -fno-threadsafe-statics -fno-use-cxa-atexit")
+set(CMAKE_ASM_FLAGS "${CPU_FLAGS} -g")
 set(CMAKE_EXE_LINKER_FLAGS
     "${CPU_FLAGS} -T${CMAKE_CURRENT_LIST_DIR}/board/linker/stm32h743.ld -T${MT_ROOT}/error_symbols.ld \
      -Wl,--gc-sections --specs=nano.specs --specs=nosys.specs -nostartfiles -Wl,-e,Reset_Handler")
@@ -51,7 +52,11 @@ add_subdirectory(cases/vfs)
 add_subdirectory(cases/runtime)
 add_subdirectory(app)
 
-add_executable(mini_tree_test main/main.cc main/hardfault.c)
+add_executable(mini_tree_test
+    main/main.cc
+    "${MT_ROOT}/mini-log/port/debug-screen-err-log-cortex-m.S")
+set_source_files_properties("${MT_ROOT}/mini-log/port/debug-screen-err-log-cortex-m.S"
+    PROPERTIES COMPILE_DEFINITIONS MINI_LOG_USE_FPU)
 
 target_include_directories(mini_tree_test PRIVATE
     "${CMAKE_CURRENT_LIST_DIR}/main"
