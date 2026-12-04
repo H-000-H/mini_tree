@@ -44,6 +44,7 @@ endif()
 
 set(TEST_BACKEND "bare" CACHE STRING "OS backend label (bare/freertos/mini_os/rtthread)")
 set(TEST_FILTER  ""     CACHE STRING "Case filter: all/hal/vfs/runtime, tags, ids or ranges")
+set(TEST_FAULT_DEMO ""  CACHE STRING "Build fault-dump demo firmware instead of the suite (1=on)")
 
 add_subdirectory(common)
 add_subdirectory(board)
@@ -63,6 +64,9 @@ target_include_directories(mini_tree_test PRIVATE
     ${MINI_TREE_INCLUDE_DIRS})
 
 target_compile_definitions(mini_tree_test PRIVATE TEST_BACKEND="${TEST_BACKEND}")
+if(TEST_FAULT_DEMO)
+    target_compile_definitions(mini_tree_test PRIVATE TEST_FAULT_DEMO=1)
+endif()
 
 # Link exactly the extra archives exported by the library build (kernel, net,
 # mini-ota, registered static libraries).  Do not glob the build tree: stale

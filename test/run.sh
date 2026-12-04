@@ -47,6 +47,7 @@ usage() {
   -j N         并行编译线程数
   --timeout S  单次运行墙钟上限（默认 180）
   --sim S      Renode 模拟时长（默认 45）
+  --fault      故障转储演示: 触发 UDF, 校验并打印异常现场寄存器
   --log FILE   串口日志路径（默认 /tmp/mini_tree_<后端>.log）
   -q, --quiet  不刷进度行
   -h, --help   这份帮助
@@ -77,6 +78,7 @@ list_cases() {
 }
 
 OS_NAME="bare"; LIST=0; DO_BUILD=1; QUIET=0; JOBS=''
+FAULT=0
 RUN_TIMEOUT="${RUN_TIMEOUT:-180}"; SIM_SECONDS="${SIM_SECONDS:-45}"
 LOG="${LOG:-}"; FILTER=''
 
@@ -92,6 +94,7 @@ while [ $# -gt 0 ]; do
         -j*) JOBS="${1#-j}"; shift ;;
         --timeout) [ $# -ge 2 ] || die "--timeout 后面要跟秒数"; RUN_TIMEOUT="$2"; shift 2 ;;
         --sim) [ $# -ge 2 ] || die "--sim 后面要跟秒数"; SIM_SECONDS="$2"; shift 2 ;;
+        --fault) FAULT=1; shift ;;
         --log) [ $# -ge 2 ] || die "--log 后面要跟路径"; LOG="$2"; shift 2 ;;
         --) shift; break ;;
         -*) die "未知选项: $1（--help 看用法）" ;;
@@ -171,6 +174,7 @@ if [ "$DO_BUILD" = 1 ]; then
     step "配置测试固件（filter: ${FILTER:-默认}）"
     if ! cmake -S "$HERE" -B "$FW_BUILD" -DCMAKE_BUILD_TYPE=Release \
         -DMT_BUILD="$MT_BUILD" -DTEST_BACKEND="$OS_NAME" -DTEST_FILTER="$FILTER" \
+        -DTEST_FAULT_DEMO="$FAULT" \
         > /tmp/mt_fw_cfg.log 2>&1; then
         printf '%s固件配置失败：%s\n' "$C_RED" "$C_RESET"; tail -20 /tmp/mt_fw_cfg.log; exit 2
     fi
@@ -188,10 +192,18 @@ FILTER_DESC="${FILTER:-默认（跳过 explicit）}"
 printf '%s后端%s %s   %s筛选%s %s   %s超时%s %ss\n' \
     "$C_BOLD" "$C_RESET" "$OS_NAME" "$C_BOLD" "$C_RESET" "$FILTER_DESC" \
     "$C_DIM" "$C_RESET" "$RUN_TIMEOUT"
+[ "$FAULT" = 1 ] && printf '%s故障转储演示%s 触发 UDF，校验并打印异常现场\n' \
+    "$C_BOLD" "$C_RESET"
 [ -x "$RENODE" ] || die "找不到 Renode: $RENODE（设 RENODE=/path/to/renode）"
 
 rm -f "$LOG"
 START_TS=$(date +%s)
+
+# 故障转储: HARD_FAULT_Handler 直接按 "名字 = 0x值" 打印 21 行
+fault_dump() {
+    sed 's/\r//' "$LOG" 2>/dev/null | sed -n '/\[fault\] trigger/,$p' \
+        | grep -E '^[A-Za-z0-9_]+ *= *0x[0-9A-Fa-f]{8}$'
+}
 
 # 从机回给主机的 4 个字节：Phase 03 期望的 A5 5A 3C 99
 timeout "$RUN_TIMEOUT" "$RENODE" --disable-gui -P -1 --plain \
@@ -242,6 +254,11 @@ while kill -0 "$RENODE_PID" 2>/dev/null && [ "$LOOP_MAX" -gt 0 ]; do
         kill "$RENODE_PID" 2>/dev/null
         break
     fi
+    # 故障演示不会产生 RESULT: 拿到完整 21 字转储即可收工
+    if [ "$FAULT" = 1 ] && [ "$(fault_dump | wc -l)" -ge 21 ]; then
+        kill "$RENODE_PID" 2>/dev/null
+        break
+    fi
     sleep 0.3
 done
 wait "$RENODE_PID" 2>/dev/null
@@ -256,6 +273,34 @@ RESULT=$(printf '%s\n' "$HEAD_LOG" | grep -m1 'RESULT:' | tr -d '\r')
 if [ -n "$FAILS" ]; then
     printf '\n%s失败项：%s\n' "$C_RED" "$C_RESET"
     printf '%s\n' "$FAILS" | sed 's/^/  /'
+fi
+
+if [ "$FAULT" = 1 ]; then
+    DUMP=$(fault_dump | head -21)
+    COUNT=$(printf '%s\n' "$DUMP" | grep -cE '^[A-Za-z0-9_]+ *= *0x[0-9A-Fa-f]{8}$')
+    if [ "$COUNT" -eq 21 ]; then
+        printf '\n%s故障现场（HARD_FAULT_Handler 转储）:%s\n' "$C_BOLD" "$C_RESET"
+        printf '%s\n' "$DUMP" | sed 's/^/  /'
+
+        EXC=$(printf '%s\n' "$DUMP" | sed -n '9p' | sed 's/.*0x//')
+        PCV=$(printf '%s\n' "$DUMP" | sed -n '16p' | sed 's/.*0x//')
+        if [ $((0x$EXC & 0xFFFFFFE0)) -eq $((0xFFFFFFE0)) ] \
+           && [ $((0x$PCV)) -ge $((0x08000000)) ] && [ $((0x$PCV)) -le $((0x080FFFFF)) ]; then
+            printf '%s故障转储通过%s（EXC_RETURN/PC 合法）(%ss)\n' \
+                "$C_GREEN" "$C_RESET" "$ELAPSED"
+            printf '%s日志:%s %s\n' "$C_DIM" "$C_RESET" "$LOG"
+            exit 0
+        fi
+        printf '%s故障转储失败%s（EXC_RETURN=0x%s PC=0x%s 不合法）\n' \
+            "$C_RED" "$C_RESET" "$EXC" "$PCV"
+        exit 1
+    fi
+
+    printf '\n%s没有拿到完整的故障转储%s（期望 21 个字，实得 %s）\n' \
+        "$C_RED" "$C_RESET" "$COUNT"
+    printf '  Renode: /tmp/mt_renode.log\n  串口:   %s\n' "$LOG"
+    tail -30 "$LOG" 2>/dev/null
+    exit 1
 fi
 
 if [ -z "$RESULT" ]; then

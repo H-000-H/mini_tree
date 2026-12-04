@@ -56,9 +56,9 @@ SECTIONS
     /* mini-log fault dump buffer (debug-screen-err-log-cortex-m.S).
      * Must be reserved before the heap arenas below, otherwise the heap would
      * overwrite the register snapshot. */
-    .severe_hault_log (NOLOAD) : {
+    .severe_fault_log (NOLOAD) : {
         . = ALIGN(8);
-        *(.severe_hault_log)
+        *(.severe_fault_log)
         . = ALIGN(8);
     } > RAM
 

@@ -21,6 +21,18 @@
 #define TEST_FILTER ""
 #endif
 
+#if defined(TEST_FAULT_DEMO)
+/** @brief 故意执行未定义指令, 验证 mini-log 故障汇编能保存并打印异常现场 */
+[[noreturn]] static void trigger_fault_demo()
+{
+    std::printf("\n[fault] trigger: undefined instruction (UDF)\n");
+    __asm volatile("udf #0");
+    for (;;)
+    {
+    }
+}
+#endif
+
 int main()
 {
     std::printf("\n=== mini-tree Integration Test (STM32H743 Cortex-M7 / backend=%s) ===\n",
@@ -29,6 +41,10 @@ int main()
 
     mini_tree_init();
     app::register_thread();
+
+#if defined(TEST_FAULT_DEMO)
+    trigger_fault_demo();
+#endif
 
 #if defined(CONFIG_OS_BARE)
     mini_tree_start();

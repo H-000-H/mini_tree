@@ -2,55 +2,68 @@
 /*
  * ===================== 寄存器 / 栈布局速查 =====================
  *
- * 一、Cortex-M 硬件自动压入的异常帧（SP 指向最低地址）
+ * 一、硬件自动压入的异常帧（SP 指向最低地址）
  *
- *   基础帧（无 FP 上下文，EXC_RETURN bit4 = 1）：
- *     SP + 0x00 : R0
- *     SP + 0x04 : R1
- *     SP + 0x08 : R2
- *     SP + 0x0C : R3
- *     SP + 0x10 : R12
- *     SP + 0x14 : LR
- *     SP + 0x18 : PC
- *     SP + 0x1C : xPSR
+ *   基础帧（EXC_RETURN bit4 = 1，无 FP 上下文）:
+ *   +--------+--------+--------------------------------------+
+ *   | 偏移   | 寄存器 | 说明                                 |
+ *   +--------+--------+--------------------------------------+
+ *   | +0x00  | R0     | 参数 / 返回值                        |
+ *   | +0x04  | R1     | 参数 / 返回值                        |
+ *   | +0x08  | R2     | 参数 / 返回值                        |
+ *   | +0x0C  | R3     | 参数 / 返回值                        |
+ *   | +0x10  | R12    | 临时寄存器 (IP)                      |
+ *   | +0x14  | LR     | 异常发生前的返回地址 (R14)           |
+ *   | +0x18  | PC     | 出错指令地址 (R15)                   |
+ *   | +0x1C  | xPSR   | 状态 / 当前异常号                    |
+ *   +--------+--------+--------------------------------------+
  *
- *   扩展帧（带 FP 上下文，EXC_RETURN bit4 = 0）：
- *     SP + 0x00 : S0
- *     ...       : S1 ~ S14
- *     SP + 0x3C : S15
- *     SP + 0x40 : FPSCR
- *     SP + 0x44 : 保留
- *     SP + 0x48 : R0        <- 核心帧从 SP + 72 (0x48) 开始
- *     SP + 0x4C : R1
- *     SP + 0x50 : R2
- *     SP + 0x54 : R3
- *     SP + 0x58 : R12
- *     SP + 0x5C : LR
- *     SP + 0x60 : PC
- *     SP + 0x64 : xPSR
+ *   扩展帧（EXC_RETURN bit4 = 0，带 FP 上下文）:
+ *   +--------+------------+----------------------------------+
+ *   | 偏移   | 寄存器     | 说明                             |
+ *   +--------+------------+----------------------------------+
+ *   | +0x00  | S0 ~ S15   | 16 个单精度浮点寄存器            |
+ *   | +0x40  | FPSCR      | 浮点状态 / 控制                  |
+ *   | +0x44  | 保留       | 对齐用                           |
+ *   | +0x48  | R0 ~ xPSR | 核心帧，布局同基础帧，整体 +0x48 |
+ *   +--------+------------+----------------------------------+
  *
- *   EXC_RETURN（异常发生时的 LR）：
- *     bit2 : 0 = 异常前用 MSP，1 = 用 PSP
- *     bit4 : 0 = 扩展帧(带 FP)，1 = 基础帧(无 FP)
+ *   EXC_RETURN（异常发生时的 LR，不是普通地址）:
+ *   +-----+---------------------------------------------------+
+ *   | bit | 含义                                              |
+ *   +-----+---------------------------------------------------+
+ *   |  2  | 0 = 异常前用 MSP；1 = 用 PSP                      |
+ *   |  4  | 1 = 基础帧（无 FP）；0 = 扩展帧（带 FP）          |
+ *   +-----+---------------------------------------------------+
+ *   +------------------+---------------+-----+-------------+
+ *   | 典型值           | 模式          | 栈  | 帧类型      |
+ *   +------------------+---------------+-----+-------------+
+ *   | 0xFFFFFFF1       | Handler       | MSP | 基础帧      |
+ *   | 0xFFFFFFF9       | Thread        | MSP | 基础帧      |
+ *   | 0xFFFFFFFD       | Thread        | PSP | 基础帧      |
+ *   | 0xFFFFFFE1/E9/ED | 同上三种      | 同  | 扩展帧      |
+ *   +------------------+---------------+-----+-------------+
  *
- * 二、fault_log 内存布局
+ * 二、fault_log 内存布局与打印顺序
  *
- *   非 FPU（.space 68 字节）：
- *     +0x00..0x1F : R4 ~ R11
- *     +0x20       : EXC_RETURN (LR)
- *     +0x24..0x43 : R0, R1, R2, R3, R12, LR, PC, xPSR
+ *   +--------+-----------+-----------+------------------------------------+
+ *   | 偏移   | 非 FPU    | FPU       | 内容 / 打印标签                    |
+ *   +--------+-----------+-----------+------------------------------------+
+ *   | +0x00  | 32 字节   | 32 字节   | R4 ~ R11                           |
+ *   | +0x20  | 4 字节    | 4 字节    | EXC_RETURN                         |
+ *   | +0x24  | 32 字节   | 32 字节   | R0,R1,R2,R3,R12,LR,PC,xPSR         |
+ *   | +0x44  | 16 字节   | 16 字节   | CFSR,HFSR,MMFAR,BFAR               |
+ *   | +0x54  | -         | 16 字节   | 预留（未使用）                     |
+ *   | +0x64  | -         | 4 字节    | 帧类型（1 = 扩展帧，0 = 基础帧）   |
+ *   | +0x68  | -         | 64 字节   | S0 ~ S15                           |
+ *   | +0xA8  | -         | 4 字节    | FPSCR                              |
+ *   | 总计   | 84 字节   | 172 字节  | 17 个现场字 + 4 个故障状态字       |
+ *   +--------+-----------+-----------+------------------------------------+
  *
- *   FPU（.space 172 字节）：
- *     +0x00..0x1F : R4 ~ R11
- *     +0x20       : EXC_RETURN (LR)
- *     +0x24..0x43 : R0, R1, R2, R3, R12, LR, PC, xPSR
- *     +0x44..0x63 : 预留（未使用）
- *     +0x64       : 帧类型（1 = 扩展帧，0 = 基础帧）
- *     +0x68..0xA7 : S0 ~ S15
- *     +0xA8..0xAB : FPSCR
- *
- *   打印时从 fault_log 起始连续输出 17 个字：
- *     R4~R11(8) + EXC_RETURN(1) + 核心帧(8) = 17
+ *   打印时从 fault_log 起始连续输出 21 行，格式为 "标签 = 0xXXXXXXXX"：
+ *     R4 ~ R11 (顺序) -> EXC_RETURN -> R0,R1,R2,R3 -> R12,LR,PC,xPSR
+ *     -> CFSR,HFSR,MMFAR,BFAR
+ *   标签串由本文件的 fault_log_names 表给出，与 fault_log 顺序一一对应。
  *
  * 三、输出钩子（故障路径不直接依赖任何 C 符号名）
  *
@@ -75,14 +88,14 @@
 .syntax unified
 .thumb
 
-.section .severe_hault_log, "aw" ,%nobits
+.section .severe_fault_log, "aw" ,%nobits
 .align 2
 
 fault_log:          @异常寄存器r4-r11的保存地址
 #ifdef MINI_LOG_USE_FPU
     .space 172
 #else
-    .space 68
+    .space 84
 #endif
 
 @故障日志的单字符输出钩子; 初值 NULL, 由 C 侧 mini_log_set_putc() 注册
@@ -133,8 +146,8 @@ HARD_FAULT_Handler:
 
     @ 打印用指针/计数（FPU 分支必须在这里初始化，否则 r4 还是故障现场的 r4）
     ldr r4, =fault_log
-    movs r5, #17
-    movs r6, #0
+    ldr r6, =fault_log_names
+    movs r5, #21
 
     @扩展帧的处理  S0-S15 和 FPSCR
     ldr r3, =fault_log
@@ -175,19 +188,31 @@ HARD_FAULT_Handler:
     stmia r2!, {r4-r7} @把剩下的r12 LR PC xPSR到fault_log给下文 (+0x34..0x43)
 
     ldr r4,=fault_log @使用干净的r4指向fault_log的地址
-    movs r5, #17 @即将输出的17个寄存器
-    movs r6, #0 @计数
+    ldr r6,=fault_log_names @标签串表
+    movs r5, #21 @即将输出的21个寄存器
 #endif
+    @故障状态寄存器 (sticky, 只读不清): CFSR/HFSR/MMFAR/BFAR -> +0x44..0x53
+    ldr r0, =fault_log
+    ldr r1, =0xE000ED28        @CFSR (MMFSR/BFSR/UFSR 组合视图)
+    ldr r2, [r1]
+    str r2, [r0, #68]          @+0x44 CFSR
+    ldr r2, [r1, #4]           @HFSR
+    str r2, [r0, #72]          @+0x48 HFSR
+    ldr r2, [r1, #12]          @MMFAR
+    str r2, [r0, #76]          @+0x4C MMFAR
+    ldr r2, [r1, #16]          @BFAR
+    str r2, [r0, #80]          @+0x50 BFAR
 1:
-    /*for(r6 = 0; r6 < 17; r6++)*/
+    /*for(r5 = 21; r5 > 0; r5--) { 标签; 值; CRLF; }*/
+    ldr r1, [r6], #4 @取本项标签串 ("R4         = 0x")
+    bl mini_log_puts_z
     ldr r0 ,[r4], #4
     bl print_hex32
     movs r0 ,#'\r'
     bl mini_log_putc_call
     movs r0 ,#'\n'
     bl mini_log_putc_call
-    adds r6, #1
-    cmp r6, r5
+    subs r5, #1
     bne 1b
 
 #ifdef MINI_LOG_USE_DCACHE
@@ -196,7 +221,7 @@ HARD_FAULT_Handler:
 #ifdef MINI_LOG_USE_FPU
     movs r1, #172
 #else
-    movs r1, #68
+    movs r1, #84
 #endif
     bl mini_log_dcache_clean_range
 #endif
@@ -224,7 +249,7 @@ print_hex32:
     adds r0, #'A' - 10 @ ≥10 → A~F
     b .Lhex_out
 .Lhex_digit:
-    adds r0, #0 @ 0～9
+    adds r0, #'0' @ 0～9 转 ASCII 数字
 .Lhex_out:
     bl mini_log_putc_call
     subs r9, #4 @下一位
@@ -246,6 +271,25 @@ mini_log_putc_call:
     bx r10
 .Lputc_ret:
     bx lr
+
+@------------------------------------------------------------------
+@ void mini_log_puts_z(const char *s) —— 无栈, 逐字符输出 NUL 结尾字符串
+@ r1 = 字符串指针, 转存到 callee-saved 的 r9 (putc 钩子是 C 函数, 会破坏 r1)
+@ r7 暂存返回地址 (print_hex32 也用它, 两者不嵌套)
+@------------------------------------------------------------------
+.type mini_log_puts_z, %function
+.thumb_func
+mini_log_puts_z:
+    mov r7, lr
+    mov r9, r1
+.Lputs_loop:
+    ldrb r0, [r9], #1
+    cmp r0, #0
+    beq .Lputs_ret
+    bl mini_log_putc_call
+    b .Lputs_loop
+.Lputs_ret:
+    bx r7
 
 @------------------------------------------------------------------
 @ void mini_log_dcache_clean_range(void *addr, uint32_t size) —— 无栈
@@ -277,3 +321,53 @@ mini_log_dcache_clean_range:
     blo .Ldcache_loop
     dsb sy
     bx lr
+
+@------------------------------------------------------------------
+@ 打印标签表: 固定 21 项, 顺序与 fault_log 一一对应
+@ 每项已含 " = 0x", 打完标签直接跟 8 位十六进制值
+@------------------------------------------------------------------
+.align 2
+fault_log_names:
+    .word .Lname_r4
+    .word .Lname_r5
+    .word .Lname_r6
+    .word .Lname_r7
+    .word .Lname_r8
+    .word .Lname_r9
+    .word .Lname_r10
+    .word .Lname_r11
+    .word .Lname_exc_return
+    .word .Lname_r0
+    .word .Lname_r1
+    .word .Lname_r2
+    .word .Lname_r3
+    .word .Lname_r12
+    .word .Lname_lr
+    .word .Lname_pc
+    .word .Lname_xpsr
+    .word .Lname_cfsr
+    .word .Lname_hfsr
+    .word .Lname_mmfar
+    .word .Lname_bfar
+
+.Lname_r4:         .asciz "R4         = 0x"
+.Lname_r5:         .asciz "R5         = 0x"
+.Lname_r6:         .asciz "R6         = 0x"
+.Lname_r7:         .asciz "R7         = 0x"
+.Lname_r8:         .asciz "R8         = 0x"
+.Lname_r9:         .asciz "R9         = 0x"
+.Lname_r10:        .asciz "R10        = 0x"
+.Lname_r11:        .asciz "R11        = 0x"
+.Lname_exc_return: .asciz "EXC_RETURN = 0x"
+.Lname_r0:         .asciz "R0         = 0x"
+.Lname_r1:         .asciz "R1         = 0x"
+.Lname_r2:         .asciz "R2         = 0x"
+.Lname_r3:         .asciz "R3         = 0x"
+.Lname_r12:        .asciz "R12        = 0x"
+.Lname_lr:         .asciz "LR         = 0x"
+.Lname_pc:         .asciz "PC         = 0x"
+.Lname_xpsr:       .asciz "xPSR       = 0x"
+.Lname_cfsr:       .asciz "CFSR       = 0x"
+.Lname_hfsr:       .asciz "HFSR       = 0x"
+.Lname_mmfar:      .asciz "MMFAR      = 0x"
+.Lname_bfar:       .asciz "BFAR       = 0x"
