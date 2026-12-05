@@ -8,6 +8,70 @@ include_guard(GLOBAL)
 
 get_filename_component(MINI_TREE_SOURCE_DIR "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
 
+# Root directory for sources pulled by mini_tree_register(LIB <name> <url>).
+# Empty => <dir-of-the-calling-CMakeLists>/lib, created if missing.
+# Set it before configuring to override, e.g. -DMINI_TREE_DEPS_DIR=~/deps.
+set(MINI_TREE_DEPS_DIR "" CACHE PATH "Root for URL-based LIB dependencies")
+
+# Resolve a Python 3 interpreter for tools/fetch_deps.py.
+function(_mini_tree_python out_var)
+    if(Python3_EXECUTABLE)
+        set(${out_var} "${Python3_EXECUTABLE}" PARENT_SCOPE)
+        return()
+    endif()
+    find_package(Python3 COMPONENTS Interpreter QUIET)
+    if(Python3_Interpreter_FOUND)
+        set(${out_var} "${Python3_EXECUTABLE}" PARENT_SCOPE)
+        return()
+    endif()
+    find_program(_mini_tree_python_bin NAMES python3 python)
+    if(NOT _mini_tree_python_bin)
+        message(FATAL_ERROR
+            "mini_tree: URL dependency needs Python 3, but neither python3 nor python was found")
+    endif()
+    set(${out_var} "${_mini_tree_python_bin}" PARENT_SCOPE)
+endfunction()
+
+# _mini_tree_fetch_dep(<out_dir> NAME <name> URL <url>[#ref])
+# Clone at configure time; the helper script skips already-present checkouts.
+function(_mini_tree_fetch_dep out_dir)
+    cmake_parse_arguments(FETCH "" "NAME;URL" "" ${ARGN})
+    if(NOT FETCH_NAME OR NOT FETCH_URL)
+        message(FATAL_ERROR "_mini_tree_fetch_dep: NAME and URL are required")
+    endif()
+
+    if(MINI_TREE_DEPS_DIR)
+        set(_dest "${MINI_TREE_DEPS_DIR}")
+    else()
+        # CMAKE_CURRENT_SOURCE_DIR is the directory of the CMakeLists that
+        # called mini_tree_register(), not mini-tree's own source tree.
+        set(_dest "${CMAKE_CURRENT_SOURCE_DIR}/lib")
+    endif()
+
+    _mini_tree_python(_py)
+    execute_process(
+        COMMAND "${_py}" "${MINI_TREE_SOURCE_DIR}/tools/fetch_deps.py"
+                "${FETCH_URL}" --name "${FETCH_NAME}" --dest "${_dest}"
+        RESULT_VARIABLE _rc
+        OUTPUT_VARIABLE _stdout
+        ERROR_VARIABLE _stderr)
+    if(NOT _rc EQUAL 0)
+        message(FATAL_ERROR
+            "mini_tree_register(LIB ${FETCH_NAME} ${FETCH_URL}): fetch failed (rc=${_rc})\n"
+            "${_stderr}")
+    endif()
+    if(_stderr)
+        string(STRIP "${_stderr}" _stderr)
+        message(STATUS "${_stderr}")
+    endif()
+    if(NOT _stdout)
+        message(FATAL_ERROR
+            "mini_tree_register(LIB ${FETCH_NAME} ${FETCH_URL}): fetcher returned no path")
+    endif()
+    string(STRIP "${_stdout}" _resolved)
+    set(${out_dir} "${_resolved}" PARENT_SCOPE)
+endfunction()
+
 # ---------------------------------------------------------------------------
 # mini_tree_register(
 #     [DTS        <file>...]       # board entry DTS; the first one is compiled,
@@ -47,24 +111,26 @@ function(mini_tree_register)
     endforeach()
     set_property(GLOBAL APPEND PROPERTY MINI_TREE_REG_VENDOR_DEFINES ${REG_VENDOR_DEFINES})
 
-    # LIB is a flat <name> <local-path> pair list, e.g.
+    # LIB is a flat <name> <path> pair list, e.g.
     #   mini_tree_register(LIB freertos /path/to/FreeRTOS-Kernel
-    #                      LIB cjson    /path/to/cJSON)
+    #                      LIB cjson    https://github.com/example/cJSON.git)
+    # A git URL is cloned by tools/fetch_deps.py into MINI_TREE_DEPS_DIR
+    # (default: <calling-project>/lib); <url>#<ref> selects a branch/tag/commit.
     set(_libs ${REG_LIB})
     list(LENGTH _libs _lib_count)
     math(EXPR _lib_rem "${_lib_count} % 2")
     if(_lib_rem)
-        message(FATAL_ERROR "mini_tree_register(LIB ...): expected <name> <local-path> pairs")
+        message(FATAL_ERROR "mini_tree_register(LIB ...): expected <name> <path-or-url> pairs")
     endif()
     while(_libs)
         list(POP_FRONT _libs _lib_name)
         list(POP_FRONT _libs _lib_src)
         string(TOLOWER "${_lib_name}" _lib_key)
-        if(_lib_src MATCHES "^(https?://|git@|ssh://)")
-            message(FATAL_ERROR
-                "mini_tree_register(LIB ${_lib_name} ...): only local paths are supported, got ${_lib_src}")
+        if(_lib_src MATCHES "^(https?://|git://|ssh://|git@|file://)")
+            _mini_tree_fetch_dep(_lib_abs NAME "${_lib_name}" URL "${_lib_src}")
+        else()
+            get_filename_component(_lib_abs "${_lib_src}" ABSOLUTE BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
         endif()
-        get_filename_component(_lib_abs "${_lib_src}" ABSOLUTE BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
         set_property(GLOBAL APPEND PROPERTY MINI_TREE_REG_LIBS "${_lib_key}=${_lib_abs}")
     endwhile()
 endfunction()

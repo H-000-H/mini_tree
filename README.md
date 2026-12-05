@@ -81,7 +81,7 @@ target_link_libraries(your_firmware PUBLIC mini_tree)
 | `DTS` | 是 | 板级入口 `.dts`；可传多个，第一个生效，其余作为依赖 |
 | `DTSI` | 否 | dtsi 文件或目录；缺省从 `DTS` 推导 `board/dtsi` 或同目录 |
 | `BINDINGS_DIR` | 否 | `dt-bindings/` 根；缺省推导 `board/dt-bindings`，再退回 mini-tree 自带 |
-| `LIB <name> <path>` | 否 | 可重复。`<path>` 必须是本地目录，不支持 URL / 自动下载 |
+| `LIB <name> <path-or-url>` | 否 | 可重复。本地目录直接使用；git URL 由 `tools/fetch_deps.py` 在配置期拉取，`<url>#<ref>` 可指定分支 / 标签 / commit |
 | `DRIVERS` | 否 | vfs + 产品驱动统一扫描目录（同一套 `DRIVER_REGISTER`） |
 | `DRIVER_FILES` | 否 | 直接指定要扫描的源/头文件 |
 | `VENDOR_INC_DIRS` | 否 | dtc-lite 的厂商头 `-I` |
@@ -91,7 +91,8 @@ target_link_libraries(your_firmware PUBLIC mini_tree)
 
 - **OS 名称**：`freertos`、`rt-thread`、`rt-nano`、`mini-os`。没有注册任何 OS 就是裸机（默认 `XTASK_COOP` 轮询）。
 - **其它库**：自动 `add_subdirectory(<path>)`，然后链接它定义的 `<name>` 或 `<name>::<name>` target；两个都没有会直接报错。
-- **全部本地**：没有 FetchContent、没有网络拉取；路径不存在会给出明确错误。
+- **默认全本地**：不写 URL 时不联网、也不使用 FetchContent；只有显式传 git URL 才会拉取。
+- **拉取位置**：默认 `<调用方项目>/lib/<name>`（调用 `mini_tree_register()` 的那个 CMakeLists 所在目录，没有 `lib/` 会自动创建）；配置前设 `-DMINI_TREE_DEPS_DIR=<路径>` 可改到 `~/deps`、`/opt/deps`（Linux）或任意 Windows 目录。已存在会跳过，失败会直接报错。
 - 板级也可以把上面的调用写进一个文件，然后设置 `MINI_TREE_BOARD_PORT=<file.cmake>`。
 
 Common uses:
