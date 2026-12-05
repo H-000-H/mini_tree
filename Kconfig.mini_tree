@@ -451,56 +451,33 @@ config MINI_OS_TIME_SLICE
       (off by default: strict priority scheduling).
 
 config MINI_OS_EVENT
-    bool "mini-os 事件组 (32 位标志)"
+    bool "mini-os 位图事件对象 (32 位标志)"
     default n
     depends on OS_MINI_OS
     help
-      32 位事件组 (OR / WHOLE 等待语义, 可配自动清零)。
-      默认关闭。事件组不属于统一后端接口: 需要事件语义时自行开启本项,
+      32 位位图事件对象 (OR / WHOLE 匹配, 快照消费, 可配自动清零)。
+      默认关闭。事件对象不属于统一后端接口: 需要事件语义时自行开启本项,
       开启后 src/event.c 编入内核库, 业务直接调 mini_os_event_* 原生
-      API。
+      API (含 give / take / take_all / try_take 通知风格内联别名)。
+      内部维护触发位图与注册位图缓存: 无人等待时 set/give 为 O(1),
+      等待者 mask 存于 TCB 的 wait_mask, 无需调用者提供等待记录。
       与 FREERTOS_EVENT_GROUPS / RTTHREAD_EVENT 对称。
       关闭时 inc/event.h 与 src/event.c 均编译为空, 且 src/event.c
       不再进入编译单元列表 (见 lib/mini-os/CMakeLists.txt)。
 
-      32-bit event group flags (OR / WHOLE wait semantics,
+      32-bit bitmap event object (OR / WHOLE match, snapshot consumption,
       configurable auto-clear).
-      Default off. Event groups are not part of the unified backend
+      Default off. Event objects are not part of the unified backend
       interface: enable this option to compile src/event.c into the kernel
-      library and call the native mini_os_event_* API directly.
+      library and call the native mini_os_event_* API directly (including
+      the give / take / take_all / try_take notification-style aliases).
+      Keeps a trigger bitmap plus a registered-mask cache, so set/give is
+      O(1) when nobody waits; a parked waiter's mask lives in the TCB
+      wait_mask field, so callers need no waiter record.
       Symmetric with FREERTOS_EVENT_GROUPS / RTTHREAD_EVENT.
       When off, inc/event.h and src/event.c compile to nothing and
       src/event.c is dropped from the source list
       (see lib/mini-os/CMakeLists.txt).
-
-config MINI_OS_NOTIFY
-    bool "mini-os 线程直接通知 (Task Notify, 预留占位)"
-    default n
-    depends on OS_MINI_OS
-    help
-      轻量级点对点线程直接通知开关 (预留占位, 默认关闭)。
-      直接在 TCB 内嵌通知状态与 32 位通知值 (支持二值/计数唤醒、位掩码置位、
-      覆盖/非覆盖传值), 免独立信号量/事件组内核对象开销。
-      开启后导出 CONFIG_MINI_OS_NOTIFY=1 (mini_config.h: MINI_OS_NOTIFY=1),
-      并在 src/notify.c 实现落位后由 lib/mini-os/CMakeLists.txt 自动编入。
-
-      Direct-to-thread task notification placeholder (off by default).
-      Embeds lightweight notification state and 32-bit value(s) in each TCB
-      (counting, bitmask, overwrite/no-overwrite value wakeup) without a
-      separate kernel IPC object. Exports MINI_OS_NOTIFY=1 and auto-links
-      src/notify.c once implemented.
-
-config MINI_OS_NOTIFY_ARRAY_ENTRIES
-    int "mini-os 每线程通知数组槽位数 (Indexed Notify, 预留占位)"
-    range 1 8
-    default 1
-    depends on OS_MINI_OS && MINI_OS_NOTIFY
-    help
-      每个线程 TCB 内嵌的独立通知通道数 (MINI_OS_NOTIFY_ARRAY_ENTRIES,
-      对齐 FreeRTOS configTASK_NOTIFICATION_ARRAY_ENTRIES 语义)。默认 1。
-
-      Number of independent notification slots embedded in each TCB
-      (MINI_OS_NOTIFY_ARRAY_ENTRIES). Default 1.
 
 config MINI_OS_THREAD_DETACH
     bool "mini-os 线程 detach/join"
