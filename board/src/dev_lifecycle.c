@@ -192,10 +192,38 @@ void dev_lc_remove_start(struct dev_lifecycle *lc)
 }
 
 /**
+ * @brief 等待 io_active 归零并锁定 (opens 已锁定后调用)
+ * @param[in] lc 生命周期对象指针
+ * @param[in] timeout_ms 超时 (毫秒, MINI_WAIT_FOREVER 表示永久等待)
+ * @param[in] start_ms 本次 drain 起始时间
+ * @return 成功返回 MINI_OK, 超时返回 MINI_ERR_TIMEOUT
+ * @note io_active 已是 -1 说明本次或并发 drain 已锁定, 直接视为完成, 保证重试可用
+ */
+static mt_err_t dev_lc_wait_io_lock(struct dev_lifecycle *lc, uint32_t timeout_ms,
+				    uint32_t start_ms)
+{
+	for (;;) {
+		int io_expected = 0;
+		if (MINI_ATOMIC_CAS(&lc->io_active, &io_expected, DEV_LC_LOCKED, MINI_ACQ_REL,
+				    MINI_RELAXED))
+			return MINI_OK;
+
+		if (MINI_ATOMIC_LOAD(&lc->io_active, MINI_ACQUIRE) == DEV_LC_LOCKED)
+			return MINI_OK;
+
+		if (timeout_ms != MINI_WAIT_FOREVER && (mini_time_ms() - start_ms) >= timeout_ms)
+			return MINI_ERR_TIMEOUT;
+
+		mini_delay_ms(1);
+	}
+}
+
+/**
  * @brief 排空 open/io 并 CAS 锁定 (teardown drain)
  * @param[in] lc 生命周期对象指针
  * @param[in] timeout_ms 超时 (毫秒, MINI_WAIT_FOREVER 表示永久等待)
  * @return 成功返回 MINI_OK, 超时返回 MINI_ERR_TIMEOUT, 状态非法返回 MINI_ERR_BUSY
+ * @note 超时后 opens 可能已锁定为 -1; 再次调用必须可从该状态继续等待 io, 不能卡死
  */
 mt_err_t dev_lc_remove_drain(struct dev_lifecycle *lc, uint32_t timeout_ms)
 {
@@ -207,23 +235,16 @@ mt_err_t dev_lc_remove_drain(struct dev_lifecycle *lc, uint32_t timeout_ms)
 
 	const uint32_t start_ms = mini_time_ms();
 	for (;;) {
+		/* 上一次 drain 已把 opens 锁成 -1: 直接继续等 io, 支持超时后重试 */
+		if (MINI_ATOMIC_LOAD(&lc->opens, MINI_ACQUIRE) == DEV_LC_LOCKED)
+			return dev_lc_wait_io_lock(lc, timeout_ms, start_ms);
+
 		int opens_expected = 0;
 		if (MINI_ATOMIC_CAS(&lc->opens, &opens_expected, DEV_LC_LOCKED, MINI_ACQ_REL,
 				    MINI_RELAXED)) {
 			/* opens 已锁定为 -1. 在 state == REMOVING 门控下 open_begin 必拒绝,
 			 * 因此 opens 一旦锁定即保持锁定, 不回滚到 0 (避免短暂暴露窗口). */
-			for (;;) {
-				int io_expected = 0;
-				if (MINI_ATOMIC_CAS(&lc->io_active, &io_expected, DEV_LC_LOCKED,
-						    MINI_ACQ_REL, MINI_RELAXED))
-					return MINI_OK;
-
-				if (timeout_ms != MINI_WAIT_FOREVER &&
-				    (mini_time_ms() - start_ms) >= timeout_ms)
-					return MINI_ERR_TIMEOUT;
-
-				mini_delay_ms(1);
-			}
+			return dev_lc_wait_io_lock(lc, timeout_ms, start_ms);
 		}
 
 		if (timeout_ms != MINI_WAIT_FOREVER) {

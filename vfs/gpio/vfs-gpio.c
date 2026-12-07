@@ -71,6 +71,9 @@ static mt_err_t vfs_gpio_open(struct device *pdev, void *arg)
 		return first;
 
 	if (first == 1) {
+		/* probe 时已认领该对象；末次 close 的 hal_gpio_deinit 会清 is_used。
+		 * VFS 仍是对象持有者，重开前先重新认领，否则 init 会以“未使用”拒绝。 */
+		priv->obj.is_used = true;
 		ret = hal_gpio_init(&priv->obj);
 		if (ret != MINI_OK) {
 			dev_lc_open_abort(lc);

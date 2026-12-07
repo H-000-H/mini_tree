@@ -63,8 +63,11 @@ static int device_status_can_transit(enum device_status from, enum device_status
 		       to == DEVICE_STATUS_REMOVED || to == DEVICE_STATUS_ERROR ||
 		       to == DEVICE_STATUS_PROBED;
 	case DEVICE_STATUS_SUSPENDED:
-		return to == DEVICE_STATUS_RUNNING || to == DEVICE_STATUS_READY ||
-		       to == DEVICE_STATUS_REMOVED || to == DEVICE_STATUS_ERROR;
+		/* close 允许从 SUSPENDED 直接回到 PROBED，否则挂起后关闭会卡在
+		 * SUSPENDED 状态，后续 open 永远被拒绝。 */
+		return to == DEVICE_STATUS_RUNNING || to == DEVICE_STATUS_PROBED ||
+		       to == DEVICE_STATUS_READY || to == DEVICE_STATUS_REMOVED ||
+		       to == DEVICE_STATUS_ERROR;
 	case DEVICE_STATUS_ERROR:
 		return to == DEVICE_STATUS_REMOVED;
 	case DEVICE_STATUS_REMOVED:
