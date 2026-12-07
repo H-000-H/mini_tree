@@ -1,0 +1,691 @@
+/**
+ * @file vfs_cases.cc
+ * @brief VFS 用例 04/08/09/10/11：DTS 直投、核心生命周期、外设总线、看门狗/RTC、IWDG 复位
+ * @copyright SPDX-License-Identifier: Apache-2.0
+ */
+
+#include "vfs_cases.hh"
+#include "board_devtable.h"
+#include "config.h"
+#include "device.h"
+#include "driver.h"
+#include "hal_gpio.h"
+#include "hal_uart.h"
+#include "hw-spin.hh"
+#include "vfs-adc.h"
+#include "vfs-can.h"
+#include "vfs-dac.h"
+/* 本 TU 同时直投 HAL GPIO 并经 VFS 访问，豁免分层 poison 检查 */
+#define VFS_GPIO_IMPL
+#include "vfs-gpio.h"
+#undef VFS_GPIO_IMPL
+#include "vfs-iwdg.h"
+#include "vfs-rtc.h"
+#include "vfs-spi.h"
+#include "vfs-tim.h"
+
+#if defined(CONFIG_OS_BARE) && !defined(CONFIG_XTASK_NONE) && !defined(CONFIG_XTASK_PREEMPT)
+#include "xtask.h"
+#endif
+
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+
+namespace vfs_dts_detail
+{
+    constexpr std::uintptr_t kUsart1    = 0x40011000u;
+    constexpr std::uint32_t  kBrr115200 = 0x6C8u;
+
+    const char* prop_str(device_id_t id, const char* key) noexcept
+    {
+        const device_node* node = board_node_get(id);
+        if (!node || !node->props)
+            return nullptr;
+
+        for (std::uint32_t i = 0u; i < node->prop_count; ++i)
+        {
+            if (std::strcmp(node->props[i].key, key) == 0)
+                return node->props[i].value;
+        }
+        return nullptr;
+    }
+
+    bool prop_u32(device_id_t id, const char* key, std::uint32_t expected) noexcept
+    {
+        const char* val = prop_str(id, key);
+        if (!val)
+            return false;
+        return static_cast<std::uint32_t>(std::strtoul(val, nullptr, 0)) == expected;
+    }
+
+    hal_uart_bus_host g_uart_host{};
+    hal_uart_dev      g_uart_dev{};
+    hal_gpio_dev_t    g_led{};
+} // namespace vfs_dts_detail
+
+#if defined(CONFIG_OS_BARE) && !defined(CONFIG_XTASK_NONE) && !defined(CONFIG_XTASK_PREEMPT)
+namespace vfs_core_detail
+{
+    x_task         g_task{};
+    volatile int   g_done = 0;
+    struct device* g_led  = nullptr;
+    struct device* g_uart = nullptr;
+    vfs_gpio_arg   g_arg{};
+    const char*    g_line = "  vfs: written via device_write -> VFS -> HAL -> USART1\n";
+
+    void vfs_coro_cb(x_task* t)
+    {
+        if (g_done != 0)
+            return;
+
+        PT_BEGIN(t);
+
+        g_led       = device_find_by_label("gpio-led0");
+        g_arg.level = 1;
+        test::check("coro: open LED", device_open(g_led, nullptr) == MINI_OK);
+        test::check("coro: set LED high",
+                    device_ioctl(g_led, GPIO_CMD_SET_LEVEL, &g_arg, sizeof(g_arg), 10u) == MINI_OK);
+
+        PT_DELAY(t, 5);
+
+        g_arg.level = -1;
+        test::check("coro: get LED level",
+                    device_ioctl(g_led, GPIO_CMD_GET_LEVEL, &g_arg, sizeof(g_arg), 10u) == MINI_OK);
+        test::check_eq("coro: LED is high", static_cast<std::uint32_t>(g_arg.level), 1u);
+
+        test::check("coro: toggle LED",
+                    device_ioctl(g_led, GPIO_CMD_TOGGLE, &g_arg, sizeof(g_arg), 10u) == MINI_OK);
+
+        PT_DELAY(t, 5);
+
+        g_arg.level = -1;
+        MINI_IGNORE_RESULT(device_ioctl(g_led, GPIO_CMD_GET_LEVEL, &g_arg, sizeof(g_arg), 10u));
+        test::check_eq("coro: LED toggled low", static_cast<std::uint32_t>(g_arg.level), 0u);
+        test::check("coro: close LED", device_close(g_led) == MINI_OK);
+
+        PT_DELAY(t, 5);
+
+        g_uart = device_find_by_label("uart1_client");
+        test::check("coro: open UART client", device_open(g_uart, nullptr) == MINI_OK);
+        test::check("coro: write UART via VFS",
+                    device_write(g_uart, g_line, std::strlen(g_line), 20u) == MINI_OK);
+        test::check("coro: close UART client", device_close(g_uart) == MINI_OK);
+
+        PT_END(t);
+        g_done = 1;
+    }
+} // namespace vfs_core_detail
+#endif
+
+namespace vfs_periph_detail
+{
+    constexpr std::uint32_t kTimeoutMs = 20u;
+} // namespace vfs_periph_detail
+
+namespace vfs_wdt_rtc_detail
+{
+    constexpr std::uint32_t kTimeoutMs = 20u;
+} // namespace vfs_wdt_rtc_detail
+
+namespace vfs_iwdg_reset_detail
+{
+    constexpr std::uintptr_t kBackupSram = 0x38800000u;
+    constexpr std::uint32_t  kArmedMagic = 0x49574447u; /* "IWDG" */
+} // namespace vfs_iwdg_reset_detail
+
+namespace test
+{
+    class VfsDtsCase final : public TestCase
+    {
+    public:
+        std::uint8_t id() const noexcept override { return 4u; }
+        const char*  tag() const noexcept override { return "dts"; }
+        const char*  title() const noexcept override { return "Board DTS Table & Direct-Inject"; }
+        CaseGroup    group() const noexcept override { return CaseGroup::Vfs; }
+
+        void run() override
+        {
+            node_shape();
+            node_values();
+            relations();
+            drives_uart();
+            drives_gpio();
+        }
+
+    private:
+        void node_shape()
+        {
+            check_eq("device count matches DTS", static_cast<std::uint32_t>(board_dev_count()), 16u);
+            check_eq("find uart by compat",
+                     static_cast<std::uint32_t>(board_dev_find_by_compat("mt-uart")),
+                     static_cast<std::uint32_t>(DEV_ID_UART_1));
+            check_eq("find spi by label",
+                     static_cast<std::uint32_t>(board_dev_find_by_label("spi4")),
+                     static_cast<std::uint32_t>(DEV_ID_SPI_4));
+            check_eq("find gpio by label",
+                     static_cast<std::uint32_t>(board_dev_find_by_label("gpio-led0")),
+                     static_cast<std::uint32_t>(DEV_ID_GPIOS_PIN_0));
+            check_eq("missing label returns sentinel",
+                     static_cast<std::uint32_t>(board_dev_find_by_label("no-such-node")), 0xFFu);
+
+            const device_node* uart = board_node_get(DEV_ID_UART_1);
+            check("node carries full path", uart && uart->path && (std::strstr(uart->path, "uart@1") != nullptr));
+            check("node status is okay", uart && (uart->status != 0u));
+        }
+
+        void node_values()
+        {
+            using vfs_dts_detail::prop_str;
+            using vfs_dts_detail::prop_u32;
+
+            check("uart-base", prop_u32(DEV_ID_UART_1, "uart-base", 0x40011000u));
+            check("uart-baud", prop_u32(DEV_ID_UART_1, "uart-baud", 115200u));
+            check("tx-pin", prop_u32(DEV_ID_UART_1, "tx-pin", 0x200u));
+            check("rx-pin", prop_u32(DEV_ID_UART_1, "rx-pin", 0x400u));
+            check("tx-af", prop_u32(DEV_ID_UART_1, "tx-af", 7u));
+
+            check("gpio-port", prop_u32(DEV_ID_GPIOS_PIN_0, "gpio-port", 0x58020400u));
+            check("gpio-pin", prop_u32(DEV_ID_GPIOS_PIN_0, "gpio-pin", 0x1u));
+            check("gpio-mode", prop_u32(DEV_ID_GPIOS_PIN_0, "gpio-mode", 1u));
+            check("gpio-clk", prop_u32(DEV_ID_GPIOS_PIN_0, "gpio-clk", 0x58024500u));
+
+            check("spi-base", prop_u32(DEV_ID_SPI_4, "spi-base", 0x40013400u));
+            check("sclk-pin", prop_u32(DEV_ID_SPI_4, "sclk-pin", 0x2000u));
+            check("miso-pin", prop_u32(DEV_ID_SPI_4, "miso-pin", 0x4000u));
+            check("mosi-pin", prop_u32(DEV_ID_SPI_4, "mosi-pin", 0x8000u));
+            check("missing prop returns nullptr", prop_str(DEV_ID_UART_1, "no-such-prop") == nullptr);
+        }
+
+        void relations()
+        {
+            int                count = 0;
+            const device_id_t* kids  = board_cascade_get(DEV_ID_SPI_4, &count);
+
+            check("SPI host cascades 1 client", (kids != nullptr) && (count == 1));
+            check("SPI client ID matches", (kids != nullptr) && (kids[0] == DEV_ID_SPI_CLIENT_0));
+
+            const device_id_t* order = board_probe_order();
+            check("probe order non-null", order != nullptr);
+            check_eq("probe order count=16", static_cast<std::uint32_t>(board_probe_order_count()), 16u);
+        }
+
+        void drives_uart()
+        {
+            using vfs_dts_detail::prop_str;
+            using vfs_dts_detail::kUsart1;
+            using vfs_dts_detail::kBrr115200;
+            using vfs_dts_detail::g_uart_host;
+            using vfs_dts_detail::g_uart_dev;
+
+            hal_uart_config cfg{};
+            cfg.uart      = static_cast<std::uintptr_t>(std::strtoul(prop_str(DEV_ID_UART_1, "uart-base"), nullptr, 0));
+            cfg.baud_rate = static_cast<std::uint32_t>(std::strtoul(prop_str(DEV_ID_UART_1, "uart-baud"), nullptr, 0));
+            cfg.irqn      = -1;
+            cfg.it_enable = 0u;
+            cfg.stop_bits = 1u;
+
+            cfg.tx.port  = static_cast<std::uintptr_t>(std::strtoul(prop_str(DEV_ID_UART_1, "tx-port"), nullptr, 0));
+            cfg.tx.pin   = static_cast<std::uint16_t>(std::strtoul(prop_str(DEV_ID_UART_1, "tx-pin"), nullptr, 0));
+            cfg.tx.af    = static_cast<std::uint32_t>(std::strtoul(prop_str(DEV_ID_UART_1, "tx-af"), nullptr, 0));
+            cfg.tx.mode  = 2u;
+            cfg.tx.speed = 3u;
+
+            cfg.rx.port  = static_cast<std::uintptr_t>(std::strtoul(prop_str(DEV_ID_UART_1, "rx-port"), nullptr, 0));
+            cfg.rx.pin   = static_cast<std::uint16_t>(std::strtoul(prop_str(DEV_ID_UART_1, "rx-pin"), nullptr, 0));
+            cfg.rx.af    = static_cast<std::uint32_t>(std::strtoul(prop_str(DEV_ID_UART_1, "rx-af"), nullptr, 0));
+            cfg.rx.mode  = 2u;
+            cfg.rx.speed = 3u;
+
+            check_eq("DTS UART base matches", static_cast<std::uint32_t>(cfg.uart), kUsart1);
+            check("UART init from DTS", hal_uart_dev_init(&g_uart_host, &cfg) == MINI_OK);
+            g_uart_dev.ctlr = &g_uart_host;
+            check("UART open from DTS", hal_uart_dev_hw_open(&g_uart_host) == MINI_OK);
+            check_eq("BRR matches DTS baud", *mmio_reg(kUsart1, 0x0Cu), kBrr115200);
+
+            const char* line = "  dts: line driven by DTS properties\n";
+            check("UART TX via DTS config",
+                  hal_uart_write(&g_uart_dev, reinterpret_cast<const std::uint8_t*>(line),
+                                 std::strlen(line), 10u) == MINI_OK);
+        }
+
+        void drives_gpio()
+        {
+            using vfs_dts_detail::prop_str;
+            using vfs_dts_detail::g_led;
+            using vfs_dts_detail::g_uart_host;
+
+            g_led.port      = static_cast<std::uintptr_t>(std::strtoul(prop_str(DEV_ID_GPIOS_PIN_0, "gpio-port"), nullptr, 0));
+            g_led.pin       = static_cast<std::uint32_t>(std::strtoul(prop_str(DEV_ID_GPIOS_PIN_0, "gpio-pin"), nullptr, 0));
+            g_led.clk_bus   = static_cast<std::uintptr_t>(std::strtoul(prop_str(DEV_ID_GPIOS_PIN_0, "gpio-clk"), nullptr, 0));
+            g_led.cfg.mode  = static_cast<std::uint32_t>(std::strtoul(prop_str(DEV_ID_GPIOS_PIN_0, "gpio-mode"), nullptr, 0));
+            g_led.cfg.pull  = 0u;
+            g_led.cfg.speed = 3u;
+            g_led.is_used   = true;
+
+            check("GPIO init from DTS", hal_gpio_init(&g_led) == MINI_OK);
+            check("GPIO set high", hal_gpio_fast_set_level(&g_led, 1) == MINI_OK);
+            check("ODR bit set", (*mmio_reg(0x58020400u, 0x14u) & 1u) != 0u);
+            check("GPIO set low", hal_gpio_fast_set_level(&g_led, 0) == MINI_OK);
+
+            MINI_IGNORE_RESULT(hal_uart_dev_hw_close(&g_uart_host));
+            check("re-open console UART", hal_uart_dev_hw_open(&g_uart_host) == MINI_OK);
+        }
+    };
+
+    class VfsCoreCase final : public TestCase
+    {
+    public:
+        std::uint8_t id() const noexcept override { return 8u; }
+        const char*  tag() const noexcept override { return "vfs-core"; }
+        const char*  title() const noexcept override { return "VFS Core & Device Lifecycle"; }
+        CaseGroup    group() const noexcept override { return CaseGroup::Vfs; }
+
+        void run() override
+        {
+            check("device tree initialized", device_get_count() > 0);
+            check_eq("device count=16", static_cast<std::uint32_t>(device_get_count()), 16u);
+            check("idempotent probe_all OK", board_driver_probe_all() == MINI_OK);
+            check("find LED by label", device_find_by_label("gpio-led0") != nullptr);
+            check("find UART client by label", device_find_by_label("uart1_client") != nullptr);
+            check("find GPIO by compat", device_find_by_compatible("mt-gpios") != nullptr);
+
+#if defined(CONFIG_OS_BARE) && !defined(CONFIG_XTASK_NONE) && !defined(CONFIG_XTASK_PREEMPT)
+            vfs_core_detail::g_done = 0;
+            vfs_core_detail::g_task = x_task{};
+            const x_task_handle_t handle =
+                xscheduler_task_create(&vfs_core_detail::g_task, "vfs", vfs_core_detail::vfs_coro_cb, 0u);
+            check("coro task created", handle != 0u);
+
+            for (int i = 0; i < 200 && vfs_core_detail::g_done == 0; ++i)
+            {
+                MINI_IGNORE_RESULT(x_scheduler_tick(&scheduler, 1u));
+                MINI_IGNORE_RESULT(x_task_run(&scheduler));
+            }
+            check("coro sequence completed", vfs_core_detail::g_done != 0);
+            list_del(&vfs_core_detail::g_task.node);
+            check("device priv bound", device_get_priv(vfs_core_detail::g_led) != nullptr);
+#else
+            struct device* led  = device_find_by_label("gpio-led0");
+            struct device* uart = device_find_by_label("uart1_client");
+            vfs_gpio_arg   arg{};
+            const char*    line = "  vfs: written via device_write -> VFS -> HAL -> USART1\n";
+
+            arg.level = 1;
+            check("task: open LED", device_open(led, nullptr) == MINI_OK);
+            check("task: set LED high",
+                  device_ioctl(led, GPIO_CMD_SET_LEVEL, &arg, sizeof(arg), 10u) == MINI_OK);
+            arg.level = -1;
+            check("task: get LED level",
+                  device_ioctl(led, GPIO_CMD_GET_LEVEL, &arg, sizeof(arg), 10u) == MINI_OK);
+            check_eq("task: LED is high", static_cast<std::uint32_t>(arg.level), 1u);
+            check("task: toggle LED",
+                  device_ioctl(led, GPIO_CMD_TOGGLE, &arg, sizeof(arg), 10u) == MINI_OK);
+            check("task: close LED", device_close(led) == MINI_OK);
+
+            check("task: open UART client", device_open(uart, nullptr) == MINI_OK);
+            check("task: write UART via VFS",
+                  device_write(uart, line, std::strlen(line), 20u) == MINI_OK);
+            check("task: close UART client", device_close(uart) == MINI_OK);
+            check("device priv bound", device_get_priv(led) != nullptr);
+#endif
+        }
+    };
+
+    class VfsPeriphCase final : public TestCase
+    {
+    public:
+        std::uint8_t id() const noexcept override { return 9u; }
+        const char*  tag() const noexcept override { return "vfs-periph"; }
+        const char*  title() const noexcept override { return "VFS Peripherals (ADC/DAC/TIM/SPI/I2C/CAN)"; }
+        CaseGroup    group() const noexcept override { return CaseGroup::Vfs; }
+
+        void run() override
+        {
+            adc();
+            dac();
+            tim();
+            spi();
+            i2c();
+            can();
+        }
+
+    private:
+        void adc()
+        {
+            using vfs_periph_detail::kTimeoutMs;
+
+            struct device* dev = device_find_by_label("adc0");
+            vfs_adc_arg    arg{};
+
+            check("ADC: found", dev != nullptr);
+            check("ADC: open", device_open(dev, nullptr) == MINI_OK);
+            check("ADC: get channel count",
+                  device_ioctl(dev, ADC_CMD_GET_CHANNEL_COUNT, &arg, sizeof(arg), kTimeoutMs) == MINI_OK);
+            check_eq("ADC: channel_count=1", static_cast<std::uint32_t>(arg.channel_count), 1u);
+            check("ADC: poll conversion",
+                  device_ioctl(dev, ADC_CMD_POLL_FOR_CONVERSION, &arg, sizeof(arg), kTimeoutMs) == MINI_OK);
+            check("ADC: done_status set", arg.done_status != 0u);
+            check("ADC: read value",
+                  device_ioctl(dev, ADC_CMD_READ_VALUE, &arg, sizeof(arg), kTimeoutMs) == MINI_OK);
+            check("ADC: close", device_close(dev) == MINI_OK);
+        }
+
+        void dac()
+        {
+            using vfs_periph_detail::kTimeoutMs;
+
+            struct device* dev = device_find_by_label("dac0");
+            vfs_dac_arg    arg{};
+
+            check("DAC: found", dev != nullptr);
+            check("DAC: open", device_open(dev, nullptr) == MINI_OK);
+
+            arg.value = 2048u;
+            check("DAC: write value",
+                  device_ioctl(dev, DAC_CMD_WRITE_VALUE, &arg, sizeof(arg), kTimeoutMs) == MINI_OK);
+
+            arg.value = 0u;
+            check("DAC: readback value",
+                  device_ioctl(dev, DAC_CMD_GET_VALUE, &arg, sizeof(arg), kTimeoutMs) == MINI_OK);
+            check_eq("DAC: value=2048", static_cast<std::uint32_t>(arg.value), 2048u);
+            check("DAC: start output",
+                  device_ioctl(dev, DAC_CMD_START, &arg, sizeof(arg), kTimeoutMs) == MINI_OK);
+            check("DAC: close", device_close(dev) == MINI_OK);
+        }
+
+        void tim()
+        {
+            using vfs_periph_detail::kTimeoutMs;
+
+            struct device* dev = device_find_by_label("tim2");
+            vfs_tim_arg    arg{};
+
+            check("TIM: found", dev != nullptr);
+            check("TIM: open", device_open(dev, nullptr) == MINI_OK);
+
+            arg.channel = 1u;
+            arg.arr     = 1000000u;
+            arg.ccr     = 50u;
+            check("TIM: PWM update",
+                  device_ioctl(dev, TIM_CMD_PWM_UPDATE, &arg, sizeof(arg), kTimeoutMs) == MINI_OK);
+
+            vfs_tim_arg arr_arg{};
+            check("TIM: get autoreload",
+                  device_ioctl(dev, TIM_CMD_GET_AUTORELOAD, &arr_arg, sizeof(arr_arg), kTimeoutMs) == MINI_OK);
+            check_eq("TIM: ARR=249", static_cast<std::uint32_t>(arr_arg.value), 249u);
+
+            std::uint32_t wrong = 0u;
+            check("TIM: mismatched arg size rejected",
+                  device_ioctl(dev, TIM_CMD_GET_AUTORELOAD, &wrong, sizeof(wrong), kTimeoutMs) == MINI_ERR_INVAL);
+            check("TIM: get counter",
+                  device_ioctl(dev, TIM_CMD_GET_COUNTER, &arg, sizeof(arg), kTimeoutMs) == MINI_OK);
+            check("TIM: close", device_close(dev) == MINI_OK);
+        }
+
+        void spi()
+        {
+            using vfs_periph_detail::kTimeoutMs;
+
+            struct device*   dev = device_find_by_label("spi4_client");
+            spi_transfer_arg arg{};
+            std::uint8_t     tx[4] = { 0x11u, 0x22u, 0x33u, 0x44u };
+            std::uint8_t     rx[4] = {};
+
+            check("SPI: found", dev != nullptr);
+            check("SPI: open", device_open(dev, nullptr) == MINI_OK);
+            /* 重开一次，避免前序阶段残留的 SPI 帧格式 */
+            check("SPI: reopen resets format",
+                  (device_close(dev) == MINI_OK) && (device_open(dev, nullptr) == MINI_OK));
+
+            arg.tx        = tx;
+            arg.rx        = rx;
+            arg.len       = sizeof(tx);
+            arg.xfer_mode = 0u;
+            check("SPI: full-duplex transfer",
+                  device_ioctl(dev, SPI_CMD_TRANSFER, &arg, sizeof(arg), kTimeoutMs) == MINI_OK);
+            check("SPI: close", device_close(dev) == MINI_OK);
+        }
+
+        void i2c()
+        {
+            using vfs_periph_detail::kTimeoutMs;
+
+            struct device* dev   = device_find_by_label("i2c1_client");
+            std::uint8_t   tx[4] = { 0xA1u, 0xB2u, 0xC3u, 0xD4u };
+            std::uint8_t   rx[4] = {};
+
+            check("I2C: found", dev != nullptr);
+            check("I2C: open", device_open(dev, nullptr) == MINI_OK);
+            check("I2C: write 4B", device_write(dev, tx, sizeof(tx), kTimeoutMs) == MINI_OK);
+            check("I2C: read 4B", device_read(dev, rx, sizeof(rx), kTimeoutMs) == MINI_OK);
+            check("I2C: echo match", std::memcmp(tx, rx, sizeof(tx)) == 0);
+            check("I2C: close", device_close(dev) == MINI_OK);
+        }
+
+        void can()
+        {
+            using vfs_periph_detail::kTimeoutMs;
+
+            struct device*   dev = device_find_by_label("can1_client");
+            can_transfer_arg arg{};
+
+            check("CAN: found", dev != nullptr);
+            check("CAN: open", device_open(dev, nullptr) == MINI_OK);
+
+            arg.tx.can_id  = 0x321u;
+            arg.tx.can_dlc = 4u;
+            arg.tx.data[0] = 0x0Au;
+            arg.tx.data[1] = 0x0Bu;
+            arg.tx.data[2] = 0x0Cu;
+            arg.tx.data[3] = 0x0Du;
+            arg.rx_fifo    = 0u;
+            arg.do_rx      = 1u;
+
+            check("CAN: loopback transfer",
+                  device_ioctl(dev, CAN_CMD_TRANSFER, &arg, sizeof(arg), kTimeoutMs) == MINI_OK);
+            check_eq("CAN: ID=0x321", static_cast<std::uint32_t>(arg.rx.can_id), 0x321u);
+            check_eq("CAN: DLC=4", static_cast<std::uint32_t>(arg.rx.can_dlc), 4u);
+            check("CAN: close", device_close(dev) == MINI_OK);
+        }
+    };
+
+    class VfsWdtRtcCase final : public TestCase
+    {
+    public:
+        std::uint8_t id() const noexcept override { return 10u; }
+        const char*  tag() const noexcept override { return "wdt-rtc"; }
+        const char*  title() const noexcept override { return "VFS Watchdog & RTC"; }
+        CaseGroup    group() const noexcept override { return CaseGroup::Vfs; }
+
+        void run() override
+        {
+            dwt_enable();
+            rtc();
+            iwdg();
+        }
+
+    private:
+        void rtc()
+        {
+            using vfs_wdt_rtc_detail::kTimeoutMs;
+
+            struct device* dev = device_find_by_label("rtc0");
+            rtc_time_arg   t{};
+
+            check("RTC: found", dev != nullptr);
+            check("RTC: open", device_open(dev, nullptr) == MINI_OK);
+
+            t.time.year    = 2026u;
+            t.time.month   = 12u;
+            t.time.day     = 1u;
+            t.time.hour    = 20u;
+            t.time.minute  = 30u;
+            t.time.second  = 0u;
+            t.time.weekday = 2u;
+            check("RTC: set time",
+                  device_ioctl(dev, RTC_CMD_SET_TIME, &t, sizeof(t), kTimeoutMs) == MINI_OK);
+
+            rtc_time_arg got{};
+            check("RTC: get time",
+                  device_ioctl(dev, RTC_CMD_GET_TIME, &got, sizeof(got), kTimeoutMs) == MINI_OK);
+            check_eq("RTC: year=2026", got.time.year, 2026u);
+            check_eq("RTC: month=12", got.time.month, 12u);
+            check_eq("RTC: day=1", got.time.day, 1u);
+            check_eq("RTC: hour=20", got.time.hour, 20u);
+            check_eq("RTC: minute=30", got.time.minute, 30u);
+
+            auto*               ssr  = mmio_reg(0x58004000u, 0x28u);
+            const std::uint32_t ssr0 = *ssr;
+            std::uint32_t       ssr1 = ssr0;
+            for (unsigned i = 0u; i < 64u && ssr1 == ssr0; ++i)
+            {
+                hw_spin_ms(1u);
+                ssr1 = *ssr;
+            }
+            check("RTC: subsecond counter advancing", ssr1 != ssr0);
+
+            rtc_time_arg again{};
+            check("RTC: re-read valid",
+                  device_ioctl(dev, RTC_CMD_GET_TIME, &again, sizeof(again), kTimeoutMs) == MINI_OK);
+            check_eq("RTC: day stable", again.time.day, 1u);
+            check_eq("RTC: hour stable", again.time.hour, 20u);
+
+            rtc_time_arg alarm = t;
+            alarm.time.minute  = 31u;
+            check("RTC: set alarm",
+                  device_ioctl(dev, RTC_CMD_SET_ALARM, &alarm, sizeof(alarm), kTimeoutMs) == MINI_OK);
+            check("RTC: cancel alarm",
+                  device_ioctl(dev, RTC_CMD_CANCEL_ALARM, nullptr, 0u, kTimeoutMs) == MINI_OK);
+
+            rtc_wakeup_arg wk{};
+            wk.seconds = 5u;
+            check("RTC: set wakeup",
+                  device_ioctl(dev, RTC_CMD_SET_WAKEUP, &wk, sizeof(wk), kTimeoutMs) == MINI_OK);
+            check("RTC: cancel wakeup",
+                  device_ioctl(dev, RTC_CMD_CANCEL_WAKEUP, nullptr, 0u, kTimeoutMs) == MINI_OK);
+            check("RTC: force stop",
+                  device_ioctl(dev, RTC_CMD_FORCE_STOP, nullptr, 0u, kTimeoutMs) == MINI_OK);
+            check("RTC: close", device_close(dev) == MINI_OK);
+        }
+
+        void iwdg()
+        {
+            using vfs_wdt_rtc_detail::kTimeoutMs;
+
+            struct device* dev = device_find_by_label("iwdg0");
+
+            check("IWDG: found", dev != nullptr);
+            check("IWDG: open & start", device_open(dev, nullptr) == MINI_OK);
+            check("IWDG: feed", device_ioctl(dev, IWDG_CMD_FEED, nullptr, 0u, kTimeoutMs) == MINI_OK);
+
+            iwdg_timeout_arg to{};
+            to.timeout_ms = 3000u;
+            check("IWDG: set timeout 3s",
+                  device_ioctl(dev, IWDG_CMD_SET_TIMEOUT, &to, sizeof(to), kTimeoutMs) == MINI_OK);
+            check("IWDG: feed after timeout update",
+                  device_ioctl(dev, IWDG_CMD_FEED, nullptr, 0u, kTimeoutMs) == MINI_OK);
+            check("IWDG: zero arg size rejected",
+                  device_ioctl(dev, IWDG_CMD_SET_TIMEOUT, &to, 0u, kTimeoutMs) == MINI_ERR_INVAL);
+
+            check("IWDG: set max timeout",
+                  device_ioctl(dev, IWDG_CMD_SET_LONG, nullptr, 0u, kTimeoutMs) == MINI_OK);
+            check("IWDG: restore 2s",
+                  device_ioctl(dev, IWDG_CMD_RESTORE, nullptr, 0u, kTimeoutMs) == MINI_OK);
+
+            check_eq("IWDG: PR=2", *mmio_reg(0x58004800u, 0x04u), 2u);
+            check_eq("IWDG: RLR=3999", *mmio_reg(0x58004800u, 0x08u), 3999u);
+
+            for (unsigned i = 0u; i < 20u; ++i)
+            {
+                hw_spin_ms(5u);
+                MINI_IGNORE_RESULT(device_ioctl(dev, IWDG_CMD_FEED, nullptr, 0u, kTimeoutMs));
+            }
+            check("IWDG: survived periodic feed", true);
+
+            check("IWDG: leave on max timeout",
+                  device_ioctl(dev, IWDG_CMD_SET_LONG, nullptr, 0u, kTimeoutMs) == MINI_OK);
+            check("IWDG: close", device_close(dev) == MINI_OK);
+        }
+    };
+
+    class VfsIwdgResetCase final : public TestCase
+    {
+    public:
+        std::uint8_t id() const noexcept override { return 11u; }
+        const char*  tag() const noexcept override { return "iwdg-reset"; }
+        const char*  title() const noexcept override { return "IWDG Hardware Timeout Reset"; }
+        CaseGroup    group() const noexcept override { return CaseGroup::Vfs; }
+        bool         explicit_only() const noexcept override { return true; }
+
+        void run() override
+        {
+            using vfs_iwdg_reset_detail::kBackupSram;
+            using vfs_iwdg_reset_detail::kArmedMagic;
+
+            auto* magic = mmio_reg(kBackupSram, 0u);
+
+            if (*magic == kArmedMagic)
+            {
+                struct device* dev = device_find_by_label("iwdg0");
+                if ((dev != nullptr) && (device_open(dev, nullptr) == MINI_OK))
+                {
+                    MINI_IGNORE_RESULT(device_ioctl(dev, IWDG_CMD_SET_LONG, nullptr, 0u, 20u));
+                    MINI_IGNORE_RESULT(device_close(dev));
+                }
+                *magic = 0u;
+                check("IWDG: warm reset triggered on timeout", true);
+                check("IWDG: firmware rebooted cleanly", true);
+                return;
+            }
+
+            struct device* dev = device_find_by_label("iwdg0");
+            check("IWDG: found", dev != nullptr);
+            check("IWDG: open & start", device_open(dev, nullptr) == MINI_OK);
+
+            iwdg_timeout_arg to{};
+            to.timeout_ms = 100u;
+            check("IWDG: arm 100ms timeout",
+                  device_ioctl(dev, IWDG_CMD_SET_TIMEOUT, &to, sizeof(to), 20u) == MINI_OK);
+
+            *magic = kArmedMagic;
+            std::printf("  iwdg: armed 100ms, waiting for hardware reset...\n");
+
+            hw_spin_ms(5000u);
+
+            check("IWDG: warm reset triggered on timeout", false);
+            MINI_IGNORE_RESULT(device_ioctl(dev, IWDG_CMD_SET_LONG, nullptr, 0u, 20u));
+            *magic = 0u;
+        }
+    };
+
+    TestCase& vfs_dts_case() noexcept
+    {
+        static VfsDtsCase s_case;
+        return s_case;
+    }
+
+    TestCase& vfs_core_case() noexcept
+    {
+        static VfsCoreCase s_case;
+        return s_case;
+    }
+
+    TestCase& vfs_periph_case() noexcept
+    {
+        static VfsPeriphCase s_case;
+        return s_case;
+    }
+
+    TestCase& vfs_wdt_rtc_case() noexcept
+    {
+        static VfsWdtRtcCase s_case;
+        return s_case;
+    }
+
+    TestCase& vfs_iwdg_reset_case() noexcept
+    {
+        static VfsIwdgResetCase s_case;
+        return s_case;
+    }
+} // namespace test

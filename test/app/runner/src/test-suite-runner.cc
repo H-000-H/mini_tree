@@ -6,24 +6,9 @@
 
 #include "test-suite-runner.hh"
 
-#include "hal-adc-case.hh"
-#include "hal-can-case.hh"
-#include "hal-gpio-case.hh"
-#include "hal-i2c-case.hh"
-#include "hal-smoke-case.hh"
-#include "hal-spi-case.hh"
-#include "hal-uart-case.hh"
-#include "runtime-backend-task-case.hh"
-#include "runtime-bottom-half-case.hh"
-#include "runtime-coroutine-case.hh"
-#include "runtime-net-api-case.hh"
-#include "runtime-event-bus-case.hh"
-#include "runtime-syscmd-case.hh"
-#include "vfs-core-case.hh"
-#include "vfs-dts-case.hh"
-#include "vfs-iwdg-reset-case.hh"
-#include "vfs-periph-case.hh"
-#include "vfs-wdt-rtc-case.hh"
+#include "hal_cases.hh"
+#include "runtime_cases.hh"
+#include "vfs_cases.hh"
 
 #include <cstdio>
 
@@ -52,6 +37,7 @@ namespace app
             test::runtime_syscmd_case,  // 15: syscmd     [runtime]
             test::runtime_bottom_half_case, // 17: bottom-half [runtime]
             test::runtime_net_api_case, // 18: net-api [runtime]
+            test::phase20_disproof_case, // 20: disproof [vfs, 反证]
         };
 
         bool parse_uint(std::string_view sv, unsigned& out) noexcept

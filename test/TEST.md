@@ -50,7 +50,7 @@ cd test
 | `./run.sh vfs-core` | 按 tag 精确匹配 |
 | `./run.sh 11` | IWDG 复位用例，**只能显式点名**（默认全量会跳过） |
 | `--os NAME` | 选后端；决定 `board/config/NAME.config` 和 `build/mt-NAME` |
-| `--list` | 从 `cases/*/*/src/*-case.cc` 抓 `id/tag/title` 打清单（不构建不运行） |
+| `--list` | 从 `cases/<group>/*.cc` 抓 `id/tag/title` 打清单（不构建不运行） |
 | `--no-build` | 跳过编译，直接跑已有 `build/fw-<后端>/mini_tree_test.elf`；注意筛选器是编译期烘进去的，改了要重建 |
 | `-j N` | 并行编译线程数 |
 | `--timeout S` | 单次运行墙钟上限（默认 180） |
@@ -158,10 +158,18 @@ test/
 ├── CMakeLists.txt          固件工程（include 库导出的 usage）
 ├── run.sh                  构建 + 运行入口
 ├── board/                  板级：src（board.c + HAL 实现）/ inc / config（四后端 .config）/ dts / linker / renode
-├── common/                 check / check_eq、TestCase 基类、hw-spin、AdcRegGuard
-├── cases/                  用例：hal(00-07) / vfs(04,08-11) / runtime(12-15)
+├── common/                 check / check_eq、TestCase 基类、hw-spin
+├── cases/
+│   ├── hal/                hal_cases.{hh,cc}  —— 00/01/02/03/05/06/07
+│   ├── vfs/                vfs_cases.{hh,cc} + vfs_disproof.cc —— 04/08/09/10/11/20
+│   └── runtime/            runtime_cases.{hh,cc} —— 12/13/14/15/17/18
 ├── app/                    用例注册表（runner）+ 测试任务（裸机直接跑，RTOS 建任务）
+├── host/                   本机强压项目（lifecycle / logic / network，run.sh 子命令）
+├── net-host/               真实 lwIP + TAP 网络项目（需 root）
 └── main/main.cc            入口：mini_tree_init → 起测试 → 汇总
+```
+
+用例按组集中到少量文件；编号、tag、标题与断言保持不变。host 与本机测试不进入固件构建。
 ```
 
 编号 00–15 连续：11 是破坏性用例（真 IWDG 复位，只能显式点名），12 起是 runtime 组，

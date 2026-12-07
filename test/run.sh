@@ -64,15 +64,25 @@ MSG
 
 # 用例清单从 cases/*/*/src/*.cc 里抓 id/tag/title（source 就是唯一真相）
 list_cases() {
-    for src in "$HERE"/cases/*/*/src/*-case.cc; do
+    for src in "$HERE"/cases/*/*.cc; do
         [ -f "$src" ] || continue
-        id=$(sed -n 's/.*id() const noexcept override { return \([0-9]*\)u; }.*/\1/p' "$src" | head -1)
-        tag=$(sed -n 's/.*tag() const noexcept override { return "\([^"]*\)"; }.*/\1/p' "$src" | head -1)
-        grp=$(sed -n 's/.*group() const noexcept override { return CaseGroup::\([A-Za-z]*\); }.*/\1/p' "$src" | head -1)
-        title=$(sed -n 's/.*title() const noexcept override { return "\([^"]*\)"; }.*/\1/p' "$src" | head -1)
-        [ -n "$id" ] || continue
-        printf '%s|%s|%s|%s\n' "$(printf '%02d' "$id")" "$grp" "$tag" "$title"
-    done | sort | while IFS='|' read -r id grp tag title; do
+        awk '
+            /id\(\) const noexcept override/ {
+                s = $0; sub(/.*return /, "", s); sub(/u;.*/, "", s); id = s
+            }
+            /tag\(\) const noexcept override/ {
+                s = $0; sub(/.*return "/, "", s); sub(/".*/, "", s); tag = s
+            }
+            /title\(\) const noexcept override/ {
+                s = $0; sub(/.*return "/, "", s); sub(/".*/, "", s); title = s
+            }
+            /group\(\) const noexcept override/ {
+                s = $0; sub(/.*CaseGroup::/, "", s); sub(/;.*/, "", s)
+                if (id != "") printf "%02d|%s|%s|%s\n", id, s, tag, title
+                id = ""
+            }
+        ' "$src"
+    done | sort -u -t'|' -k1,1n | while IFS='|' read -r id grp tag title; do
         printf '  %s%s%s  %s%-8s%s %-12s %s\n' "$C_BLUE" "$id" "$C_RESET" "$C_DIM" "$grp" "$C_RESET" "$tag" "$title"
     done
 }
