@@ -52,7 +52,7 @@ For a repo structured as "CMake-generated headers + multi-directory middleware +
 | :--- | :--- |
 | **Almost impossible to integrate cleanly** | No first-class CMake; the `BOARD_DTS` / genconfig / dtc-lite / `ide/stubs` workflow has to be moved in by hand or via side scripts |
 | **Weak navigation & indexing** | Weaker than clangd / CLion; include/file lists drift easily without automation |
-| **Poor C++ support** | Weak experience with `SystemCmd` and modern dialects |
+| **Poor C11 / modern C++ support** | Weak experience with modern dialects |
 | **Poor AI integration** | Incompatible with the multi-file understanding workflow of Cursor / Qoder |
 | **Hard-to-collaborate project files** | `.uvprojx` conflicts easily and diffs poorly |
 

@@ -1,7 +1,7 @@
 # mini_tree 构建工具
 
-> `dtc-lite`、`gen_compile_db`、`genconfig`、`menuconfig`、scrubber CRC stub 的用法与模块说明。
-> Usage and module notes for `dtc-lite`, `gen_compile_db`, `genconfig`, `menuconfig`, and the scrubber CRC stub.
+> `dtc-lite`、`gen_compile_db`、`genconfig`、`menuconfig` 的用法与模块说明。
+> Usage and module notes for `dtc-lite`, `gen_compile_db`, `genconfig`, and `menuconfig`.
 
 | 项 / Item | 内容 / Content |
 | :--- | :--- |
@@ -14,8 +14,7 @@
 2. [gen_compile_db.py / gen_compile_db.py](#2-gen_compiledbpy-gen_compiledbpy)
 3. [genconfig.py / genconfig.py](#3-genconfigpy-genconfigpy)
 4. [menuconfig.py / menuconfig.py](#4-menuconfigpy-menuconfigpy)
-5. [scrubber CRC stub / Scrubber CRC Stub](#5-scrubber-crc-stub-scrubber-crc-stub)
-6. [与 CMake 的关系 / Relationship with CMake](#6-与-cmake-的关系-relationship-with-cmake)
+5. [与 CMake 的关系 / Relationship with CMake](#5-与-cmake-的关系)
 
 ## 1. dtc-lite / dtc-lite
 
@@ -112,20 +111,7 @@ python tools/_vendor/guiconfig.py Kconfig.non_esp   # 从仓库根运行, 读写
 
 `tools/_vendor/` 下的 `kconfiglib.py` / `menuconfig.py` / `guiconfig.py` 与上游保持同步、不做修改（见 `tools/_vendor/README.md` 清单）。
 
-## 5. scrubber CRC stub / Scrubber CRC Stub
-
-`tools/system_scrubber_crc_stub.h` 在 CMake 中拷贝为生成目录里的 `system_scrubber_crc_gen.h`，提供：
-`tools/system_scrubber_crc_stub.h` is copied by CMake into the generated directory as `system_scrubber_crc_gen.h`, providing:
-
-```c
-#define SYSTEM_SCRUBBER_CRC_BASELINE 0x00000000
-#define SYSTEM_SCRUBBER_IMAGE_LEN    0U
-```
-
-链接后跑 `tools/post_build_crc.py --input <firmware.bin> --output <头文件>` 会同时刷新 CRC 基线**与镜像长度** `SYSTEM_SCRUBBER_IMAGE_LEN`（校验必须 CRC 与长度同源）。
-After linking, `tools/post_build_crc.py --input <firmware.bin> --output <header>` refreshes both the CRC baseline **and** the image length `SYSTEM_SCRUBBER_IMAGE_LEN` (CRC and length must come from the same artifact).
-
-## 6. 与 CMake 的关系
+## 5. 与 CMake 的关系
 
 根 `CMakeLists.txt` 在构建 `mini_tree` 时自动：
 The root `CMakeLists.txt` automatically, when building `mini_tree`:
@@ -133,7 +119,6 @@ The root `CMakeLists.txt` automatically, when building `mini_tree`:
 1. 调用 genconfig / invokes genconfig
 2. 调用 dtc-lite（扫描 `DRIVER_REGISTER`）/ invokes dtc-lite (scanning `DRIVER_REGISTER`)
 3. 调用 `gen_magic_defs.py`（扫描 `MINI_MAGIC_REGISTER` 并注入 `-D` 定义）/ invokes `gen_magic_defs.py` (scanning `MINI_MAGIC_REGISTER` and injecting `-D` definitions)
-3. 拷贝 scrubber stub / copies the scrubber stub
 
 手动跑工具主要用于调试生成物或 IDE 预生成（如 `gen_compile_db.py`）。
 Running tools manually is mainly for debugging generated artifacts or pre-generating for IDEs (e.g. `gen_compile_db.py`).

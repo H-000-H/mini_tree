@@ -31,8 +31,15 @@ struct vfs_dac_priv {
 	struct fifo_spsc dma_fifo; /**< DMA 模式 FIFO 句柄 (dma_enable 时由 probe 初始化) */
 	fifo_data_type
 		dma_data_buf[DAC_DMA_BUFFER_SIZE] MINI_ALIGNED(32); /**< DMA 波形数据缓冲区 */
-	int	pool_idx;					    /**< 池索引 */
+	uint32_t resolution_bits; /**< 硬件满量程位宽 (DTS resolution-bits, 缺省 12) */
+	int32_t	 offset_q16;	  /**< 软件偏移, 以输入满量程归一化的 Q16.16 定点 */
+	int	 pool_idx;	  /**< 池索引 */
 };
+
+/* 输入位宽 / 硬件位宽的合法范围 (16 位足够覆盖所有片上 DAC) */
+#define DAC_BITS_MIN 1U
+#define DAC_BITS_MAX 16U
+#define DAC_BITS_DEFAULT 12U
 
 static struct vfs_dac_priv	      dac_priv_pool[DAC_VFS_DEVICE_COUNT] MINI_ALIGNED(4);
 static uint8_t			      dac_priv_used[DAC_VFS_DEVICE_COUNT] MINI_ALIGNED(4);
@@ -52,7 +59,72 @@ typedef struct {
 /* -------------------------------------------------------------------------- */
 
 /**
- * @brief DAC 命令: 写入 DAC 输出值
+ * @brief 取本次输入位宽 (0 = 用设备默认)
+ * @param[in] priv DAC 私有数据指针
+ * @param[in] bits 调用方传入的位宽
+ * @return 合法位宽; 非法返回 0
+ */
+static uint32_t dac_input_bits(const struct vfs_dac_priv *priv, uint32_t bits)
+{
+	uint32_t out = (bits != 0U) ? bits : priv->resolution_bits;
+
+	return (out >= DAC_BITS_MIN && out <= DAC_BITS_MAX) ? out : 0U;
+}
+
+/**
+ * @brief 把输入域码值用定点比例缩放到硬件满量程域
+ * @param[in] code 输入域码值
+ * @param[in] in_bits 输入位宽
+ * @param[in] hw_bits 硬件位宽
+ * @return 硬件域码值 (四舍五入)
+ */
+static uint32_t dac_scale_code(uint32_t code, uint32_t in_bits, uint32_t hw_bits)
+{
+	const uint64_t in_full = (1ULL << in_bits) - 1ULL;
+	const uint64_t hw_full = (1ULL << hw_bits) - 1ULL;
+
+	if (in_full == 0ULL)
+		return 0U;
+	if (code > in_full)
+		code = (uint32_t)in_full;
+
+	/* 定点比例: hw = code * hw_full / in_full (64 位中间值 + 四舍五入) */
+	return (uint32_t)(((uint64_t)code * hw_full + in_full / 2ULL) / in_full);
+}
+
+/**
+ * @brief 应用一次写值: 输入位宽缩放 + Q16 偏移 + 硬件满量程钳位
+ * @param[in] priv DAC 私有数据指针
+ * @param[in] dac_arg 参数 (value / bits)
+ * @return 成功返回 MINI_OK, 失败返回负数错误码
+ */
+static mt_err_t dac_apply_value(struct vfs_dac_priv *priv, const vfs_dac_arg *dac_arg)
+{
+	uint32_t in_bits;
+	uint32_t hw_full;
+	uint32_t hw_code;
+	int32_t	 out;
+
+	in_bits = dac_input_bits(priv, dac_arg->bits);
+	if (in_bits == 0U)
+		return MINI_ERR_INVAL;
+
+	hw_full = (uint32_t)((1ULL << priv->resolution_bits) - 1ULL);
+	hw_code = dac_scale_code(dac_arg->value, in_bits, priv->resolution_bits);
+
+	/* 偏移按输入满量程归一化保存, 这里换算到硬件域并叠加 */
+	out = (int32_t)hw_code +
+	      (int32_t)(((int64_t)priv->offset_q16 * (int32_t)hw_full + 32768) / 65536);
+	if (out < 0)
+		out = 0;
+	else if ((uint32_t)out > hw_full)
+		out = (int32_t)hw_full;
+
+	return hal_dac_set_value(&priv->dac, (uint32_t)out);
+}
+
+/**
+ * @brief DAC 命令: 写入 DAC 输出值 (按 bits 缩放 + 叠加 Q16 偏移)
  * @param[in] priv DAC 私有数据指针
  * @param[in] arg vfs_dac_arg 参数指针
  * @param[in] arg_len 参数长度
@@ -62,7 +134,8 @@ static mt_err_t dac_cmd_write_value(struct vfs_dac_priv *priv, void *arg, size_t
 {
 	if (!arg || arg_len < sizeof(vfs_dac_arg))
 		return MINI_ERR_INVAL;
-	return hal_dac_set_value(&priv->dac, ((const vfs_dac_arg *)arg)->value);
+
+	return dac_apply_value(priv, (const vfs_dac_arg *)arg);
 }
 
 /**
@@ -80,18 +153,33 @@ static mt_err_t dac_cmd_get_value(struct vfs_dac_priv *priv, void *arg, size_t a
 }
 
 /**
- * @brief DAC 命令: 偏移校准 (当前未实现)
- * @param[in] priv 未使用
- * @param[in] arg 未使用
- * @param[in] arg_len 未使用
- * @return 固定返回 MINI_ERR_NOTSUPP
+ * @brief DAC 命令: 软件偏移校准 (value 为有符号偏移, 按 bits 输入位宽归一化为 Q16)
+ * @param[in] priv DAC 私有数据指针
+ * @param[in] arg vfs_dac_arg 参数指针 (value = 偏移量, bits = 输入位宽)
+ * @param[in] arg_len 参数长度
+ * @return 成功返回 MINI_OK, 参数非法返回 MINI_ERR_INVAL
  */
 static mt_err_t dac_cmd_calibrate_offset(struct vfs_dac_priv *priv, void *arg, size_t arg_len)
 {
-	MINI_IGNORE_RESULT(priv);
-	MINI_IGNORE_RESULT(arg);
-	MINI_IGNORE_RESULT(arg_len);
-	return MINI_ERR_NOTSUPP;
+	const vfs_dac_arg *dac_arg;
+	uint32_t	   in_bits;
+	uint64_t	   in_full;
+
+	if (!arg || arg_len < sizeof(vfs_dac_arg))
+		return MINI_ERR_INVAL;
+
+	dac_arg = (const vfs_dac_arg *)arg;
+	in_bits = dac_input_bits(priv, dac_arg->bits);
+	if (in_bits == 0U)
+		return MINI_ERR_INVAL;
+
+	in_full = (1ULL << in_bits) - 1ULL;
+	/* 归一化到输入满量程的 Q16.16, 换输入位数后偏移比例保持不变 */
+	priv->offset_q16 = (int32_t)(((int64_t)(int32_t)dac_arg->value * 65536) / (int64_t)in_full);
+
+	MT_LOG_INFO(tag, "offset calibrated: code=%d bits=%u q16=%d", (int)(int32_t)dac_arg->value,
+		    (unsigned)in_bits, (int)priv->offset_q16);
+	return MINI_OK;
 }
 
 /**
@@ -316,13 +404,13 @@ static mt_err_t vfs_dac_priv_parse_dts(struct device *pdev, struct hal_dac_host_
  * @param[in] arg 未使用
  * @return 成功返回 MINI_OK, 失败返回负数错误码
  */
-static mt_err_t vfs_dac_open(struct device *pdev, void *arg)
+static mt_err_t vfs_dac_open(struct device *pdev, uint32_t flags)
 {
 	struct vfs_dac_priv  *priv;
 	struct dev_lifecycle *lc;
 	int		      first;
 
-	MINI_IGNORE_RESULT(arg);
+	MINI_IGNORE_RESULT(flags);
 	if (!pdev || !pdev->ops)
 		return MINI_ERR_INVAL;
 
@@ -406,7 +494,7 @@ static int vfs_dac_write(struct device *pdev, const void *buf, size_t len, uint3
 		return ret;
 
 	priv = container_of(pdev->ops, struct vfs_dac_priv, ops);
-	ret  = hal_dac_set_value(&priv->dac, dac_arg->value);
+	ret  = dac_apply_value(priv, dac_arg);
 
 	dev_lc_io_end(lc);
 	return ret;
@@ -596,6 +684,16 @@ static mt_err_t vfs_dac_probe(struct device *pdev)
 		MT_LOG_ERROR(tag, "dts parse failed: %s", device_get_name(pdev));
 		ret = MINI_ERR_INVAL;
 		goto err_pool;
+	}
+
+	/* 硬件满量程位宽: DTS resolution-bits, 缺省 12; 越界回退默认值 */
+	{
+		int resolution = (int)DAC_BITS_DEFAULT;
+
+		MINI_IGNORE_RESULT(device_get_prop_int(pdev, "resolution-bits", &resolution));
+		if (resolution < (int)DAC_BITS_MIN || resolution > (int)DAC_BITS_MAX)
+			resolution = (int)DAC_BITS_DEFAULT;
+		priv->resolution_bits = (uint32_t)resolution;
 	}
 
 	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "private-cfg", &private_cfg));

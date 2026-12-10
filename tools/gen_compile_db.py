@@ -39,7 +39,6 @@ _SCAN_DIRS = [
     "bus",
     "vfs",
     "drivers",
-    "can_hook",
     "interrupt",
     "algorithm",
     "time_slice",

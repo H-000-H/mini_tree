@@ -67,7 +67,7 @@ static struct sn65hvd230_device *sn65hvd230_get_drvdata(struct device *pdev)
 static mt_err_t sn65hvd230_gpio_on(struct sn65hvd230_device *dev, struct device *g,
 				   struct vfs_gpio_arg *a)
 {
-	int ret = device_open(g, NULL);
+	int ret = device_open(g, 0);
 	if (ret != MINI_OK)
 		return ret;
 	ret = device_ioctl(g, GPIO_CMD_GET_LEVEL, a, sizeof(*a), 0);
@@ -113,12 +113,12 @@ static void sn65hvd230_hw_destroy(struct sn65hvd230_device *dev)
 /**
  * @brief fops.open：引用计数打开，首次调用初始化硬件
  */
-static mt_err_t sn65hvd230_open(struct device *pdev, void *arg)
+static mt_err_t sn65hvd230_open(struct device *pdev, uint32_t flags)
 {
 	struct sn65hvd230_device *dev;
 	struct dev_lifecycle	 *lc;
 	int			  first, ret;
-	MINI_IGNORE_RESULT(arg);
+	MINI_IGNORE_RESULT(flags);
 	if (!pdev || !pdev->ops)
 		return MINI_ERR_INVAL;
 	dev = sn65hvd230_get_drvdata(pdev);

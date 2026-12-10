@@ -45,13 +45,13 @@ mini_pre_execution(MINI_PRE_EXEC_PRIO_DRIVER_POOL) static void vfs_rtc_pool_boot
  * @param[in] arg 未使用
  * @return 成功返回 MINI_OK, 失败返回负数错误码
  */
-static mt_err_t vfs_rtc_open(struct device *pdev, void *arg)
+static mt_err_t vfs_rtc_open(struct device *pdev, uint32_t flags)
 {
 	struct vfs_rtc_priv  *priv;
 	struct dev_lifecycle *lc;
 	int		      first, ret;
 
-	MINI_IGNORE_RESULT(arg);
+	MINI_IGNORE_RESULT(flags);
 	if (!pdev || !pdev->ops)
 		return MINI_ERR_INVAL;
 	priv = container_of(pdev->ops, struct vfs_rtc_priv, ops);
@@ -110,7 +110,7 @@ static mt_err_t rtc_cmd_set_time(struct vfs_rtc_priv *priv, void *arg, size_t ar
 {
 	const struct rtc_time_arg *time_arg = (const struct rtc_time_arg *)arg;
 	MINI_IGNORE_RESULT(to);
-	if (!time_arg || arg_len != sizeof(*time_arg))
+	if (!time_arg || arg_len < sizeof(*time_arg))
 		return MINI_ERR_INVAL;
 	return hal_rtc_set_time(&priv->rtc, &time_arg->time);
 }
@@ -127,7 +127,7 @@ static mt_err_t rtc_cmd_get_time(struct vfs_rtc_priv *priv, void *arg, size_t ar
 {
 	struct rtc_time_arg *time_arg = (struct rtc_time_arg *)arg;
 	MINI_IGNORE_RESULT(to);
-	if (!time_arg || arg_len != sizeof(*time_arg))
+	if (!time_arg || arg_len < sizeof(*time_arg))
 		return MINI_ERR_INVAL;
 	return hal_rtc_get_time(&priv->rtc, &time_arg->time);
 }
@@ -144,7 +144,7 @@ static mt_err_t rtc_cmd_set_alarm(struct vfs_rtc_priv *priv, void *arg, size_t a
 {
 	const struct rtc_time_arg *time_arg = (const struct rtc_time_arg *)arg;
 	MINI_IGNORE_RESULT(to);
-	if (!time_arg || arg_len != sizeof(*time_arg))
+	if (!time_arg || arg_len < sizeof(*time_arg))
 		return MINI_ERR_INVAL;
 	return hal_rtc_set_alarm(&priv->rtc, &time_arg->time, NULL, NULL);
 }
@@ -179,7 +179,7 @@ static mt_err_t rtc_cmd_set_wakeup(struct vfs_rtc_priv *priv, void *arg, size_t 
 {
 	const struct rtc_wakeup_arg *time_arg = (const struct rtc_wakeup_arg *)arg;
 	MINI_IGNORE_RESULT(to);
-	if (!time_arg || arg_len != sizeof(*time_arg))
+	if (!time_arg || arg_len < sizeof(*time_arg))
 		return MINI_ERR_INVAL;
 	return hal_rtc_set_wakeup_timer(&priv->rtc, time_arg->seconds);
 }

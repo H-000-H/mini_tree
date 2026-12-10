@@ -89,7 +89,7 @@ static mt_err_t neo_m8n_hw_create(struct neo_m8n_device *dev)
 	if (dev->hw_ready)
 		return MINI_OK;
 	{
-		int ret = device_open(dev->uart_dev, NULL);
+		int ret = device_open(dev->uart_dev, 0);
 		if (ret != MINI_OK)
 			return ret;
 	}
@@ -112,12 +112,12 @@ static void neo_m8n_hw_destroy(struct neo_m8n_device *dev)
 /**
  * @brief fops.open：引用计数打开，首次调用初始化硬件
  */
-static mt_err_t neo_m8n_open(struct device *pdev, void *arg)
+static mt_err_t neo_m8n_open(struct device *pdev, uint32_t flags)
 {
 	struct neo_m8n_device *dev;
 	struct dev_lifecycle  *lc;
 	int		       first, ret;
-	MINI_IGNORE_RESULT(arg);
+	MINI_IGNORE_RESULT(flags);
 	if (!pdev || !pdev->ops)
 		return MINI_ERR_INVAL;
 	dev = neo_m8n_get_drvdata(pdev);

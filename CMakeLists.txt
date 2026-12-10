@@ -6,7 +6,7 @@
 
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR AND NOT CMAKE_SCRIPT_MODE_FILE)
     cmake_minimum_required(VERSION 3.20)
-    project(mini_tree LANGUAGES C CXX ASM)
+    project(mini_tree LANGUAGES C ASM)
 endif()
 
 set(MINI_TREE_ROOT "${CMAKE_CURRENT_LIST_DIR}")
@@ -78,26 +78,20 @@ endif()
 
 mini_tree_kconfig_bool(MINI_TREE_SYSTEM      SYSTEM)
 mini_tree_kconfig_bool(_event_bus            EVENT_BUS)
-mini_tree_kconfig_bool(_system_cmd           SYSTEM_CMD)
 mini_tree_kconfig_bool(MINI_TREE_USB         USB)
 mini_tree_kconfig_bool(MINI_TREE_BH_WORK_QUEUE BH_WORK_QUEUE)
+mini_tree_kconfig_bool(MINI_TREE_SYS_CMD     SYS_CMD)
 mini_tree_kconfig_bool(MINI_TREE_OTA         MINI_OTA)
 mini_tree_kconfig_bool(_xtask_coop           XTASK_COOP)
 mini_tree_kconfig_bool(_xtask_preempt        XTASK_PREEMPT)
 mini_tree_kconfig_bool(_bare_mini_os_mem     OS_BARE_MINI_OS_MEM)
-mini_tree_kconfig_bool(MINI_TREE_SCRUBBER    SYSTEM_SCRUBBER)
 mini_tree_kconfig_bool(MINI_TREE_LWIP        LWIP)
 
-# EVENT_BUS and SystemCmd both require the system runtime.
+# EVENT_BUS requires the system runtime.
 if(_event_bus AND MINI_TREE_SYSTEM)
     set(MINI_TREE_EVENT_BUS ON)
 else()
     set(MINI_TREE_EVENT_BUS OFF)
-endif()
-if(_system_cmd AND MINI_TREE_SYSTEM)
-    set(MINI_TREE_SYSTEM_CMD ON)
-else()
-    set(MINI_TREE_SYSTEM_CMD OFF)
 endif()
 
 if(_xtask_preempt)
@@ -209,15 +203,47 @@ if(MINI_TREE_BH_WORK_QUEUE AND NOT (MINI_OS_DEFINE STREQUAL "CONFIG_OS_BARE" AND
     target_sources(mini_tree PRIVATE "${MINI_TREE_ROOT}/bh/work_queue.c")
 endif()
 
-if(MINI_TREE_SYSTEM_CMD)
-    target_compile_options(mini_tree PRIVATE
-        $<$<COMPILE_LANGUAGE:CXX>:-fno-rtti>
-        $<$<COMPILE_LANGUAGE:CXX>:-fno-exceptions>)
-endif()
-
 # ---------------------------------------------------------------------------
 # Optional subsystems
 # ---------------------------------------------------------------------------
+if(MINI_TREE_SYS_CMD)
+    if(NOT CMAKE_CXX_COMPILER AND CMAKE_C_COMPILER MATCHES "gcc(\\.exe)?$")
+        string(REGEX REPLACE "gcc(\\.exe)?$" "g++\\1" _inferred_cxx "${CMAKE_C_COMPILER}")
+        if(EXISTS "${_inferred_cxx}")
+            set(CMAKE_CXX_COMPILER "${_inferred_cxx}" CACHE FILEPATH "CXX compiler" FORCE)
+        else()
+            get_filename_component(_inferred_cxx_name "${_inferred_cxx}" NAME)
+            find_program(_found_cxx "${_inferred_cxx_name}")
+            if(_found_cxx)
+                set(CMAKE_CXX_COMPILER "${_found_cxx}" CACHE FILEPATH "CXX compiler" FORCE)
+            endif()
+        endif()
+    endif()
+    if(NOT CMAKE_CXX_FLAGS AND CMAKE_C_FLAGS)
+        set(CMAKE_CXX_FLAGS "${CMAKE_C_FLAGS}" CACHE STRING "Flags used by the CXX compiler" FORCE)
+    endif()
+    enable_language(CXX)
+
+    mini_tree_lib_source(sys_cmd _sys_cmd_source)
+    if(NOT _sys_cmd_source)
+        mini_tree_lib_source(sys-cmd _sys_cmd_source)
+    endif()
+    if(NOT _sys_cmd_source)
+        set(_sys_cmd_source "${MINI_TREE_ROOT}/lib/sys_cmd")
+    endif()
+    if(NOT EXISTS "${_sys_cmd_source}/CMakeLists.txt")
+        message(FATAL_ERROR
+            "sys_cmd enabled but not found at ${_sys_cmd_source}; "
+            "init the submodule or register LIB sys_cmd <path>")
+    endif()
+    add_subdirectory("${_sys_cmd_source}" "${CMAKE_BINARY_DIR}/_mini_tree/sys_cmd")
+    add_dependencies(sys_cmd mini_tree_gen)
+    target_include_directories(sys_cmd SYSTEM PRIVATE
+        "${MINI_TREE_KCONFIG_GEN_DIR}"
+        "${MINI_TREE_ROOT}/core/include")
+    target_link_libraries(mini_tree PUBLIC sys_cmd)
+endif()
+
 if(MINI_TREE_OTA)
     mini_tree_lib_source(mini-ota _ota_source)
     if(NOT _ota_source)
@@ -317,7 +343,7 @@ foreach(_entry IN LISTS _registered_libs)
     math(EXPR _src_pos "${_pos} + 1")
     string(SUBSTRING "${_entry}" ${_src_pos} -1 _src)
 
-    if(_name MATCHES "^(freertos|rt-thread|rtthread|rt-nano|rtthread-nano|rt_nano|rt-thread-nano|mini-os|mini_os|mini-ota|lwip|coremqtt|corehttp|mbedtls|tinyusb)$")
+    if(_name MATCHES "^(freertos|rt-thread|rtthread|rt-nano|rtthread-nano|rt_nano|rt-thread-nano|mini-os|mini_os|mini-ota|sys_cmd|sys-cmd|lwip|coremqtt|corehttp|mbedtls|tinyusb)$")
         continue()
     endif()
     if(NOT IS_DIRECTORY "${_src}")
@@ -369,7 +395,7 @@ endif()
 # Export for standalone consumers (test/, product trees)
 # ---------------------------------------------------------------------------
 set(_usage_incs ${_mt_incs})
-foreach(_kernel freertos_kernel rtthread_kernel mini_os_kernel threadx_kernel)
+foreach(_kernel freertos_kernel rtthread_kernel mini_os_kernel threadx_kernel sys_cmd)
     if(TARGET ${_kernel})
         get_target_property(_kernel_incs ${_kernel} INTERFACE_INCLUDE_DIRECTORIES)
         if(_kernel_incs)
@@ -395,7 +421,7 @@ endif()
 set(_link_archives "")
 foreach(_archive_target
         freertos_kernel rtthread_kernel mini_os_kernel
-        mini_tree_net mini_ota
+        mini_tree_net mini_ota sys_cmd
         ${_extra_lib_targets})
     if(TARGET ${_archive_target})
         get_target_property(_archive_type ${_archive_target} TYPE)

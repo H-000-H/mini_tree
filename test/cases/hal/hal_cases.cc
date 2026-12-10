@@ -893,9 +893,7 @@ namespace test
         constexpr std::uint32_t kTestLbck = 1u << 4;
 
         hal_can_bus_host g_host{};
-        hal_can_dev      g_dev{};
         hal_can_bus_host g_host2{};
-        hal_can_dev      g_dev2{};
 
         // FDCAN1 与 VFS 的 can1_client 共用；恢复前需置 INIT|CCE 才能写配置寄存器，
         // 仅恢复配置类寄存器，状态类寄存器保持不动
@@ -903,8 +901,8 @@ namespace test
         {
             static constexpr std::uint32_t kRegs[] = {
                 kTest, kCccr, kNbtp, kRxgfc, 0x84u /*SIDFC*/, 0x88u /*XIDFC*/,
-                0x90u /*XIDAM*/, 0xA0u /*RXF0C*/, 0xBCu /*RXESC*/, 0xC0u /*TXBC*/,
-                0xC8u /*TXESC*/,
+                0x90u /*XIDAM*/, 0xA0u /*RXF0C*/, 0xB0u /*RXF1C*/, 0xBCu /*RXESC*/,
+                0xC0u /*TXBC*/, 0xC8u /*TXESC*/,
             };
             static constexpr std::uint32_t kCount = sizeof(kRegs) / sizeof(kRegs[0]);
 
@@ -1004,14 +1002,11 @@ namespace test
                 check("null host rejected", hal_can_bus_host_init(nullptr, 0, &cfg) == MINI_ERR_INVAL);
                 check("null cfg rejected", hal_can_bus_host_init(&g_host, 0, nullptr) == MINI_ERR_INVAL);
                 check("re-init restores host", hal_can_bus_host_init(&g_host, 0, &cfg) == MINI_OK);
-
-                check("dev_init OK", hal_can_dev_init(&g_dev, &g_host) == MINI_OK);
-                check("ctlr bound", g_dev.ctlr == &g_host);
             }
 
             void open()
             {
-                check("hw_open OK", hal_can_dev_hw_open(&g_dev) == MINI_OK);
+                check("hw_open OK", hal_can_hw_open(&g_host) == MINI_OK);
                 check("bus_ready set", g_host.bus_ready);
                 check_eq("ref_count=1", static_cast<std::uint32_t>(g_host.ref_count), 1u);
 
@@ -1022,7 +1017,11 @@ namespace test
                 check("loopback bit enabled", (*mmio_reg(kFdcan1, kTest) & kTestLbck) != 0u);
                 check("NBTP non-zero", nbtp != 0u);
                 check_eq("SJW field written", (nbtp >> 25) & 0x7Fu, 3u);
-                check("re-bind host config OK", hal_can_bus_host_init(&g_host, 0, &g_host.cfg) == MINI_OK);
+
+                // 引用计数二次打开/关闭验证：ref_count 2->1 时保持在线，1->0 再重开仍能正常退出 INIT
+                check("nested hw_open OK", hal_can_hw_open(&g_host) == MINI_OK);
+                check_eq("ref_count=2", static_cast<std::uint32_t>(g_host.ref_count), 2u);
+                check("nested hw_close keeps bus_ready", hal_can_hw_close(&g_host) == MINI_OK && g_host.bus_ready);
             }
 
             void filters()
@@ -1046,7 +1045,9 @@ namespace test
             {
                 std::uint32_t st = 0u;
                 check("get_state OK", hal_can_get_state(&g_host, &st) == MINI_OK);
-                check("no error counters set", ((st >> 8) & 0xFFu) == 0u);
+                check_eq("state ERROR_ACTIVE", HAL_CAN_DIAG_STATE(st), HAL_CAN_STATE_ERROR_ACTIVE);
+                check_eq("no RX error counters", HAL_CAN_DIAG_REC(st), 0u);
+                check_eq("no TX error counters", HAL_CAN_DIAG_TEC(st), 0u);
                 check("null state out rejected", hal_can_get_state(&g_host, nullptr) == MINI_ERR_INVAL);
             }
 
@@ -1062,8 +1063,8 @@ namespace test
                 tx.data[2] = 0x12u;
                 tx.data[3] = 0x34u;
 
-                check("TX standard frame", hal_can_transmit(&g_dev, &tx, 20u) == MINI_OK);
-                check("RX loopback frame", hal_can_receive(&g_dev, &rx, 0u, 20u) == MINI_OK);
+                check("TX standard frame", hal_can_transmit(&g_host, &tx, 20u) == MINI_OK);
+                check("RX loopback frame", hal_can_receive(&g_host, &rx, 0u, 20u) == MINI_OK);
                 check_eq("standard ID match", rx.can_id, 0x123u);
                 check_eq("standard DLC match", static_cast<std::uint32_t>(rx.can_dlc), 4u);
                 check("standard payload match",
@@ -1075,22 +1076,40 @@ namespace test
                 for (std::uint32_t i = 0u; i < 8u; ++i)
                     tx.data[i] = static_cast<std::uint8_t>(i + 1u);
 
-                check("TX extended frame", hal_can_transmit(&g_dev, &tx, 20u) == MINI_OK);
-                check("RX extended frame", hal_can_receive(&g_dev, &rx, 0u, 20u) == MINI_OK);
+                check("TX extended frame", hal_can_transmit(&g_host, &tx, 20u) == MINI_OK);
+                check("RX extended frame", hal_can_receive(&g_host, &rx, 0u, 20u) == MINI_OK);
                 check("extended ID preserved", (rx.can_id & 0x1FFFFFFFu) == 0x1ABCDEFFu);
                 check("EFF flag preserved", (rx.can_id & CAN_EFF_FLAG) != 0u);
                 check_eq("extended DLC=8", static_cast<std::uint32_t>(rx.can_dlc), 8u);
                 check("extended payload intact", (rx.data[0] == 1u) && (rx.data[7] == 8u));
 
-                check("empty FIFO timeout", hal_can_receive(&g_dev, &rx, 0u, 1u) == MINI_ERR_TIMEOUT);
-                check("zero-timeout empty returns AGAIN", hal_can_receive(&g_dev, &rx, 0u, 0u) == MINI_ERR_AGAIN);
+                // 切换路由至 RX FIFO1 并验证收发，再切回 FIFO0
+                struct hal_can_filter_config f1{};
+                f1.fifo = 1u;
+                check("route to FIFO1 OK", hal_can_filter_config(&g_host, &f1) == MINI_OK);
+                tx.can_id  = 0x246u;
+                tx.can_dlc = 2u;
+                tx.data[0] = 0xCAFEu >> 8;
+                tx.data[1] = 0xFEu;
+                check("TX for FIFO1", hal_can_transmit(&g_host, &tx, 20u) == MINI_OK);
+                check("RX from FIFO1", hal_can_receive(&g_host, &rx, 1u, 20u) == MINI_OK);
+                check_eq("FIFO1 ID match", rx.can_id, 0x246u);
+                f1.fifo = 0u;
+                MINI_IGNORE_RESULT(hal_can_filter_config(&g_host, &f1));
+
+                check("empty FIFO timeout", hal_can_receive(&g_host, &rx, 0u, 1u) == MINI_ERR_TIMEOUT);
+                check("zero-timeout empty returns AGAIN", hal_can_receive(&g_host, &rx, 0u, 0u) == MINI_ERR_AGAIN);
 
                 can_frame bad = tx;
                 bad.can_dlc   = 15u;
-                check("invalid DLC rejected", hal_can_transmit(&g_dev, &bad, 5u) == MINI_ERR_INVAL);
-                check("invalid FIFO index rejected", hal_can_receive(&g_dev, &rx, 5u, 5u) == MINI_ERR_INVAL);
-                check("FIFO1 unsupported", hal_can_receive(&g_dev, &rx, 1u, 5u) == MINI_ERR_NOTSUPP);
-                check("null TX frame rejected", hal_can_transmit(&g_dev, nullptr, 5u) == MINI_ERR_INVAL);
+                check("invalid DLC rejected", hal_can_transmit(&g_host, &bad, 5u) == MINI_ERR_INVAL);
+
+                can_frame err_frame = tx;
+                err_frame.can_id    = 0x123u | CAN_ERR_FLAG;
+                check("CAN_ERR_FLAG rejected", hal_can_transmit(&g_host, &err_frame, 5u) == MINI_ERR_INVAL);
+
+                check("invalid FIFO index rejected", hal_can_receive(&g_host, &rx, 5u, 5u) == MINI_ERR_INVAL);
+                check("null TX frame rejected", hal_can_transmit(&g_host, nullptr, 5u) == MINI_ERR_INVAL);
             }
 
             void two_nodes()
@@ -1100,19 +1119,16 @@ namespace test
                 can_frame          tx{};
                 can_frame          rx{};
 
-                MINI_IGNORE_RESULT(hal_can_dev_hw_close(&g_dev));
+                MINI_IGNORE_RESULT(hal_can_hw_close(&g_host));
                 cfg1.mode = 0u;
                 check("FDCAN1 re-open normal mode",
                       (hal_can_bus_host_init(&g_host, 0, &cfg1) == MINI_OK) &&
-                          (hal_can_dev_init(&g_dev, &g_host) == MINI_OK) &&
-                          (hal_can_dev_hw_open(&g_dev) == MINI_OK));
+                          (hal_can_hw_open(&g_host) == MINI_OK));
 
                 cfg2.can  = kFdcan2;
                 cfg2.mode = 0u;
-                check("FDCAN2 init",
-                      (hal_can_bus_host_init(&g_host2, 1, &cfg2) == MINI_OK) &&
-                          (hal_can_dev_init(&g_dev2, &g_host2) == MINI_OK));
-                check("FDCAN2 open", hal_can_dev_hw_open(&g_dev2) == MINI_OK);
+                check("FDCAN2 init", hal_can_bus_host_init(&g_host2, 1, &cfg2) == MINI_OK);
+                check("FDCAN2 open", hal_can_hw_open(&g_host2) == MINI_OK);
 
                 check("disjoint message RAM slices",
                       (*mmio_reg(kFdcan1, 0xA0u) & 0xFFFCu) != (*mmio_reg(kFdcan2, 0xA0u) & 0xFFFCu));
@@ -1122,30 +1138,30 @@ namespace test
                 for (std::uint32_t i = 0u; i < 8u; ++i)
                     tx.data[i] = static_cast<std::uint8_t>(0x10u + i);
 
-                check("FDCAN1 -> Hub TX", hal_can_transmit(&g_dev, &tx, 20u) == MINI_OK);
-                check("FDCAN2 <- Hub RX", hal_can_receive(&g_dev2, &rx, 0u, 20u) == MINI_OK);
+                check("FDCAN1 -> Hub TX", hal_can_transmit(&g_host, &tx, 20u) == MINI_OK);
+                check("FDCAN2 <- Hub RX", hal_can_receive(&g_host2, &rx, 0u, 20u) == MINI_OK);
                 check_eq("cross-node ID=0x321", rx.can_id, 0x321u);
                 check_eq("cross-node DLC=8", static_cast<std::uint32_t>(rx.can_dlc), 8u);
                 check("cross-node payload match", (rx.data[0] == 0x10u) && (rx.data[7] == 0x17u));
-                check("sender does not self-receive", hal_can_receive(&g_dev, &rx, 0u, 5u) == MINI_ERR_TIMEOUT);
+                check("sender does not self-receive", hal_can_receive(&g_host, &rx, 0u, 5u) == MINI_ERR_TIMEOUT);
 
                 tx.can_id  = 0x055u;
                 tx.can_dlc = 2u;
                 tx.data[0] = 0xDEu;
                 tx.data[1] = 0xADu;
 
-                check("FDCAN2 -> Hub TX", hal_can_transmit(&g_dev2, &tx, 20u) == MINI_OK);
-                check("FDCAN1 <- Hub RX", hal_can_receive(&g_dev, &rx, 0u, 20u) == MINI_OK);
+                check("FDCAN2 -> Hub TX", hal_can_transmit(&g_host2, &tx, 20u) == MINI_OK);
+                check("FDCAN1 <- Hub RX", hal_can_receive(&g_host, &rx, 0u, 20u) == MINI_OK);
                 check_eq("reverse ID=0x055", rx.can_id, 0x055u);
                 check("reverse payload match", (rx.data[0] == 0xDEu) && (rx.data[1] == 0xADu));
 
-                MINI_IGNORE_RESULT(hal_can_dev_hw_close(&g_dev2));
-                MINI_IGNORE_RESULT(hal_can_dev_hw_close(&g_dev));
+                MINI_IGNORE_RESULT(hal_can_hw_close(&g_host2));
+                MINI_IGNORE_RESULT(hal_can_hw_close(&g_host));
             }
 
             void close()
             {
-                check("hw_close OK", hal_can_dev_hw_close(&g_dev) == MINI_OK);
+                check("hw_close OK", hal_can_hw_close(&g_host) == MINI_OK);
                 check("returned to INIT mode", (*mmio_reg(kFdcan1, kCccr) & kCccrInit) != 0u);
                 check("bus_host_deinit OK", hal_can_bus_host_deinit(&g_host) == MINI_OK);
                 check("bus_ready cleared", !g_host.bus_ready);
@@ -1153,10 +1169,8 @@ namespace test
 
             void guards()
             {
-                check("null hw_open rejected", hal_can_dev_hw_open(nullptr) == MINI_ERR_INVAL);
-                check("null hw_close rejected", hal_can_dev_hw_close(nullptr) == MINI_ERR_INVAL);
-                check("null dev_init rejected", hal_can_dev_init(nullptr, &g_host) == MINI_ERR_INVAL);
-                check("null dev_deinit rejected", hal_can_dev_deinit(nullptr) == MINI_ERR_INVAL);
+                check("null hw_open rejected", hal_can_hw_open(nullptr) == MINI_ERR_INVAL);
+                check("null hw_close rejected", hal_can_hw_close(nullptr) == MINI_ERR_INVAL);
                 check("null bus deinit rejected", hal_can_bus_host_deinit(nullptr) == MINI_ERR_INVAL);
             }
         };
@@ -1267,6 +1281,24 @@ namespace test
                 check("DMA read unsupported", hal_i2c_dma_read(&g_dev, buf, 1u, 10u) == MINI_ERR_NOTSUPP);
                 check("DMA write-then-read unsupported",
                       hal_i2c_dma_write_then_read(&g_dev, buf, buf, 1u, 10u) == MINI_ERR_NOTSUPP);
+
+                // 从机 API: 参数与自身地址校验 (不触发地址等待)
+                hal_i2c_dev no_addr{};
+                std::size_t got = 0u;
+                no_addr.ctlr    = &g_host;
+                check("slave_sync null dev rejected",
+                      hal_i2c_slave_sync(nullptr, buf, buf, 1u, 5u) == MINI_ERR_INVAL);
+                check("slave_sync zero len rejected",
+                      hal_i2c_slave_sync(&g_dev, buf, buf, 0u, 5u) == MINI_ERR_INVAL);
+                check("slave_sync no address rejected",
+                      hal_i2c_slave_sync(&no_addr, buf, buf, 1u, 5u) == MINI_ERR_INVAL);
+                check("slave_queue_tx null data rejected",
+                      hal_i2c_slave_queue_tx(&g_dev, nullptr, 1u, 5u) == MINI_ERR_INVAL);
+                check("slave_get_result null out rejected",
+                      hal_i2c_slave_get_trans_result(&g_dev, nullptr, 1u, &got, 5u) ==
+                          MINI_ERR_INVAL);
+                check("slave_get_result zero cap rejected",
+                      hal_i2c_slave_get_trans_result(&g_dev, buf, 0u, &got, 5u) == MINI_ERR_INVAL);
             }
 
             void close()

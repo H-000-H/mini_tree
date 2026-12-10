@@ -223,7 +223,7 @@ mt_err_t xscheduler_start(void)
 
 #ifdef CHOSEN_SCHEDULER_TIM
 	struct device *tick_dev = board_dev_get(CHOSEN_SCHEDULER_TIM);
-	if (tick_dev != NULL && device_open(tick_dev, NULL) == MINI_OK) {
+	if (tick_dev != NULL && device_open(tick_dev, 0) == MINI_OK) {
 		preempt_priv.tim = vfs_tim_get_hal_dev(tick_dev);
 		if (preempt_priv.tim != NULL) {
 			struct vfs_tim_arg tim_arg = { 0 };

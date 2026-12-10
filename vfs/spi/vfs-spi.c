@@ -350,13 +350,13 @@ mini_pre_execution(MINI_PRE_EXEC_PRIO_DRIVER_POOL) static void spi_vfs_client_po
  * @param[in] arg 命令参数指针
  * @return 成功返回 MINI_OK, 失败返回负数错误码
  */
-static mt_err_t spi_vfs_open(struct device *pdev, void *arg)
+static mt_err_t spi_vfs_open(struct device *pdev, uint32_t flags)
 {
 	struct dev_lifecycle *lc;
 	int		      first;
 	int		      ret;
 
-	MINI_IGNORE_RESULT(arg);
+	MINI_IGNORE_RESULT(flags);
 	if (!pdev || !pdev->ops)
 		return MINI_ERR_INVAL;
 
@@ -527,7 +527,7 @@ static mt_err_t spi_cmd_transfer(struct device *pdev, void *arg, size_t arg_len,
 	struct spi_vfs_client	      *priv;
 	uint32_t		       mode;
 
-	if (!pdev || !pdev->ops || !ta || arg_len != sizeof(*ta))
+	if (!pdev || !pdev->ops || !ta || arg_len < sizeof(*ta))
 		return MINI_ERR_INVAL;
 
 	priv = container_of(pdev->ops, struct spi_vfs_client, ops);
@@ -554,7 +554,7 @@ static mt_err_t spi_cmd_set_xfer_mode(struct device *pdev, void *arg, size_t arg
 	struct spi_vfs_client	       *priv;
 
 	MINI_IGNORE_RESULT(timeout_ms);
-	if (!pdev || !pdev->ops || !ma || arg_len != sizeof(*ma))
+	if (!pdev || !pdev->ops || !ma || arg_len < sizeof(*ma))
 		return MINI_ERR_INVAL;
 	if (ma->xfer_mode > SPI_XFER_DMA)
 		return MINI_ERR_INVAL;
@@ -579,7 +579,7 @@ static mt_err_t spi_cmd_get_xfer_mode(struct device *pdev, void *arg, size_t arg
 	struct spi_vfs_client	 *priv;
 
 	MINI_IGNORE_RESULT(timeout_ms);
-	if (!pdev || !pdev->ops || !ma || arg_len != sizeof(*ma))
+	if (!pdev || !pdev->ops || !ma || arg_len < sizeof(*ma))
 		return MINI_ERR_INVAL;
 
 	priv	      = container_of(pdev->ops, struct spi_vfs_client, ops);
@@ -601,7 +601,7 @@ static mt_err_t spi_cmd_transfer_async(struct device *pdev, void *arg, size_t ar
 	const struct spi_transfer_async_arg *aa = (const struct spi_transfer_async_arg *)arg;
 
 	MINI_IGNORE_RESULT(timeout_ms);
-	if (!pdev || !aa || arg_len != sizeof(*aa) || aa->len == 0)
+	if (!pdev || !aa || arg_len < sizeof(*aa) || aa->len == 0)
 		return MINI_ERR_INVAL;
 	if (!aa->tx && !aa->rx)
 		return MINI_ERR_INVAL;
@@ -639,7 +639,7 @@ static mt_err_t spi_cmd_queue_tx(struct device *pdev, void *arg, size_t arg_len,
 				 uint32_t timeout_ms)
 {
 	const struct spi_queue_arg *qa = (const struct spi_queue_arg *)arg;
-	if (!qa || arg_len != sizeof(*qa) || !qa->data || qa->len == 0)
+	if (!qa || arg_len < sizeof(*qa) || !qa->data || qa->len == 0)
 		return MINI_ERR_INVAL;
 	return spi_bus_slave_queue_tx(pdev, qa->data, qa->len, timeout_ms);
 }
@@ -656,7 +656,7 @@ static mt_err_t spi_cmd_get_trans_result(struct device *pdev, void *arg, size_t 
 					 uint32_t timeout_ms)
 {
 	const struct spi_trans_result_arg *tra = (const struct spi_trans_result_arg *)arg;
-	if (!tra || arg_len != sizeof(*tra))
+	if (!tra || arg_len < sizeof(*tra))
 		return MINI_ERR_INVAL;
 	return spi_bus_slave_get_trans_result(pdev, tra->data, tra->len, tra->trans_len,
 					      timeout_ms);

@@ -33,7 +33,7 @@ if(NOT EXISTS "${KCONFIG_DOT}")
     endif()
     if(_mt_sdkconfig)
         file(STRINGS "${_mt_sdkconfig}" _mt_lines
-            REGEX "^(# )?CONFIG_(SYSTEM|SYSTEM_CMD|EVENT_BUS|USB|SYSTEM_SCRUBBER)[ =]")
+            REGEX "^(# )?CONFIG_(SYSTEM|SYS_CMD|EVENT_BUS|USB)[ =]")
         foreach(_line IN LISTS _mt_lines)
             string(APPEND _mt_cfg "${_line}\n")
         endforeach()
@@ -63,11 +63,7 @@ else()
     set(MINI_TREE_USB ON)
 endif()
 
-mini_tree_kconfig_bool(MINI_TREE_SYSTEM_CMD SYSTEM_CMD)
-mini_tree_kconfig_bool(MINI_TREE_SCRUBBER   SYSTEM_SCRUBBER)
-if(NOT MINI_TREE_SYSTEM)
-    set(MINI_TREE_SYSTEM_CMD OFF)
-endif()
+mini_tree_kconfig_bool(MINI_TREE_SYS_CMD SYS_CMD)
 
 # ESP-IDF always runs on the FreeRTOS backend.
 set(MINI_TREE_OS_SRCS "${MINI_TREE_DIR}/core/src/mini_backend_freertos.c")
@@ -166,6 +162,16 @@ list(APPEND MINI_TREE_DRIVER_SRCS
 mini_tree_includes(MINI_TREE_INCLUDE_DIRS)
 list(APPEND MINI_TREE_INCLUDE_DIRS "${MINI_TREE_DIR}/ide/stubs")
 
+set(_mt_sys_cmd_srcs "")
+if(MINI_TREE_SYS_CMD)
+    set(_mt_sys_cmd_dir "${MINI_TREE_DIR}/lib/sys_cmd")
+    if(NOT EXISTS "${_mt_sys_cmd_dir}/src/sys_cmd.cc")
+        message(FATAL_ERROR "CONFIG_SYS_CMD enabled but ${_mt_sys_cmd_dir} not initialized")
+    endif()
+    list(APPEND _mt_sys_cmd_srcs "${_mt_sys_cmd_dir}/src/sys_cmd.cc")
+    list(APPEND MINI_TREE_INCLUDE_DIRS "${_mt_sys_cmd_dir}/inc")
+endif()
+
 idf_component_register(
     SRCS
         ${MINI_TREE_OS_SRCS}
@@ -175,6 +181,7 @@ idf_component_register(
         ${MINI_TREE_DRIVER_SRCS}
         ${MINI_TREE_SYSTEM_SRCS}
         ${MINI_TREE_BOARD_GEN_SRCS}
+        ${_mt_sys_cmd_srcs}
     INCLUDE_DIRS
         ${MINI_TREE_INCLUDE_DIRS}
     KCONFIG ""
@@ -195,7 +202,7 @@ target_compile_definitions(${COMPONENT_LIB} PUBLIC
     ${MINI_TREE_MAGIC_DEFINITIONS})
 add_dependencies(${COMPONENT_LIB} mini_tree_gen)
 
-if(MINI_TREE_SYSTEM_CMD)
+if(MINI_TREE_SYS_CMD)
     target_compile_options(${COMPONENT_LIB} PRIVATE
         $<$<COMPILE_LANGUAGE:CXX>:-fno-rtti>
         $<$<COMPILE_LANGUAGE:CXX>:-fno-exceptions>)

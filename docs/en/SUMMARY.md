@@ -73,7 +73,7 @@ Key terms kept verbatim: `Device Tree (DTS/DTSI)`, `DRIVER_REGISTER`, `dtc-lite`
 | `file_index.md` | Source navigation (directory → module map) | P1 | [en](file_index.md) |
 | `roadmap.md` | Roadmap | P2 | [en](roadmap.md) |
 | `todolist.md` | TODO list | P2 | [en](todolist.md) |
-| `tools_guide.md` | `dtc-lite` / `genconfig` / `menuconfig` / `gen_compile_db` / scrubber stub usage; `dtc-lite` supports `-I`/`-D` | **P0** (toolchain) | [en](tools_guide.md) |
+| `tools_guide.md` | `dtc-lite` / `genconfig` / `menuconfig` / `gen_compile_db` usage; `dtc-lite` supports `-I`/`-D` | **P0** (toolchain) | [en](tools_guide.md) |
 | `board_linux_vs_device_model.md` | generic: mini_tree device model vs Linux comparison | P2 | [en](board_linux_vs_device_model.md) |
 
 ---

@@ -1,10 +1,7 @@
 /**
  * @file vfs-can.h
  * @author H-000-H
- * @brief vfs-can 头文件
- * @note CAN VFS — SocketCAN 风格帧 + 现有 host/client
- * @note Driver: can-host / heterogeneous,can-client
- * @note write/read: struct can_frame; ioctl: TRANSFER / SET_FILTER / GET_STATE
+ * @brief CAN VFS 接口 (SocketCAN 风格帧读写 + TRANSFER / RECEIVE / SET_FILTER / GET_STATE)
  * @copyright SPDX-License-Identifier: Apache-2.0
  */
 
@@ -25,7 +22,8 @@ extern "C" {
 #define CAN_CMD_TRANSFER (CAN_CMD_BASE + 0x01)
 #define CAN_CMD_SET_FILTER (CAN_CMD_BASE + 0x02)
 #define CAN_CMD_GET_STATE (CAN_CMD_BASE + 0x03)
-#define CAN_CMD_COUNT 3
+#define CAN_CMD_RECEIVE (CAN_CMD_BASE + 0x04)
+#define CAN_CMD_COUNT 4
 
 struct can_transfer_arg {
 	struct can_frame tx;
@@ -40,6 +38,12 @@ struct can_filter_arg {
 
 struct can_state_arg {
 	uint32_t state;
+};
+
+/** @brief 指定 RX FIFO (0 或 1) 接收单帧的 ioctl 参数 */
+struct can_rx_arg {
+	struct can_frame frame;
+	uint32_t	 fifo;
 };
 
 #ifdef __cplusplus

@@ -66,7 +66,7 @@ Boot proceeds in four stages (C API in `system/include/system_init.h`):
 | :---: | :--- | :--- |
 | 1 | `mini_tree_pre_os_init()` | Disable global interrupts, EventBus, safe_state, optional WDT, `device_tree_init` |
 | — | (optional) business/platform prep | static config, extra registration |
-| 2 | `mini_tree_start_tasks()` | `board_driver_probe_all`, TWDT, Flash Scrubber |
+| 2 | `mini_tree_start_tasks()` | `board_driver_probe_all`, EventBus start |
 | 3 | `mini_tree_start()` | Re-enable global interrupts |
 | 4 | scheduler or bare-metal loop | `vTaskStartScheduler` / `rt_system_scheduler_start` / `mini_tree_system_loop` |
 

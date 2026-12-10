@@ -7,7 +7,7 @@
 | :--- | :--- |
 | **Audience** | Filter, rewrite & gateway logic authors |
 | **Prereq** | [peripherals.md](peripherals.md) CAN section |
-| **Related** | `can_hook/can_hook.h` · `vfs/can` |
+| **Related** | `hal/can/hal_can.h` · `vfs/can` |
 
 ---
 
@@ -49,7 +49,7 @@ device_open/close/read/write/ioctl(CAN)
 | `can_hook_on_rx` | after match, before the read path |
 | `can_hook_on_err` | error path |
 
-Declared in `can_hook/can_hook.h`; frames use `struct can_frame` from `hal_can.h`.
+Declared in `hal/can/hal_can.h`; frames use `struct can_frame` from `hal_can.h`.
 
 ---
 
@@ -63,7 +63,7 @@ Consistent with the rest of the repo: `MINI_OK` (or hook-defined 0) on success; 
 | drop (`filter_match`) | return "no-match" (per implementation; don't confuse with HW filtering) |
 | rewrite (`on_rx`) | edit `frame`, return OK |
 
-Exact non-zero codes follow the `can_hook.c` weak implementation and `vfs-can.c` call sites.
+Exact non-zero codes follow the weak implementations in `hal_can.c` and the `vfs-can.c` call sites.
 
 ---
 

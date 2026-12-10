@@ -376,7 +376,7 @@ mini_tree_register(
 | 板级入口 `main` | 时钟/堆/控制台 + 两段式点火 | **平台专用**（改） |
 | 应用任务模块 `app/<模块>/` | 业务逻辑：任务回调 + 任务注册 | **零改动**（DTS/HAL 就绪后） |
 | 设备访问 | `device_find_by_label` / `device_open` / `device_ioctl` | 零改动（靠 DTS label） |
-| 框架服务 | 统一接口任务 / EventBus / config_store / 调度器 | 零改动（OS 后端统一） |
+| 框架服务 | 统一接口任务 / EventBus / 调度器 | 零改动（OS 后端统一） |
 
 ### 9.2 API 关键点
 

@@ -61,7 +61,7 @@ static const char *const	     tag = "vfs-adc-host";
  */
 static mt_err_t adc_cmd_get_value(struct vfs_adc_priv *priv, void *arg, size_t arg_len)
 {
-	if (!priv || !arg || arg_len != sizeof(struct vfs_adc_arg_t))
+	if (!priv || !arg || arg_len < sizeof(struct vfs_adc_arg_t))
 		return MINI_ERR_INVAL;
 	struct vfs_adc_arg_t *adc_arg = (struct vfs_adc_arg_t *)arg;
 	return hal_adc_read_value(&priv->adc, adc_arg->channel_id, &adc_arg->value);
@@ -77,7 +77,7 @@ static mt_err_t adc_cmd_get_value(struct vfs_adc_priv *priv, void *arg, size_t a
 static mt_err_t adc_cmd_get_channel_sample_time(struct vfs_adc_priv *priv, void *arg,
 						size_t arg_len)
 {
-	if (!priv || !arg || arg_len != sizeof(struct vfs_adc_arg_t))
+	if (!priv || !arg || arg_len < sizeof(struct vfs_adc_arg_t))
 		return MINI_ERR_INVAL;
 	struct vfs_adc_arg_t *adc_arg = (struct vfs_adc_arg_t *)arg;
 	return hal_adc_get_channel_sample_time(&priv->adc, adc_arg->channel_index,
@@ -93,7 +93,7 @@ static mt_err_t adc_cmd_get_channel_sample_time(struct vfs_adc_priv *priv, void 
  */
 static mt_err_t adc_cmd_get_channel_id(struct vfs_adc_priv *priv, void *arg, size_t arg_len)
 {
-	if (!priv || !arg || arg_len != sizeof(struct vfs_adc_arg_t))
+	if (!priv || !arg || arg_len < sizeof(struct vfs_adc_arg_t))
 		return MINI_ERR_INVAL;
 	struct vfs_adc_arg_t *adc_arg = (struct vfs_adc_arg_t *)arg;
 	return hal_adc_get_channel_id(&priv->adc, adc_arg->channel_index, &adc_arg->channel_id);
@@ -108,7 +108,7 @@ static mt_err_t adc_cmd_get_channel_id(struct vfs_adc_priv *priv, void *arg, siz
  */
 static mt_err_t adc_cmd_get_channel_count(struct vfs_adc_priv *priv, void *arg, size_t arg_len)
 {
-	if (!priv || !arg || arg_len != sizeof(struct vfs_adc_arg_t))
+	if (!priv || !arg || arg_len < sizeof(struct vfs_adc_arg_t))
 		return MINI_ERR_INVAL;
 	struct vfs_adc_arg_t *adc_arg = (struct vfs_adc_arg_t *)arg;
 	return hal_adc_get_channel_count(&priv->adc, &adc_arg->channel_count);
@@ -123,7 +123,7 @@ static mt_err_t adc_cmd_get_channel_count(struct vfs_adc_priv *priv, void *arg, 
  */
 static mt_err_t adc_cmd_poll_conversion(struct vfs_adc_priv *priv, void *arg, size_t arg_len)
 {
-	if (!priv || !arg || arg_len != sizeof(struct vfs_adc_arg_t))
+	if (!priv || !arg || arg_len < sizeof(struct vfs_adc_arg_t))
 		return MINI_ERR_INVAL;
 	struct vfs_adc_arg_t *adc_arg = (struct vfs_adc_arg_t *)arg;
 	return hal_adc_poll_for_conversion(&priv->adc, &adc_arg->done_status);
@@ -138,7 +138,7 @@ static mt_err_t adc_cmd_poll_conversion(struct vfs_adc_priv *priv, void *arg, si
  */
 static mt_err_t adc_cmd_close_channel(struct vfs_adc_priv *priv, void *arg, size_t arg_len)
 {
-	if (!priv || !arg || arg_len != sizeof(struct vfs_adc_arg_t))
+	if (!priv || !arg || arg_len < sizeof(struct vfs_adc_arg_t))
 		return MINI_ERR_INVAL;
 	struct vfs_adc_arg_t *adc_arg = (struct vfs_adc_arg_t *)arg;
 	return hal_adc_deinit_adcx_channel(&priv->adc, adc_arg->channel_id);
@@ -323,14 +323,14 @@ static mt_err_t vfs_adc_priv_parse_dts(struct device *pdev, hal_adc_host_config 
  * @param[in] arg 未使用
  * @return 成功返回 MINI_OK, 失败返回负数错误码
  */
-static mt_err_t vfs_adc_open(struct device *pdev, void *arg)
+static mt_err_t vfs_adc_open(struct device *pdev, uint32_t flags)
 {
 	if (!pdev || !pdev->ops)
 		return MINI_ERR_INVAL;
 	struct vfs_adc_priv  *priv;
 	struct dev_lifecycle *lc;
 	int		      first, ret;
-	MINI_IGNORE_RESULT(arg);
+	MINI_IGNORE_RESULT(flags);
 
 	priv = container_of(pdev->ops, struct vfs_adc_priv, ops);
 	lc   = device_lc(pdev);

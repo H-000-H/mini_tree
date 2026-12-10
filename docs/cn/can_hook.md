@@ -7,7 +7,7 @@
 | :--- | :--- |
 | **读者** | 要做过滤 / 改写 / 网关逻辑的人 |
 | **前置** | [peripherals.md](peripherals.md) CAN 节 |
-| **相关** | `can_hook/can_hook.h` · `vfs/can` |
+| **相关** | `hal/can/hal_can.h` · `vfs/can` |
 
 ---
 
@@ -49,7 +49,7 @@ device_open/close/read/write/ioctl(CAN)
 | `can_hook_on_rx` | 匹配后、交给读路径前 |
 | `can_hook_on_err` | 错误路径 |
 
-声明见 `can_hook/can_hook.h`；帧类型用 `hal_can.h` 的 `struct can_frame`。
+声明见 `hal/can/hal_can.h`；帧类型用 `hal_can.h` 的 `struct can_frame`。
 
 ---
 
@@ -63,7 +63,7 @@ device_open/close/read/write/ioctl(CAN)
 | `filter_match` 丢弃 | 返回「不匹配」语义（以实现为准，勿与硬件滤波混淆） |
 | `on_rx` 改写帧 | 改 `frame` 后返回 OK |
 
-具体非 0 码以 `can_hook.c` weak 实现与 `vfs-can.c` 调用点为准。
+具体非 0 码以 `hal_can.c` 的 weak 实现与 `vfs-can.c` 调用点为准。
 
 ---
 

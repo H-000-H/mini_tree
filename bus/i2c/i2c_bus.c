@@ -506,36 +506,56 @@ mt_err_t i2c_bus_read(struct device *pdev, uint8_t *rx, size_t len, uint32_t tim
 }
 
 /* -------------------------------------------------------------------------- */
-/* Slave API — 故意空壳: STM32 路径固定返回 NOTSUPP */
+/* Slave API — 转发到 HAL 从机原语 (平台未实现时 HAL 返回 NOTSUPP)            */
 /* -------------------------------------------------------------------------- */
 mt_err_t i2c_bus_slave_sync(struct device *pdev, const uint8_t *tx, uint8_t *rx, size_t len,
 			    uint32_t timeout_ms)
 {
-	MINI_IGNORE_RESULT(pdev);
-	MINI_IGNORE_RESULT(tx);
-	MINI_IGNORE_RESULT(rx);
-	MINI_IGNORE_RESULT(len);
-	MINI_IGNORE_RESULT(timeout_ms);
-	return MINI_ERR_NOTSUPP;
+	struct i2c_bus_client *client;
+
+	if (!pdev || len == 0 || (!tx && !rx))
+		return MINI_ERR_INVAL;
+
+	client = i2c_client_from_device(pdev);
+	if (!client || !client->hw_open)
+		return MINI_ERR_NODEV;
+	if (i2c_bus_host_role(pdev) != I2C_BUS_ROLE_SLAVE)
+		return MINI_ERR_NOTSUPP;
+
+	return hal_i2c_slave_sync(&client->hal_dev, tx, rx, len, timeout_ms);
 }
 
 mt_err_t i2c_bus_slave_queue_tx(struct device *pdev, const uint8_t *data, size_t len,
 				uint32_t timeout_ms)
 {
-	MINI_IGNORE_RESULT(pdev);
-	MINI_IGNORE_RESULT(data);
-	MINI_IGNORE_RESULT(len);
-	MINI_IGNORE_RESULT(timeout_ms);
-	return MINI_ERR_NOTSUPP;
+	struct i2c_bus_client *client;
+
+	if (!pdev || !data || len == 0)
+		return MINI_ERR_INVAL;
+
+	client = i2c_client_from_device(pdev);
+	if (!client || !client->hw_open)
+		return MINI_ERR_NODEV;
+	if (i2c_bus_host_role(pdev) != I2C_BUS_ROLE_SLAVE)
+		return MINI_ERR_NOTSUPP;
+
+	return hal_i2c_slave_queue_tx(&client->hal_dev, data, len, timeout_ms);
 }
 
 mt_err_t i2c_bus_slave_get_trans_result(struct device *pdev, uint8_t *rx_data, size_t rx_cap,
 					size_t *trans_len, uint32_t timeout_ms)
 {
-	MINI_IGNORE_RESULT(pdev);
-	MINI_IGNORE_RESULT(rx_data);
-	MINI_IGNORE_RESULT(rx_cap);
-	MINI_IGNORE_RESULT(trans_len);
-	MINI_IGNORE_RESULT(timeout_ms);
-	return MINI_ERR_NOTSUPP;
+	struct i2c_bus_client *client;
+
+	if (!pdev || !rx_data || rx_cap == 0 || !trans_len)
+		return MINI_ERR_INVAL;
+
+	client = i2c_client_from_device(pdev);
+	if (!client || !client->hw_open)
+		return MINI_ERR_NODEV;
+	if (i2c_bus_host_role(pdev) != I2C_BUS_ROLE_SLAVE)
+		return MINI_ERR_NOTSUPP;
+
+	return hal_i2c_slave_get_trans_result(&client->hal_dev, rx_data, rx_cap, trans_len,
+					      timeout_ms);
 }

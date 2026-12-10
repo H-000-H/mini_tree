@@ -16,15 +16,14 @@
 #include "driver.h"
 #include "event_bus.h"
 #include "hal_amp.h"
+#include "hal_iwdg.h"
 #if defined(CONFIG_BH_WORK_QUEUE) && !(defined(CONFIG_OS_BARE) && defined(CONFIG_XTASK_NONE))
 #include "work_queue.h"
 #endif
 #include "mini_backend.h"
 #include "safe_state.h"
 #include "status.h"
-#include "system_cfg.h"
-#include "system_scrubber.h"
-#include "system_wdt.h"
+#include "system_log.h"
 
 #include "compiler_compat_poison.h"
 #if defined(CONFIG_OS_BARE) && !defined(CONFIG_XTASK_NONE)
@@ -66,14 +65,6 @@ volatile bool system_os_initialized = false;
 #endif
 #endif
 
-#ifndef SYSTEM_TWDT_TIMEOUT_MS
-#ifdef CONFIG_SYSTEM_TWDT_TIMEOUT_MS
-#define SYSTEM_TWDT_TIMEOUT_MS CONFIG_SYSTEM_TWDT_TIMEOUT_MS
-#else
-#define SYSTEM_TWDT_TIMEOUT_MS 3000U
-#endif
-#endif
-
 /**
  * @brief 启动收口: 确保 EventBus 已启动、广播 EVENT_SYS_READY 并冻结订阅表 (幂等)
  * @note  放在业务对象创建之后、调度器/中断放行之前, 保证 mini_tree_init() 返回后
@@ -102,13 +93,8 @@ void mini_tree_pre_os_init(void)
 	IRQ_DISABLE(); /* 关全局中断: 防止 probe 期间外设 ISR 在框架就绪前抢跑 */
 	MT_LOG_INFO(tag, "=== mini_tree Phase 1: Pre-OS Init ===");
 
-	if (!safe_state_check_bootloop()) {
-		MT_LOG_ERROR(tag, "bootloop protection triggered — system halted");
-		return;
-	}
-
 #ifdef CONFIG_SYSTEM_WDT
-	MINI_IGNORE_RESULT(system_wdt_init_iwdg(SYSTEM_IWDG_TIMEOUT_MS));
+	MINI_IGNORE_RESULT(hal_iwdg_boot(SYSTEM_IWDG_TIMEOUT_MS));
 #endif
 
 	if (device_tree_init() != MINI_OK)
@@ -141,10 +127,6 @@ void mini_tree_start_tasks(void)
 	if (probe_fail != 0)
 		MT_LOG_WARN(tag, "board_driver_probe_all: %d device(s) failed", probe_fail);
 
-#ifdef CONFIG_SYSTEM_WDT
-	MINI_IGNORE_RESULT(system_wdt_init(SYSTEM_TWDT_TIMEOUT_MS));
-#endif
-
 #if defined(CONFIG_BH_WORK_QUEUE) && !(defined(CONFIG_OS_BARE) && defined(CONFIG_XTASK_NONE))
 	MINI_IGNORE_RESULT(bh_work_queue_start());
 #endif
@@ -152,12 +134,6 @@ void mini_tree_start_tasks(void)
 #ifdef CONFIG_EVENT_BUS
 	event_bus_start();
 #endif
-
-#ifdef CONFIG_SYSTEM_SCRUBBER
-	MINI_IGNORE_RESULT(system_scrubber_start());
-#endif
-
-	safe_state_clear_bootloop();
 
 #if CONFIG_CPU_CORES > 1
 	/* AMP: 启动副核心 (Core 1 跑 hal_cpu_baremetal_entry) */
@@ -173,8 +149,7 @@ void mini_tree_start_tasks(void)
 void mini_tree_system_loop(void)
 {
 #ifdef CONFIG_SYSTEM_WDT
-	system_wdt_feed();
-	system_wdt_feed_iwdg();
+	hal_iwdg_boot_feed();
 #endif
 #if defined(CONFIG_EVENT_BUS) && defined(CONFIG_OS_BARE)
 	MINI_IGNORE_RESULT(event_bus_poll());

@@ -29,12 +29,12 @@ static const char	   *tag = "vfs_wwdg";
  * @param[in] arg 未使用
  * @return 成功返回 MINI_OK, 失败返回负数错误码
  */
-static mt_err_t vfs_wwdg_open(struct device *pdev, void *arg)
+static mt_err_t vfs_wwdg_open(struct device *pdev, uint32_t flags)
 {
 	struct vfs_wwdg_priv *priv;
 	struct dev_lifecycle *lc;
 	int		      first, ret;
-	MINI_IGNORE_RESULT(arg);
+	MINI_IGNORE_RESULT(flags);
 	if (!pdev || !pdev->ops)
 		return MINI_ERR_INVAL;
 	priv = container_of(pdev->ops, struct vfs_wwdg_priv, ops);

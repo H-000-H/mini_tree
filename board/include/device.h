@@ -93,13 +93,21 @@ struct device_node {
 /* 编译期节点标志 */
 #define DEVICE_FLAG_DIRECT 0x01 /* 直接访问 (direct), 无需运行时 struct device 实例 */
 
+/* device_open flags (POSIX 风格; 0 = DEV_O_RDWR | 阻塞) */
+#define DEV_O_RDONLY 0x01u			  /**< 只读 */
+#define DEV_O_WRONLY 0x02u			  /**< 只写 */
+#define DEV_O_RDWR (DEV_O_RDONLY | DEV_O_WRONLY)  /**< 读写 */
+#define DEV_O_NONBLOCK 0x04u			  /**< 非阻塞 */
+#define DEV_O_ACCMODE (DEV_O_RDONLY | DEV_O_WRONLY) /**< 访问方向掩码 */
+#define DEV_O_MASK (DEV_O_ACCMODE | DEV_O_NONBLOCK) /**< 合法位掩码 */
+
 /* VFS 操作表
  * init/open/close/ioctl/suspend/resume 返回 mt_err_t;
  * write/read 返回 int (已传输字节数或负 MINI_ERR_*, 混合契约) */
 struct file_operations {
-	mt_err_t (*init)(struct device *pdev);		  /**< 设备初始化 */
-	mt_err_t (*open)(struct device *pdev, void *arg); /**< 打开设备 */
-	mt_err_t (*close)(struct device *pdev);		  /**< 关闭设备 */
+	mt_err_t (*init)(struct device *pdev);		     /**< 设备初始化 */
+	mt_err_t (*open)(struct device *pdev, uint32_t flags); /**< 打开设备 (flags 见 DEV_O_*) */
+	mt_err_t (*close)(struct device *pdev);		     /**< 关闭设备 */
 	int (*write)(struct device *pdev, const void *buffer, size_t len,
 		     uint32_t timeout_ms); /**< 写数据: 已写字节数或负数 MINI_ERR_* (混合契约) */
 	int (*read)(struct device *pdev, void *buffer, size_t len,
@@ -421,10 +429,11 @@ void device_lc_bind(struct device *pdev);
 /**
  * @brief 打开设备 (持锁)
  * @param[in] pdev 设备对象指针
- * @param[in] arg 打开参数 (可为 NULL)
+ * @param[in] flags 打开标志 (DEV_O_RDONLY / DEV_O_WRONLY / DEV_O_RDWR / DEV_O_NONBLOCK;
+ *            0 等价 DEV_O_RDWR, 未知位返回 MINI_ERR_INVAL)
  * @return 成功返回 MINI_OK, 失败返回负数错误码
  */
-mt_err_t device_open(struct device *pdev, void *arg) DEVICE_WARN_UNUSED_RESULT;
+mt_err_t device_open(struct device *pdev, uint32_t flags) DEVICE_WARN_UNUSED_RESULT;
 /**
  * @brief 关闭设备 (持锁)
  * @param[in] pdev 设备对象指针
@@ -456,7 +465,8 @@ mt_err_t device_read(struct device *pdev, void *buf, size_t len,
  * @param[in] pdev 设备对象指针
  * @param[in] cmd 控制命令
  * @param[in] arg 命令参数
- * @param[in] arg_len 参数长度
+ * @param[in] arg_len 参数实际长度 (通常 sizeof(结构体)); 驱动以
+ *            `arg_len < sizeof(期望类型)` 拒绝过小参数, 允许更大结构体以向前兼容
  * @param[in] timeout_ms 超时毫秒数
  * @return 成功返回 MINI_OK, 失败返回负数错误码
  */

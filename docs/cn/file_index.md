@@ -42,8 +42,6 @@
 | `src/board_driver.c` | probe 调度、safety-hw 注册 |
 | `src/bus.c` | 控制器表 |
 | `src/dev_lifecycle.c` | lifecycle 实现 |
-| `src/config_store.c` | 配置存储 |
-| `src/task_config.c` · `task_utils.c` | 任务辅助 |
 | `dts/board.dts` | **占位** DTS（仅 `compatible = "mini-tree,placeholder"`）；板级用 `mini_tree_register(DTS ...)` 覆盖 |
 | `dtsi/example-soc.dtsi` | 通用示例（cpus/soc/gpio/uart 模板）；平台用 `mini_tree_register(DTSI ...)` 覆盖 |
 | `dt-bindings/` | gpio/spi/uart/tim 参数宏（中间件通用） |
@@ -60,7 +58,7 @@
 - VFS：`vfs/<name>/vfs-<name>.{c,h}`
 - Bus：`bus/<name>/<name>_bus.{c,h}`
 
-另：`hal/amp`、`hal/storage`、`hal/system`、`hal/hal_if_dummy.c`（HAL weak 空实现）、`hal/paths.cmake`。
+另：`hal/amp`、`hal/system`、`hal/paths.cmake`。
 
 ---
 
@@ -77,8 +75,8 @@
 | `core/include/mini_backend.h` | 内部可移植层总头（非对外 API） |
 | `core/src/mini_backend_{bare,mini_os,freertos,rtthread}.c` | 四后端 |
 | `bh/work_queue.{c,h}` | VIRQ |
-| `system/` | init、wdt、scrubber、safe_state、task_manager（系统层，纯 C） |
-| `system/` | 仅 cmd（`SystemCmd`，C++，`CONFIG_SYSTEM_CMD`，默认关） |
+| `system/` | init、wdt、safe_state（系统层，纯 C） |
+| `lib/sys_cmd/` | 独立 C++ 命令分发小库子模块（`CONFIG_SYS_CMD`，默认关） |
 | `time_slice/task/xtask*.{c,h}` | 裸机调度（协调式 `xtask_coop.c` / 抢占式 `xtask_preempt.c` / 共用 `xtask.h`） |
 
 ---
@@ -90,10 +88,9 @@
 | `tools/dtc-lite.py` · `tools/dtc_lite/` | 设备树编译器包 |
 | `tools/genconfig.py` | Kconfig → `config.h` |
 | `tools/gen_magic_defs.py` | 扫描 `MINI_MAGIC_REGISTER` → `-DMINI_IOTCAL_MAGIC_*` |
-| `tools/system_scrubber_crc_stub.h` | CRC 占位 |
 | `ide/stubs/` | clangd 生成头占位 |
 | `drivers/<chip>/` | 产品驱动共 **39 个**（`include/` + `src/`，`DRIVER_REGISTER` + dtc-lite 编译期 probe）；例 `w25qxx`、`st7789`、`ssd1306`…；**无**旧 `drivers/flash` |
-| `can_hook/` | CAN 协议超集钩子（见 [can_hook.md](can_hook.md)） |
+| `vfs/can/vfs-can.{c,h}` | CAN VFS（`can_hook` 调用点；声明与弱实现在 `hal/can/hal_can.{h,c}`，见 [can_hook.md](can_hook.md)） |
 | `algorithm/buffer/` | 环形/双缓冲 |
 | `cmake/*.cmake` | `mini_tree`（注册/codegen）、`dep_fetch`（本地路径解析）、`freertos` / `rtthread`、net/USB 内部适配、`esp_idf` |
 

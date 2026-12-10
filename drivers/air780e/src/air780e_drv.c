@@ -88,7 +88,7 @@ static mt_err_t air780e_hw_create(struct air780e_device *dev)
 	if (dev->hw_ready)
 		return MINI_OK;
 	{
-		int ret = device_open(dev->uart_dev, NULL);
+		int ret = device_open(dev->uart_dev, 0);
 		if (ret != MINI_OK)
 			return ret;
 	}
@@ -111,12 +111,12 @@ static void air780e_hw_destroy(struct air780e_device *dev)
 /**
  * @brief fops.open：引用计数打开，首次调用初始化硬件
  */
-static mt_err_t air780e_open(struct device *pdev, void *arg)
+static mt_err_t air780e_open(struct device *pdev, uint32_t flags)
 {
 	struct air780e_device *dev;
 	struct dev_lifecycle  *lc;
 	int		       first, ret;
-	MINI_IGNORE_RESULT(arg);
+	MINI_IGNORE_RESULT(flags);
 	if (!pdev || !pdev->ops)
 		return MINI_ERR_INVAL;
 	dev = air780e_get_drvdata(pdev);

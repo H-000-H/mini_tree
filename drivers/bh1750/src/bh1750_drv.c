@@ -96,7 +96,7 @@ static mt_err_t bh1750_hw_create(struct bh1750_device *dev)
 	if (dev->hw_ready)
 		return MINI_OK;
 	{
-		int ret = device_open(dev->i2c_dev, NULL);
+		int ret = device_open(dev->i2c_dev, 0);
 		if (ret != MINI_OK)
 			return ret;
 	}
@@ -119,12 +119,12 @@ static void bh1750_hw_destroy(struct bh1750_device *dev)
 /**
  * @brief fops.open：引用计数打开，首次调用初始化硬件
  */
-static mt_err_t bh1750_open(struct device *pdev, void *arg)
+static mt_err_t bh1750_open(struct device *pdev, uint32_t flags)
 {
 	struct bh1750_device *dev;
 	struct dev_lifecycle *lc;
 	int		      first, ret;
-	MINI_IGNORE_RESULT(arg);
+	MINI_IGNORE_RESULT(flags);
 	if (!pdev || !pdev->ops)
 		return MINI_ERR_INVAL;
 	dev = bh1750_get_drvdata(pdev);

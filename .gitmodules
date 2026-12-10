@@ -10,3 +10,6 @@
 [submodule "lib/coreMQTT"]
 	path = lib/coreMQTT
 	url = https://github.com/FreeRTOS/coreMQTT.git
+[submodule "lib/sys_cmd"]
+	path = lib/sys_cmd
+	url = /home/h-000-h/projects/mcu/lib/sys_cmd

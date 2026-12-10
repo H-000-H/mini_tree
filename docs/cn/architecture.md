@@ -36,7 +36,7 @@
 └────────────────────────────┬────────────────────────────────┘
                              │
 ┌────────────────────────────▼────────────────────────────────┐
-│ board/   device · driver · bus.h · lifecycle · config_store │
+│ board/   device · driver · bus.h · lifecycle · board_config │
 │          device_tree_init · board_driver_probe_all          │
 └────────────────────────────┬────────────────────────────────┘
                              │ DRIVER_REGISTER → dtc-lite 表
@@ -58,7 +58,7 @@
 
 ```
 
-横向: core · interrupt · system|cpp · time_slice · can_hook · net · ui · tools
+横向: core · interrupt · system · time_slice · vfs/can · net · ui · tools
 
 ### 1.1 层间契约
 
@@ -86,13 +86,13 @@ DTSI 中 `#include <厂商头>` → `cpp` 展开 → 属性写成整数 → VFS 
 | `core/` | 错误码、兼容宏、事件、日志 | `MINI_ERR_*`、`event_bus_*` |
 | `core/` | 锁/队列/任务/时间 | `mini_mutex_lock` |
 | `interrupt/` | VIRQ、上/下半部 | `interrupt_virtual_dispatch` |
-| `system`（`system` 仅 cmd） | 启动、WDT、scrubber、safe_state、task_manager；命令派发 | `mini_tree_pre_os_init` / `SystemCmd` |
+| `system/` | 启动、WDT、safe_state（纯 C） | `mini_tree_pre_os_init` |
 | `time_slice/` | 裸机调度 — 由 Kconfig 三态 choice (`XTASK_NONE` / `XTASK_COOP` / `XTASK_PREEMPT`) 选择; 协调式 (`xtask_coop.c`, 默认) 与抢占式 (`xtask_preempt.c`, N+1 多优先级) 二选一, 共用 `xtask.h` API; CMake + `#ifdef` 双重互斥; 仅 `OS_BARE` | `x_scheduler` / `x_task` |
 | `drivers/<chip>/` | 产品驱动（39 个，`{include,src}` 结构） | `DRIVER_REGISTER` / ioctl；dtc-lite 编译期 probe |
-| `can_hook/` | CAN 钩子扩展 | — |
+| `vfs/can/vfs-can.{c,h}` | CAN VFS（can_hook 钩子调用点） | — |
 | `net/` | 网络协议栈胶水（MQTT 客户端 / PPP 网卡 / USB 网卡），经 lwIP + coreMQTT 等积木，只经 device/VFS 模型触硬件 | `mqtt_client_*`、`pppif_*`、`usbethif_*` |
 | `ui/`（**不在本仓**，在工程顶层） | UI 库胶水层（LVGL / u8g2 显示桥接），只经 device/VFS 模型（`DISPLAY_CMD_*`）触显示硬件 | `display_lvgl_flush_callback`、`display_u8g2_flush_frame_buffer` |
-| `lib/`（仅 mini-os / mini-ota 子模块）+ `cmake/*.cmake` | 外部 OS 与第三方库由板级注册本地路径 | `mini_tree_register(LIB ...)`（见 [ecosystem.md](ecosystem.md)） |
+| `lib/`（mini-os / mini-ota / sys_cmd 等子模块）+ `cmake/*.cmake` | 外部 OS 与第三方库由板级注册本地路径 | `mini_tree_register(LIB ...)`（见 [ecosystem.md](ecosystem.md)） |
 
 ### 2.1 外设覆盖（当前）
 
@@ -115,7 +115,7 @@ DTSI 中 `#include <厂商头>` → `cpp` 展开 → 属性写成整数 → VFS 
 | :---: | :--- | :--- |
 | 1 | `mini_tree_pre_os_init()` | 关全局中断、EventBus、safe_state、可选 WDT、`device_tree_init` |
 | — | （可选）业务/平台准备 | 静态配置、额外注册 |
-| 2 | `mini_tree_start_tasks()` | `board_driver_probe_all`、TWDT、Flash Scrubber |
+| 2 | `mini_tree_start_tasks()` | `board_driver_probe_all`、EventBus 启动 |
 | 3 | `mini_tree_start()` | 释放全局中断 |
 | 4 | 调度或裸机循环 | `vTaskStartScheduler` / `rt_system_scheduler_start` / `mini_os_schedule_start` / `mini_tree_system_loop` |
 
@@ -166,10 +166,9 @@ device_read/write/ioctl
 | :--- | :--- | :--- |
 | `Kconfig` + `.config` | `tools/genconfig.py` | `generated/kconfig/mini_tree/config.h` |
 | `DTS` + `DTSI` + `VENDOR_INC_*`（注册参数） | `tools/dtc-lite.py` | `generated/board/mini_tree/*` |
-| scrubber stub | CMake copy | `generated/scrubber/.../system_scrubber_crc_gen.h` |
 | 根 `compile_flags.txt` | `tools/gen_compile_db.py` | `compile_commands.json`（含 `.h/.hpp` 头文件条目） |
 
-Kconfig 菜单：Platform、Multi-core/AMP、OS 后端、Spinlock、System Log、System Runtime（`SYSTEM` 总开关 + C/CPP 后端）、Components（USB）、Board Features（WDT/Scrubber/…）、Runtime Capacity（`EVENT_BUS` 总开关 + 容量）、Compiler、Build。
+Kconfig 菜单：Platform、Multi-core/AMP、OS 后端、Spinlock、System Log、System Runtime（`SYSTEM` 总开关）、Components（USB）、Command Dispatcher（`sys_cmd`）、Bootloader/OTA、Board Features（WDT 等）、Runtime Capacity（`EVENT_BUS` 总开关 + 容量）、Compiler、Build。
 
 `mini_tree_register` 关键参数：`DTS`、`DTSI`、`LIB`、`VENDOR_INC_DIRS`、`VENDOR_DEFINES`。
 
@@ -192,7 +191,7 @@ Kconfig 菜单：Platform、Multi-core/AMP、OS 后端、Spinlock、System Log�
 | :--- | :--- |
 | `safe_state` + `hal_platform_safety` / `hal_amp` | 进入安全态、关输出 |
 | `board_safety_register_shutdown` | 仅 probe 阶段注册停机回调 |
-| IWDG / Scrubber（Kconfig） | 看门狗与 Flash 巡检 |
+| IWDG（Kconfig） | 框架启动期看门狗 |
 | `compiler_compat_poison` | 限制 malloc/printf/裸 mem* |
 | `COMPAT_*` 内存 API | 替代被 poison 的 libc 符号 |
 

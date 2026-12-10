@@ -73,7 +73,7 @@
 | `file_index.md` | 源码导航（目录→模块映射） | P1 | [cn](file_index.md) |
 | `roadmap.md` | 路线图 | P2 | [cn](roadmap.md) |
 | `todolist.md` | 待办 | P2 | [cn](todolist.md) |
-| `tools_guide.md` | `dtc-lite` / `genconfig` / `menuconfig` / `gen_compile_db` / scrubber stub 用法；`dtc-lite` 支持 `-I`/`-D` | **P0**（工具链） | [cn](tools_guide.md) |
+| `tools_guide.md` | `dtc-lite` / `genconfig` / `menuconfig` / `gen_compile_db` 用法；`dtc-lite` 支持 `-I`/`-D` | **P0**（工具链） | [cn](tools_guide.md) |
 | `board_linux_vs_device_model.md` | 通用机制：mini_tree 设备模型 vs Linux 对照 | P2 | [cn](board_linux_vs_device_model.md) |
 
 ---

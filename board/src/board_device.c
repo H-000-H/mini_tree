@@ -624,12 +624,12 @@ int device_get_count(void)
 /**
  * @brief 打开 device (持锁, PROBED→RUNNING)
  * @param[in] pdev device 指针
- * @param[in] arg 传递给驱动 open/init 的参数
+ * @param[in] flags 打开标志 (DEV_O_*, 0 = 读写+阻塞)
  * @return 成功返回 MINI_OK, 失败返回负数错误码
  */
-mt_err_t device_open(struct device *pdev, void *arg)
+mt_err_t device_open(struct device *pdev, uint32_t flags)
 {
-	if (!pdev)
+	if (!pdev || (flags & ~DEV_O_MASK) != 0u)
 		return MINI_ERR_INVAL;
 	HAL_ASSERT_NOT_ISR();
 
@@ -648,7 +648,7 @@ mt_err_t device_open(struct device *pdev, void *arg)
 		return MINI_ERR_IO;
 	}
 
-	int ret = pdev->ops->open ? pdev->ops->open(pdev, arg) : pdev->ops->init(pdev);
+	int ret = pdev->ops->open ? pdev->ops->open(pdev, flags) : pdev->ops->init(pdev);
 	if (ret == MINI_OK)
 		MINI_IGNORE_RESULT(device_set_status(pdev, DEVICE_STATUS_RUNNING));
 	MINI_IGNORE_RESULT(device_unlock(pdev));

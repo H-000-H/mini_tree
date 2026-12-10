@@ -20,7 +20,7 @@
 | 3 | 编译期 probe | `DRIVER_REGISTER` + dtc-lite 静态表 |
 | 4 | Bus 强制隔离 | `#pragma GCC poison` 防上层直调 HAL |
 | 5 | OS 三栖 | FreeRTOS / RT-Thread / NULL，Kconfig 裁剪 |
-| 6 | 系统层单一 C 后端 | `system/` 纯 C；命令模块 `SystemCmd` 为唯一 C++ 例外（不再 C/C++ 二选一） |
+| 6 | 系统层单一 C 后端 | `system/` 纯 C（不再 C/C++ 二选一；C++ 命令模块已独立为 `lib/sys_cmd` 子模块，`CONFIG_SYS_CMD` 默认关闭） |
 | 7 | 统一错误码 | `status.h` 自持编号的 `MINI_OK` / `MINI_ERR_*`（0 成功 / 负数失败，分段可扩容，不依赖 errno） |
 
 ---
@@ -28,7 +28,7 @@
 ## 安全相关决策
 
 - `compiler_compat_poison`：限制堆、stdio、裸 `mem*`
-- `safe_state` + 可选 WDT / Flash Scrubber
+- `safe_state` + 可选 WDT（IWDG）
 - probe 期 `board_safety_register_shutdown`
 - `ERR_PTR` + `error_symbols.ld`
 
@@ -62,9 +62,9 @@
 | 层次 | 偏好 | 取舍说明 |
 | :--- | :--- | :--- |
 | **应用层以下**（HAL / Bus / VFS / board / core）| 默认 **全 C**；有能力团队可上 **Rust** | C 链接面最干净、与厂商 SDK / 弱符号最合拍。Rust 适合边界清晰、愿维护 FFI 的团队，不作为本仓默认路径。 |
-| **应用层及以上**（业务服务、UI、策略、工具链侧）| **C++** 或 **Rust** | 表达力与类型约束更重要；命令模块 `SystemCmd` 为 C++。中间件公共头仍避免强绑 C++ 运行时。 |
+| **应用层及以上**（业务服务、UI、策略、工具链侧）| **C++** 或 **Rust** | 表达力与类型约束更重要（如独立子模块 `lib/sys_cmd`）。中间件主体保持纯 C，公共头避免强绑 C++ 运行时。 |
 
-系统层为纯 C（`system/`），命令模块 `SystemCmd` 为唯一 C++ 例外；**南向栈仍以 C ABI 为主**。
+系统层与中间件主体均为纯 C（`system/`）；**南向栈以 C ABI 为主**。
 
 ### RTOS / OS 选型
 

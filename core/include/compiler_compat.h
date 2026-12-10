@@ -801,13 +801,90 @@ MINI_STATIC_INLINE void MINI_REG_FIELD_SET(uintptr_t addr, uint32_t mask, uint32
 /* 原子操作自适应层 */
 /* -------------------------------------------------------------------------- */
 
-#if defined(__GNUC__) || defined(__clang__)
+#if defined(__cplusplus)
 
 /**
- * @defgroup compat_atomic_gcc GCC / Clang 原子操作
- * @brief 统一调用 __atomic_* 内建函数, C/C++ 混编下行为一致
+ * @defgroup compat_atomic_cpp C++ 原子操作
+ * @brief 原子语义由标准库 <atomic> 提供; 类型保持普通标量, 与 C 布局一致,
+ *        共享结构体仍可拷贝/移动 (避免 std::atomic 成员删除拷贝赋值)
  * @{
  */
+
+#include <atomic>
+
+#define MINI_ATOMIC_INT int
+#define MINI_ATOMIC_UINT uint32_t
+#define MINI_ATOMIC_UINT8 uint8_t
+#define MINI_ATOMIC_UINT16 uint16_t
+#define MINI_ATOMIC_UINT32 uint32_t
+#define MINI_ATOMIC_BOOL bool
+#define MINI_ATOMIC_INIT(val) (val)
+
+#define MINI_RELAXED std::memory_order_relaxed
+#define MINI_ACQUIRE std::memory_order_acquire
+#define MINI_RELEASE std::memory_order_release
+#define MINI_ACQ_REL std::memory_order_acq_rel
+#define MINI_SEQ_CST std::memory_order_seq_cst
+
+/* 普通对象 → std::atomic 视图 (与 C++20 std::atomic_ref 同语义) */
+template <typename T>
+inline std::atomic<T> *mini_atomic_cast(T *p)
+{
+	return reinterpret_cast<std::atomic<T> *>(p);
+}
+
+template <typename T>
+inline const std::atomic<T> *mini_atomic_cast(const T *p)
+{
+	return reinterpret_cast<const std::atomic<T> *>(p);
+}
+
+#define MINI_ATOMIC_GENERIC_STORE(p, v, m) \
+	std::atomic_store_explicit(mini_atomic_cast(p), (v), (m))
+#define MINI_ATOMIC_GENERIC_LOAD(p, m) \
+	std::atomic_load_explicit(mini_atomic_cast(p), (m))
+#define MINI_ATOMIC_GENERIC_ADD_FETCH(p, v, m) \
+	(std::atomic_fetch_add_explicit(mini_atomic_cast(p), (v), (m)) + (v))
+#define MINI_ATOMIC_GENERIC_SUB_FETCH(p, v, m) \
+	(std::atomic_fetch_sub_explicit(mini_atomic_cast(p), (v), (m)) - (v))
+#define MINI_ATOMIC_GENERIC_FETCH_ADD(p, v, m) \
+	std::atomic_fetch_add_explicit(mini_atomic_cast(p), (v), (m))
+#define MINI_ATOMIC_GENERIC_FETCH_SUB(p, v, m) \
+	std::atomic_fetch_sub_explicit(mini_atomic_cast(p), (v), (m))
+#define MINI_ATOMIC_GENERIC_FETCH_OR(p, v, m) \
+	std::atomic_fetch_or_explicit(mini_atomic_cast(p), (v), (m))
+#define MINI_ATOMIC_GENERIC_FETCH_AND(p, v, m) \
+	std::atomic_fetch_and_explicit(mini_atomic_cast(p), (v), (m))
+#define MINI_ATOMIC_GENERIC_CAS(p, e, d, ms, mf) \
+	std::atomic_compare_exchange_strong_explicit(mini_atomic_cast(p), (e), (d), (ms), (mf))
+#define MINI_ATOMIC_GENERIC_EXCHANGE(p, v, m) \
+	std::atomic_exchange_explicit(mini_atomic_cast(p), (v), (m))
+
+#define MINI_ATOMIC_RUNTIME_INIT(p, val) MINI_ATOMIC_GENERIC_STORE((p), (val), MINI_RELAXED)
+
+/** @} */
+
+#elif defined(__GNUC__) || defined(__clang__)
+
+/**
+ * @defgroup compat_atomic_gcc C (GCC / Clang) 原子操作
+ * @brief 嵌入式 C 没有可靠的完整原子库, 这里用内联函数 + 类型选择自实现:
+ *        窄类型 (1/2 字节) 与宽类型 (4 字节/指针) 按平台能力分别走
+ *        关中断软原子 / __atomic 内建 / 老 GCC 的 __sync
+ * @{
+ */
+
+/* 内建原子能力: __atomic_* 自 GCC 4.7 起提供; 更老的 GCC (4.1+) 只有 __sync_*。
+ * 可用 -DMINI_ATOMIC_HAS_BUILTINS=0 强制验证该分支。 */
+#ifndef MINI_ATOMIC_HAS_BUILTINS
+#if defined(__clang__)
+#define MINI_ATOMIC_HAS_BUILTINS 1
+#elif defined(__GNUC__)
+#define MINI_ATOMIC_HAS_BUILTINS ((__GNUC__ * 100 + __GNUC_MINOR__) >= 407)
+#else
+#define MINI_ATOMIC_HAS_BUILTINS 0
+#endif
+#endif
 
 #define MINI_ATOMIC_INT int
 #define MINI_ATOMIC_UINT uint32_t
@@ -819,41 +896,53 @@ MINI_STATIC_INLINE void MINI_REG_FIELD_SET(uintptr_t addr, uint32_t mask, uint32
 	(val) /* 声明期初值: MINI_ATOMIC_INT x = MINI_ATOMIC_INIT(0); \
 	       */
 
+#if MINI_ATOMIC_HAS_BUILTINS
 #define MINI_RELAXED __ATOMIC_RELAXED
 #define MINI_ACQUIRE __ATOMIC_ACQUIRE
 #define MINI_RELEASE __ATOMIC_RELEASE
 #define MINI_ACQ_REL __ATOMIC_ACQ_REL
 #define MINI_SEQ_CST __ATOMIC_SEQ_CST
+#else
+/* 老 GCC (<4.7) 无 __ATOMIC_*; __sync 实现本身带全屏障, 这里只需占位值 */
+#define MINI_RELAXED 0
+#define MINI_ACQUIRE 1
+#define MINI_RELEASE 2
+#define MINI_ACQ_REL 3
+#define MINI_SEQ_CST 4
+#endif
 
 /*
- * 架构判定: 目标核无法内联原子读改写时, GCC 会把 __atomic_* 降级为 libatomic
- * 库调用, 而嵌入式工具链 (Arm GNU Toolchain 等) 通常不附带 libatomic.a → 链接
- * undefined reference。此类目标改用关中断临界区的软件原子 (与
- * 软件临界区 "关中断即原子" 的设计语义一致):
- *   - ARMv6 及以下 (Cortex-M0/M0+ 的 v6-M): 只有 32 位 LDREX/STREX, 无
- *     LDREXB/STREXB, 1 字节 CAS 无法内联
- *   - RISC-V 无 A 扩展 (RV32I/E 等): 完全没有原子指令
- * 其余目标 (ARMv7+ 含 M3/M4/M7、RISC-V 带 A 扩展、x86) 仍走 __atomic 内建。
+ * 宽度能力判定:
+ *   - ARMv6 及以下 (Cortex-M0/M0+): 有 32 位 LDREX/STREX, 但无字节 CAS
+ *     → 窄类型 (1/2 字节) 走关中断软原子, 宽类型走硬件原子
+ *   - RISC-V 无 A 扩展: 完全没有原子指令 → 所有宽度走软原子
+ *   - 其余 (ARMv7+ M3/M4/M7、RISC-V 带 A、x86): 全部走硬件原子
+ * 可用 -DMINI_ATOMIC_SOFT_NARROW=… / -DMINI_ATOMIC_SOFT_WORD=… 强制覆盖验证。
  */
+#ifndef MINI_ATOMIC_SOFT_NARROW
 #if (defined(__arm__) || defined(__thumb__)) && defined(__ARM_ARCH) && (__ARM_ARCH < 7)
-#define MINI_ATOMIC_IRQ_SOFT_ATOMIC 1
+#define MINI_ATOMIC_SOFT_NARROW 1
 #elif defined(__riscv) && !defined(__riscv_a)
-#define MINI_ATOMIC_IRQ_SOFT_ATOMIC 1
+#define MINI_ATOMIC_SOFT_NARROW 1
 #else
-#define MINI_ATOMIC_IRQ_SOFT_ATOMIC 0
+#define MINI_ATOMIC_SOFT_NARROW 0
 #endif
+#endif
+
+#ifndef MINI_ATOMIC_SOFT_WORD
+#if defined(__riscv) && !defined(__riscv_a)
+#define MINI_ATOMIC_SOFT_WORD 1
+#else
+#define MINI_ATOMIC_SOFT_WORD 0
+#endif
+#endif
+
+#define MINI_ATOMIC_IRQ_SOFT_ATOMIC (MINI_ATOMIC_SOFT_NARROW || MINI_ATOMIC_SOFT_WORD)
 
 #if MINI_ATOMIC_IRQ_SOFT_ATOMIC
 
-/*
- * 软件原子: PRIMASK (ARM) / mstatus.MIE (RISC-V, M 模式裸机) 关中断临界区。
- * 内联 asm 零依赖, 不引入任何厂商库/第三方符号。memory clobber 防止编译器把
- * 临界区内访存重排到关中断之外; 单核关中断期间无并发, 内存序参数天然满足
- * (单核无缓存无需 DMB/fence)。假设临界区内不发生异常/陷阱切换 (与框架裸机
- * 调度假设一致)。
- */
+/* 软件原子: PRIMASK (ARM) / mstatus.MIE (RISC-V M 模式) 关中断临界区 */
 #if defined(__riscv)
-/* RISC-V: 保存整个 mstatus 并清 MIE(bit3), 恢复时写回 (FreeRTOS RISC-V port 同模式) */
 #define MINI_ATOMIC_IRQ_SAVE()                           \
 	__extension__({                                  \
 		unsigned long _mini_at_ms;               \
@@ -865,7 +954,6 @@ MINI_STATIC_INLINE void MINI_REG_FIELD_SET(uintptr_t addr, uint32_t mask, uint32
 	})
 #define MINI_ATOMIC_IRQ_RESTORE(x) __asm__ volatile("csrw mstatus, %0" ::"r"(x) : "memory")
 #else
-/* ARM: 保存 PRIMASK 并关中断, 恢复时写回 (嵌套安全) */
 #define MINI_ATOMIC_IRQ_SAVE()                                                              \
 	__extension__({                                                                     \
 		unsigned long _mini_at_pm;                                                  \
@@ -875,11 +963,10 @@ MINI_STATIC_INLINE void MINI_REG_FIELD_SET(uintptr_t addr, uint32_t mask, uint32
 #define MINI_ATOMIC_IRQ_RESTORE(x) __asm__ volatile("msr primask, %0" ::"r"(x) : "memory")
 #endif
 
-/* 对齐单字 load/store 天然原子 (bool/uint8/uint16/uint32 均单指令), 直接读写 */
-#define MINI_ATOMIC_STORE(p, v, m) (*(p) = (v))
-#define MINI_ATOMIC_LOAD(p, m) (*(p))
+#define MINI_ATOMIC_SOFT_STORE(p, v, m) (*(p) = (v))
+#define MINI_ATOMIC_SOFT_LOAD(p, m) (*(p))
 
-#define MINI_ATOMIC_ADD_FETCH(p, v, m)                                          \
+#define MINI_ATOMIC_SOFT_ADD_FETCH(p, v, m)                                     \
 	__extension__({                                                         \
 		uint32_t	 _mini_at_pm  = MINI_ATOMIC_IRQ_SAVE();         \
 		__typeof__(*(p)) _mini_at_new = (__typeof__(*(p)))(*(p) + (v)); \
@@ -888,7 +975,7 @@ MINI_STATIC_INLINE void MINI_REG_FIELD_SET(uintptr_t addr, uint32_t mask, uint32
 		_mini_at_new;                                                   \
 	})
 
-#define MINI_ATOMIC_SUB_FETCH(p, v, m)                                          \
+#define MINI_ATOMIC_SOFT_SUB_FETCH(p, v, m)                                     \
 	__extension__({                                                         \
 		uint32_t	 _mini_at_pm  = MINI_ATOMIC_IRQ_SAVE();         \
 		__typeof__(*(p)) _mini_at_new = (__typeof__(*(p)))(*(p) - (v)); \
@@ -897,7 +984,7 @@ MINI_STATIC_INLINE void MINI_REG_FIELD_SET(uintptr_t addr, uint32_t mask, uint32
 		_mini_at_new;                                                   \
 	})
 
-#define MINI_ATOMIC_FETCH_ADD(p, v, m)                                                  \
+#define MINI_ATOMIC_SOFT_FETCH_ADD(p, v, m)                                             \
 	__extension__({                                                                 \
 		uint32_t	 _mini_at_pm  = MINI_ATOMIC_IRQ_SAVE();                 \
 		__typeof__(*(p)) _mini_at_old = *(p);                                   \
@@ -906,7 +993,7 @@ MINI_STATIC_INLINE void MINI_REG_FIELD_SET(uintptr_t addr, uint32_t mask, uint32
 		_mini_at_old;                                                           \
 	})
 
-#define MINI_ATOMIC_FETCH_SUB(p, v, m)                                                  \
+#define MINI_ATOMIC_SOFT_FETCH_SUB(p, v, m)                                             \
 	__extension__({                                                                 \
 		uint32_t	 _mini_at_pm  = MINI_ATOMIC_IRQ_SAVE();                 \
 		__typeof__(*(p)) _mini_at_old = *(p);                                   \
@@ -915,111 +1002,374 @@ MINI_STATIC_INLINE void MINI_REG_FIELD_SET(uintptr_t addr, uint32_t mask, uint32
 		_mini_at_old;                                                           \
 	})
 
-/* CAS: 成功写入 desired 返回 1; 失败把旧值回写 *expected 返回 0 (与
- * __atomic_compare_exchange_n 语义一致) */
-#define MINI_ATOMIC_CAS(p, e, d, ms, mf)                                \
-	__extension__({                                                 \
-		uint32_t	 _mini_at_pm  = MINI_ATOMIC_IRQ_SAVE(); \
-		__typeof__(*(p)) _mini_at_cur = *(p);                   \
+#define MINI_ATOMIC_SOFT_CAS(p, e, d, ms, mf)                                \
+	__extension__({                                                      \
+		uint32_t	 _mini_at_pm  = MINI_ATOMIC_IRQ_SAVE();  \
+		__typeof__(*(p)) _mini_at_cur = *(p);                    \
 		bool		 _mini_at_ok  = (_mini_at_cur == *(e)); \
-		if (_mini_at_ok) {                                      \
-			*(p) = (__typeof__(*(p)))(d);                   \
-		} else {                                                \
-			*(e) = _mini_at_cur;                            \
-		}                                                       \
-		MINI_ATOMIC_IRQ_RESTORE(_mini_at_pm);                   \
-		_mini_at_ok;                                            \
+		if (_mini_at_ok) {                                       \
+			*(p) = (__typeof__(*(p)))(d);                    \
+		} else {                                                 \
+			*(e) = _mini_at_cur;                             \
+		}                                                        \
+		MINI_ATOMIC_IRQ_RESTORE(_mini_at_pm);                    \
+		_mini_at_ok;                                             \
 	})
 
-#define MINI_ATOMIC_EXCHANGE(p, v, m)                                   \
-	__extension__({                                                 \
-		uint32_t	 _mini_at_pm  = MINI_ATOMIC_IRQ_SAVE(); \
-		__typeof__(*(p)) _mini_at_old = *(p);                   \
+#define MINI_ATOMIC_SOFT_EXCHANGE(p, v, m)                                \
+	__extension__({                                                   \
+		uint32_t	 _mini_at_pm  = MINI_ATOMIC_IRQ_SAVE();   \
+		__typeof__(*(p)) _mini_at_old = *(p);                     \
 		*(p)			      = (__typeof__(*(p)))(v);  \
-		MINI_ATOMIC_IRQ_RESTORE(_mini_at_pm);                   \
-		_mini_at_old;                                           \
+		MINI_ATOMIC_IRQ_RESTORE(_mini_at_pm);                     \
+		_mini_at_old;                                             \
 	})
 
-#define MINI_ATOMIC_FETCH_OR(p, v, m)                                   \
-	__extension__({                                                 \
-		uint32_t	 _mini_at_pm  = MINI_ATOMIC_IRQ_SAVE(); \
-		__typeof__(*(p)) _mini_at_old = *(p);                   \
-		*(p) |= (__typeof__(*(p)))(v);                          \
-		MINI_ATOMIC_IRQ_RESTORE(_mini_at_pm);                   \
-		_mini_at_old;                                           \
+#define MINI_ATOMIC_SOFT_FETCH_OR(p, v, m)                                \
+	__extension__({                                                   \
+		uint32_t	 _mini_at_pm  = MINI_ATOMIC_IRQ_SAVE();   \
+		__typeof__(*(p)) _mini_at_old = *(p);                     \
+		*(p) |= (__typeof__(*(p)))(v);                            \
+		MINI_ATOMIC_IRQ_RESTORE(_mini_at_pm);                     \
+		_mini_at_old;                                             \
 	})
 
-#define MINI_ATOMIC_FETCH_AND(p, v, m)                                  \
-	__extension__({                                                 \
-		uint32_t	 _mini_at_pm  = MINI_ATOMIC_IRQ_SAVE(); \
-		__typeof__(*(p)) _mini_at_old = *(p);                   \
-		*(p) &= (__typeof__(*(p)))(v);                          \
-		MINI_ATOMIC_IRQ_RESTORE(_mini_at_pm);                   \
-		_mini_at_old;                                           \
+#define MINI_ATOMIC_SOFT_FETCH_AND(p, v, m)                               \
+	__extension__({                                                   \
+		uint32_t	 _mini_at_pm  = MINI_ATOMIC_IRQ_SAVE();   \
+		__typeof__(*(p)) _mini_at_old = *(p);                     \
+		*(p) &= (__typeof__(*(p)))(v);                            \
+		MINI_ATOMIC_IRQ_RESTORE(_mini_at_pm);                     \
+		_mini_at_old;                                             \
 	})
-
-#else /* 内联原子可用: __atomic 内建 (原路径, 不变) */
-
-#define MINI_ATOMIC_STORE(p, v, m) __atomic_store_n((p), (v), (m))
-#define MINI_ATOMIC_LOAD(p, m) __atomic_load_n((p), (m))
-#define MINI_ATOMIC_ADD_FETCH(p, v, m) __atomic_add_fetch((p), (v), (m))
-#define MINI_ATOMIC_SUB_FETCH(p, v, m) __atomic_sub_fetch((p), (v), (m))
-#define MINI_ATOMIC_FETCH_ADD(p, v, m) __atomic_fetch_add((p), (v), (m))
-#define MINI_ATOMIC_FETCH_SUB(p, v, m) __atomic_fetch_sub((p), (v), (m))
-#define MINI_ATOMIC_FETCH_OR(p, v, m) __atomic_fetch_or((p), (v), (m))
-#define MINI_ATOMIC_FETCH_AND(p, v, m) __atomic_fetch_and((p), (v), (m))
-#define MINI_ATOMIC_CAS(p, e, d, ms, mf) __atomic_compare_exchange_n((p), (e), (d), 0, (ms), (mf))
-#define MINI_ATOMIC_EXCHANGE(p, v, m) __atomic_exchange_n((p), (v), (m))
 
 #endif /* MINI_ATOMIC_IRQ_SOFT_ATOMIC */
 
+/* 硬件原子实现: 新 GCC/Clang 走 __atomic, 老 GCC 走 __sync (全屏障) */
+#if MINI_ATOMIC_HAS_BUILTINS
+
+#define MINI_ATOMIC_HW_STORE(p, v, m) __atomic_store_n((p), (v), (m))
+#define MINI_ATOMIC_HW_LOAD(p, m) __atomic_load_n((p), (m))
+#define MINI_ATOMIC_HW_ADD_FETCH(p, v, m) __atomic_add_fetch((p), (v), (m))
+#define MINI_ATOMIC_HW_SUB_FETCH(p, v, m) __atomic_sub_fetch((p), (v), (m))
+#define MINI_ATOMIC_HW_FETCH_ADD(p, v, m) __atomic_fetch_add((p), (v), (m))
+#define MINI_ATOMIC_HW_FETCH_SUB(p, v, m) __atomic_fetch_sub((p), (v), (m))
+#define MINI_ATOMIC_HW_FETCH_OR(p, v, m) __atomic_fetch_or((p), (v), (m))
+#define MINI_ATOMIC_HW_FETCH_AND(p, v, m) __atomic_fetch_and((p), (v), (m))
+#define MINI_ATOMIC_HW_CAS(p, e, d, ms, mf) __atomic_compare_exchange_n((p), (e), (d), 0, (ms), (mf))
+#define MINI_ATOMIC_HW_EXCHANGE(p, v, m) __atomic_exchange_n((p), (v), (m))
+
+#else /* 老 GCC (<4.7): __sync 全屏障原语 */
+
+#define MINI_ATOMIC_HW_STORE(p, v, m) (__sync_synchronize(), *(p) = (v))
+#define MINI_ATOMIC_HW_LOAD(p, m) (__sync_synchronize(), *(p))
+#define MINI_ATOMIC_HW_ADD_FETCH(p, v, m) __sync_add_and_fetch((p), (v))
+#define MINI_ATOMIC_HW_SUB_FETCH(p, v, m) __sync_sub_and_fetch((p), (v))
+#define MINI_ATOMIC_HW_FETCH_ADD(p, v, m) __sync_fetch_and_add((p), (v))
+#define MINI_ATOMIC_HW_FETCH_SUB(p, v, m) __sync_fetch_and_sub((p), (v))
+#define MINI_ATOMIC_HW_FETCH_OR(p, v, m) __sync_fetch_and_or((p), (v))
+#define MINI_ATOMIC_HW_FETCH_AND(p, v, m) __sync_fetch_and_and((p), (v))
+#define MINI_ATOMIC_HW_EXCHANGE(p, v, m) __sync_lock_test_and_set((p), (v))
+#define MINI_ATOMIC_HW_CAS(p, e, d, ms, mf)                                       \
+	__extension__({                                                            \
+		__typeof__(*(p)) _mini_sync_old = __sync_val_compare_and_swap((p), *(e), (d)); \
+		bool		 _mini_sync_ok  = (_mini_sync_old == *(e));       \
+		if (!_mini_sync_ok)                                                \
+			*(e) = _mini_sync_old;                                     \
+		_mini_sync_ok;                                                     \
+	})
+
+#endif /* MINI_ATOMIC_HAS_BUILTINS */
+
+/* 按宽度选择: 窄类型 (1/2 字节) 与宽类型 (4 字节/指针) */
+#if MINI_ATOMIC_SOFT_NARROW
+#define MINI_ATOMIC_NARROW_STORE(p, v, m) MINI_ATOMIC_SOFT_STORE((p), (v), (m))
+#define MINI_ATOMIC_NARROW_LOAD(p, m) MINI_ATOMIC_SOFT_LOAD((p), (m))
+#define MINI_ATOMIC_NARROW_ADD_FETCH(p, v, m) MINI_ATOMIC_SOFT_ADD_FETCH((p), (v), (m))
+#define MINI_ATOMIC_NARROW_SUB_FETCH(p, v, m) MINI_ATOMIC_SOFT_SUB_FETCH((p), (v), (m))
+#define MINI_ATOMIC_NARROW_FETCH_ADD(p, v, m) MINI_ATOMIC_SOFT_FETCH_ADD((p), (v), (m))
+#define MINI_ATOMIC_NARROW_FETCH_SUB(p, v, m) MINI_ATOMIC_SOFT_FETCH_SUB((p), (v), (m))
+#define MINI_ATOMIC_NARROW_FETCH_OR(p, v, m) MINI_ATOMIC_SOFT_FETCH_OR((p), (v), (m))
+#define MINI_ATOMIC_NARROW_FETCH_AND(p, v, m) MINI_ATOMIC_SOFT_FETCH_AND((p), (v), (m))
+#define MINI_ATOMIC_NARROW_CAS(p, e, d, ms, mf) MINI_ATOMIC_SOFT_CAS((p), (e), (d), (ms), (mf))
+#define MINI_ATOMIC_NARROW_EXCHANGE(p, v, m) MINI_ATOMIC_SOFT_EXCHANGE((p), (v), (m))
+#else
+#define MINI_ATOMIC_NARROW_STORE(p, v, m) MINI_ATOMIC_HW_STORE((p), (v), (m))
+#define MINI_ATOMIC_NARROW_LOAD(p, m) MINI_ATOMIC_HW_LOAD((p), (m))
+#define MINI_ATOMIC_NARROW_ADD_FETCH(p, v, m) MINI_ATOMIC_HW_ADD_FETCH((p), (v), (m))
+#define MINI_ATOMIC_NARROW_SUB_FETCH(p, v, m) MINI_ATOMIC_HW_SUB_FETCH((p), (v), (m))
+#define MINI_ATOMIC_NARROW_FETCH_ADD(p, v, m) MINI_ATOMIC_HW_FETCH_ADD((p), (v), (m))
+#define MINI_ATOMIC_NARROW_FETCH_SUB(p, v, m) MINI_ATOMIC_HW_FETCH_SUB((p), (v), (m))
+#define MINI_ATOMIC_NARROW_FETCH_OR(p, v, m) MINI_ATOMIC_HW_FETCH_OR((p), (v), (m))
+#define MINI_ATOMIC_NARROW_FETCH_AND(p, v, m) MINI_ATOMIC_HW_FETCH_AND((p), (v), (m))
+#define MINI_ATOMIC_NARROW_CAS(p, e, d, ms, mf) MINI_ATOMIC_HW_CAS((p), (e), (d), (ms), (mf))
+#define MINI_ATOMIC_NARROW_EXCHANGE(p, v, m) MINI_ATOMIC_HW_EXCHANGE((p), (v), (m))
+#endif
+
+#if MINI_ATOMIC_SOFT_WORD
+#define MINI_ATOMIC_WORD_STORE(p, v, m) MINI_ATOMIC_SOFT_STORE((p), (v), (m))
+#define MINI_ATOMIC_WORD_LOAD(p, m) MINI_ATOMIC_SOFT_LOAD((p), (m))
+#define MINI_ATOMIC_WORD_ADD_FETCH(p, v, m) MINI_ATOMIC_SOFT_ADD_FETCH((p), (v), (m))
+#define MINI_ATOMIC_WORD_SUB_FETCH(p, v, m) MINI_ATOMIC_SOFT_SUB_FETCH((p), (v), (m))
+#define MINI_ATOMIC_WORD_FETCH_ADD(p, v, m) MINI_ATOMIC_SOFT_FETCH_ADD((p), (v), (m))
+#define MINI_ATOMIC_WORD_FETCH_SUB(p, v, m) MINI_ATOMIC_SOFT_FETCH_SUB((p), (v), (m))
+#define MINI_ATOMIC_WORD_FETCH_OR(p, v, m) MINI_ATOMIC_SOFT_FETCH_OR((p), (v), (m))
+#define MINI_ATOMIC_WORD_FETCH_AND(p, v, m) MINI_ATOMIC_SOFT_FETCH_AND((p), (v), (m))
+#define MINI_ATOMIC_WORD_CAS(p, e, d, ms, mf) MINI_ATOMIC_SOFT_CAS((p), (e), (d), (ms), (mf))
+#define MINI_ATOMIC_WORD_EXCHANGE(p, v, m) MINI_ATOMIC_SOFT_EXCHANGE((p), (v), (m))
+#else
+#define MINI_ATOMIC_WORD_STORE(p, v, m) MINI_ATOMIC_HW_STORE((p), (v), (m))
+#define MINI_ATOMIC_WORD_LOAD(p, m) MINI_ATOMIC_HW_LOAD((p), (m))
+#define MINI_ATOMIC_WORD_ADD_FETCH(p, v, m) MINI_ATOMIC_HW_ADD_FETCH((p), (v), (m))
+#define MINI_ATOMIC_WORD_SUB_FETCH(p, v, m) MINI_ATOMIC_HW_SUB_FETCH((p), (v), (m))
+#define MINI_ATOMIC_WORD_FETCH_ADD(p, v, m) MINI_ATOMIC_HW_FETCH_ADD((p), (v), (m))
+#define MINI_ATOMIC_WORD_FETCH_SUB(p, v, m) MINI_ATOMIC_HW_FETCH_SUB((p), (v), (m))
+#define MINI_ATOMIC_WORD_FETCH_OR(p, v, m) MINI_ATOMIC_HW_FETCH_OR((p), (v), (m))
+#define MINI_ATOMIC_WORD_FETCH_AND(p, v, m) MINI_ATOMIC_HW_FETCH_AND((p), (v), (m))
+#define MINI_ATOMIC_WORD_CAS(p, e, d, ms, mf) MINI_ATOMIC_HW_CAS((p), (e), (d), (ms), (mf))
+#define MINI_ATOMIC_WORD_EXCHANGE(p, v, m) MINI_ATOMIC_HW_EXCHANGE((p), (v), (m))
+#endif
+
+/* 类型化内联函数: 实现与参数类型检查都在函数里 */
+#define MINI_ATOMIC_DEFINE_BASIC_OPS(T, NAME, SIDE)                                   \
+	static inline void mini_atomic_##NAME##_store(T *p, T v, int m)                \
+	{                                                                          \
+		MINI_ATOMIC_##SIDE##_STORE(p, v, m);                                 \
+	}                                                                          \
+	static inline T mini_atomic_##NAME##_load(const T *p, int m)                   \
+	{                                                                          \
+		return MINI_ATOMIC_##SIDE##_LOAD(p, m);                              \
+	}                                                                          \
+	static inline bool mini_atomic_##NAME##_cas(T *p, T *e, T d, int ms, int mf)    \
+	{                                                                          \
+		return MINI_ATOMIC_##SIDE##_CAS(p, e, d, ms, mf);                    \
+	}                                                                          \
+	static inline T mini_atomic_##NAME##_exchange(T *p, T v, int m)                \
+	{                                                                          \
+		return MINI_ATOMIC_##SIDE##_EXCHANGE(p, v, m);                       \
+	}
+
+#define MINI_ATOMIC_DEFINE_ARITH_OPS(T, NAME, SIDE)                                   \
+	static inline T mini_atomic_##NAME##_add_fetch(T *p, T v, int m)               \
+	{                                                                          \
+		return MINI_ATOMIC_##SIDE##_ADD_FETCH(p, v, m);                      \
+	}                                                                          \
+	static inline T mini_atomic_##NAME##_sub_fetch(T *p, T v, int m)               \
+	{                                                                          \
+		return MINI_ATOMIC_##SIDE##_SUB_FETCH(p, v, m);                      \
+	}                                                                          \
+	static inline T mini_atomic_##NAME##_fetch_add(T *p, T v, int m)               \
+	{                                                                          \
+		return MINI_ATOMIC_##SIDE##_FETCH_ADD(p, v, m);                      \
+	}                                                                          \
+	static inline T mini_atomic_##NAME##_fetch_sub(T *p, T v, int m)               \
+	{                                                                          \
+		return MINI_ATOMIC_##SIDE##_FETCH_SUB(p, v, m);                      \
+	}                                                                          \
+	static inline T mini_atomic_##NAME##_fetch_or(T *p, T v, int m)                \
+	{                                                                          \
+		return MINI_ATOMIC_##SIDE##_FETCH_OR(p, v, m);                       \
+	}                                                                          \
+	static inline T mini_atomic_##NAME##_fetch_and(T *p, T v, int m)               \
+	{                                                                          \
+		return MINI_ATOMIC_##SIDE##_FETCH_AND(p, v, m);                      \
+	}
+
+MINI_ATOMIC_DEFINE_BASIC_OPS(uint8_t, u8, NARROW)
+MINI_ATOMIC_DEFINE_ARITH_OPS(uint8_t, u8, NARROW)
+MINI_ATOMIC_DEFINE_BASIC_OPS(uint16_t, u16, NARROW)
+MINI_ATOMIC_DEFINE_ARITH_OPS(uint16_t, u16, NARROW)
+MINI_ATOMIC_DEFINE_BASIC_OPS(int, int, WORD)
+MINI_ATOMIC_DEFINE_ARITH_OPS(int, int, WORD)
+MINI_ATOMIC_DEFINE_BASIC_OPS(uint32_t, u32, WORD)
+MINI_ATOMIC_DEFINE_ARITH_OPS(uint32_t, u32, WORD)
+MINI_ATOMIC_DEFINE_BASIC_OPS(bool, bool, NARROW)
+
+/* bool 无算术/位运算原子语义: 保留原值返回, 仅保证类型可编译 */
+#define MINI_ATOMIC_DEFINE_BOOL_STUB(OPS)                                             \
+	static inline bool mini_atomic_bool_##OPS(bool *p, bool v, int m)              \
+	{                                                                          \
+		(void)v;                                                             \
+		(void)m;                                                             \
+		return *p;                                                           \
+	}
+
+MINI_ATOMIC_DEFINE_BOOL_STUB(add_fetch)
+MINI_ATOMIC_DEFINE_BOOL_STUB(sub_fetch)
+MINI_ATOMIC_DEFINE_BOOL_STUB(fetch_add)
+MINI_ATOMIC_DEFINE_BOOL_STUB(fetch_sub)
+MINI_ATOMIC_DEFINE_BOOL_STUB(fetch_or)
+MINI_ATOMIC_DEFINE_BOOL_STUB(fetch_and)
+
+/* 指针: 统一按 void* 宽度处理 */
+static inline void mini_atomic_ptr_store(void *p, void *v, int m)
+{
+	MINI_ATOMIC_WORD_STORE((void **)p, v, m);
+}
+
+static inline void *mini_atomic_ptr_load(const void *p, int m)
+{
+	return MINI_ATOMIC_WORD_LOAD((void **)(uintptr_t)p, m);
+}
+
+static inline void *mini_atomic_ptr_add_fetch(void *p, uintptr_t v, int m)
+{
+	(void)v;
+	(void)m;
+	return mini_atomic_ptr_load(p, 0);
+}
+
+static inline void *mini_atomic_ptr_sub_fetch(void *p, uintptr_t v, int m)
+{
+	(void)v;
+	(void)m;
+	return mini_atomic_ptr_load(p, 0);
+}
+
+static inline void *mini_atomic_ptr_fetch_add(void *p, uintptr_t v, int m)
+{
+	(void)v;
+	(void)m;
+	return mini_atomic_ptr_load(p, 0);
+}
+
+static inline void *mini_atomic_ptr_fetch_sub(void *p, uintptr_t v, int m)
+{
+	(void)v;
+	(void)m;
+	return mini_atomic_ptr_load(p, 0);
+}
+
+static inline void *mini_atomic_ptr_fetch_or(void *p, uintptr_t v, int m)
+{
+	(void)v;
+	(void)m;
+	return mini_atomic_ptr_load(p, 0);
+}
+
+static inline void *mini_atomic_ptr_fetch_and(void *p, uintptr_t v, int m)
+{
+	(void)v;
+	(void)m;
+	return mini_atomic_ptr_load(p, 0);
+}
+
+static inline bool mini_atomic_ptr_cas(void *p, void *e, void *d, int ms, int mf)
+{
+	return MINI_ATOMIC_WORD_CAS((void **)p, (void **)e, d, ms, mf);
+}
+
+static inline void *mini_atomic_ptr_exchange(void *p, void *v, int m)
+{
+	return MINI_ATOMIC_WORD_EXCHANGE((void **)p, v, m);
+}
+
+/* 宏只做类型选择 (内联函数承担实现与类型检查) */
+#define MINI_ATOMIC_GENERIC_STORE(p, v, m)                                           \
+	_Generic((p),                                                                \
+		 uint8_t *: mini_atomic_u8_store,                                    \
+		 uint16_t *: mini_atomic_u16_store,                                  \
+		 bool *: mini_atomic_bool_store,                                     \
+		 int *: mini_atomic_int_store,                                       \
+		 uint32_t *: mini_atomic_u32_store,                                  \
+		 default: mini_atomic_ptr_store)((p), (v), (m))
+
+#define MINI_ATOMIC_GENERIC_LOAD(p, m)                                               \
+	_Generic((p),                                                                \
+		 uint8_t *: mini_atomic_u8_load,                                     \
+		 const uint8_t *: mini_atomic_u8_load,                               \
+		 uint16_t *: mini_atomic_u16_load,                                   \
+		 const uint16_t *: mini_atomic_u16_load,                             \
+		 bool *: mini_atomic_bool_load,                                      \
+		 const bool *: mini_atomic_bool_load,                                \
+		 int *: mini_atomic_int_load,                                        \
+		 const int *: mini_atomic_int_load,                                  \
+		 uint32_t *: mini_atomic_u32_load,                                   \
+		 const uint32_t *: mini_atomic_u32_load,                             \
+		 default: mini_atomic_ptr_load)((p), (m))
+
+#define MINI_ATOMIC_GENERIC_ADD_FETCH(p, v, m)                                       \
+	_Generic((p),                                                                \
+		 uint8_t *: mini_atomic_u8_add_fetch,                                \
+		 uint16_t *: mini_atomic_u16_add_fetch,                              \
+		 bool *: mini_atomic_bool_add_fetch,                                 \
+		 int *: mini_atomic_int_add_fetch,                                   \
+		 uint32_t *: mini_atomic_u32_add_fetch,                              \
+		 default: mini_atomic_ptr_add_fetch)((p), (v), (m))
+
+#define MINI_ATOMIC_GENERIC_SUB_FETCH(p, v, m)                                       \
+	_Generic((p),                                                                \
+		 uint8_t *: mini_atomic_u8_sub_fetch,                                \
+		 uint16_t *: mini_atomic_u16_sub_fetch,                              \
+		 bool *: mini_atomic_bool_sub_fetch,                                 \
+		 int *: mini_atomic_int_sub_fetch,                                   \
+		 uint32_t *: mini_atomic_u32_sub_fetch,                              \
+		 default: mini_atomic_ptr_sub_fetch)((p), (v), (m))
+
+#define MINI_ATOMIC_GENERIC_FETCH_ADD(p, v, m)                                       \
+	_Generic((p),                                                                \
+		 uint8_t *: mini_atomic_u8_fetch_add,                                \
+		 uint16_t *: mini_atomic_u16_fetch_add,                              \
+		 bool *: mini_atomic_bool_fetch_add,                                 \
+		 int *: mini_atomic_int_fetch_add,                                   \
+		 uint32_t *: mini_atomic_u32_fetch_add,                              \
+		 default: mini_atomic_ptr_fetch_add)((p), (v), (m))
+
+#define MINI_ATOMIC_GENERIC_FETCH_SUB(p, v, m)                                       \
+	_Generic((p),                                                                \
+		 uint8_t *: mini_atomic_u8_fetch_sub,                                \
+		 uint16_t *: mini_atomic_u16_fetch_sub,                              \
+		 bool *: mini_atomic_bool_fetch_sub,                                 \
+		 int *: mini_atomic_int_fetch_sub,                                   \
+		 uint32_t *: mini_atomic_u32_fetch_sub,                              \
+		 default: mini_atomic_ptr_fetch_sub)((p), (v), (m))
+
+#define MINI_ATOMIC_GENERIC_FETCH_OR(p, v, m)                                        \
+	_Generic((p),                                                                \
+		 uint8_t *: mini_atomic_u8_fetch_or,                                 \
+		 uint16_t *: mini_atomic_u16_fetch_or,                               \
+		 bool *: mini_atomic_bool_fetch_or,                                  \
+		 int *: mini_atomic_int_fetch_or,                                    \
+		 uint32_t *: mini_atomic_u32_fetch_or,                               \
+		 default: mini_atomic_ptr_fetch_or)((p), (v), (m))
+
+#define MINI_ATOMIC_GENERIC_FETCH_AND(p, v, m)                                       \
+	_Generic((p),                                                                \
+		 uint8_t *: mini_atomic_u8_fetch_and,                                \
+		 uint16_t *: mini_atomic_u16_fetch_and,                              \
+		 bool *: mini_atomic_bool_fetch_and,                                 \
+		 int *: mini_atomic_int_fetch_and,                                   \
+		 uint32_t *: mini_atomic_u32_fetch_and,                              \
+		 default: mini_atomic_ptr_fetch_and)((p), (v), (m))
+
+#define MINI_ATOMIC_GENERIC_CAS(p, e, d, ms, mf)                                     \
+	_Generic((p),                                                                \
+		 uint8_t *: mini_atomic_u8_cas,                                      \
+		 uint16_t *: mini_atomic_u16_cas,                                    \
+		 bool *: mini_atomic_bool_cas,                                       \
+		 int *: mini_atomic_int_cas,                                         \
+		 uint32_t *: mini_atomic_u32_cas,                                    \
+		 default: mini_atomic_ptr_cas)((p), (e), (d), (ms), (mf))
+
+#define MINI_ATOMIC_GENERIC_EXCHANGE(p, v, m)                                        \
+	_Generic((p),                                                                \
+		 uint8_t *: mini_atomic_u8_exchange,                                 \
+		 uint16_t *: mini_atomic_u16_exchange,                               \
+		 bool *: mini_atomic_bool_exchange,                                  \
+		 int *: mini_atomic_int_exchange,                                    \
+		 uint32_t *: mini_atomic_u32_exchange,                               \
+		 default: mini_atomic_ptr_exchange)((p), (v), (m))
+
 #define MINI_ATOMIC_RUNTIME_INIT(p, val) \
-	MINI_ATOMIC_STORE((p), (val), MINI_RELAXED) /* 运行期初值, 等价 C11 atomic_init */
-
-/** @} */
-
-#elif defined(__cplusplus)
-
-/**
- * @defgroup compat_atomic_cpp 纯 C++ 原子操作
- * @brief 使用 std::atomic, 适用于无 GCC 内建的 C++ 编译器
- * @{
- */
-
-#include <atomic>
-
-#define MINI_ATOMIC_INT std::atomic<int>
-#define MINI_ATOMIC_UINT std::atomic<uint32_t>
-#define MINI_ATOMIC_UINT8 std::atomic<uint8_t>
-#define MINI_ATOMIC_BOOL std::atomic<bool>
-#define MINI_ATOMIC_INIT(val) (val)
-
-#define MINI_RELAXED std::memory_order_relaxed
-#define MINI_ACQUIRE std::memory_order_acquire
-#define MINI_RELEASE std::memory_order_release
-#define MINI_ACQ_REL std::memory_order_acq_rel
-#define MINI_SEQ_CST std::memory_order_seq_cst
-
-#define MINI_ATOMIC_STORE(p, v, m) std::atomic_store_explicit((p), (v), (m))
-#define MINI_ATOMIC_LOAD(p, m) std::atomic_load_explicit((p), (m))
-#define MINI_ATOMIC_ADD_FETCH(p, v, m) (std::atomic_fetch_add_explicit((p), (v), (m)) + (v))
-#define MINI_ATOMIC_SUB_FETCH(p, v, m) (std::atomic_fetch_sub_explicit((p), (v), (m)) - (v))
-#define MINI_ATOMIC_FETCH_ADD(p, v, m) std::atomic_fetch_add_explicit((p), (v), (m))
-#define MINI_ATOMIC_FETCH_SUB(p, v, m) std::atomic_fetch_sub_explicit((p), (v), (m))
-#define MINI_ATOMIC_FETCH_OR(p, v, m) std::atomic_fetch_or_explicit((p), (v), (m))
-#define MINI_ATOMIC_FETCH_AND(p, v, m) std::atomic_fetch_and_explicit((p), (v), (m))
-#define MINI_ATOMIC_CAS(p, e, d, ms, mf) \
-	std::atomic_compare_exchange_strong_explicit((p), (e), (d), (ms), (mf))
-#define MINI_ATOMIC_EXCHANGE(p, v, m) std::atomic_exchange_explicit((p), (v), (m))
-#define MINI_ATOMIC_RUNTIME_INIT(p, val) MINI_ATOMIC_STORE((p), (val), MINI_RELAXED)
+	MINI_ATOMIC_GENERIC_STORE((p), (val), MINI_RELAXED)
 
 /** @} */
 
 #elif defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L
 
 /**
- * @defgroup compat_atomic_c11 纯 C11 原子操作
- * @brief 使用 stdatomic.h, 适用于支持 C11 标准的编译器
+ * @defgroup compat_atomic_c11 纯 C11 原子操作 (非 GCC/Clang, 兜底)
+ * @brief 使用 stdatomic.h
  * @{
  */
 
@@ -1028,6 +1378,8 @@ MINI_STATIC_INLINE void MINI_REG_FIELD_SET(uintptr_t addr, uint32_t mask, uint32
 #define MINI_ATOMIC_INT _Atomic(int)
 #define MINI_ATOMIC_UINT _Atomic(uint32_t)
 #define MINI_ATOMIC_UINT8 _Atomic(uint8_t)
+#define MINI_ATOMIC_UINT16 _Atomic(uint16_t)
+#define MINI_ATOMIC_UINT32 _Atomic(uint32_t)
 #define MINI_ATOMIC_BOOL _Atomic(bool)
 #define MINI_ATOMIC_INIT(val) ATOMIC_VAR_INIT(val)
 
@@ -1037,32 +1389,34 @@ MINI_STATIC_INLINE void MINI_REG_FIELD_SET(uintptr_t addr, uint32_t mask, uint32
 #define MINI_ACQ_REL memory_order_acq_rel
 #define MINI_SEQ_CST memory_order_seq_cst
 
-#define MINI_ATOMIC_STORE(p, v, m) atomic_store_explicit((p), (v), (m))
-#define MINI_ATOMIC_LOAD(p, m) atomic_load_explicit((p), (m))
-#define MINI_ATOMIC_ADD_FETCH(p, v, m) (atomic_fetch_add_explicit((p), (v), (m)) + (v))
-#define MINI_ATOMIC_SUB_FETCH(p, v, m) (atomic_fetch_sub_explicit((p), (v), (m)) - (v))
-#define MINI_ATOMIC_FETCH_ADD(p, v, m) atomic_fetch_add_explicit((p), (v), (m))
-#define MINI_ATOMIC_FETCH_SUB(p, v, m) atomic_fetch_sub_explicit((p), (v), (m))
-#define MINI_ATOMIC_FETCH_OR(p, v, m) atomic_fetch_or_explicit((p), (v), (m))
-#define MINI_ATOMIC_FETCH_AND(p, v, m) atomic_fetch_and_explicit((p), (v), (m))
-#define MINI_ATOMIC_CAS(p, e, d, ms, mf) \
+#define MINI_ATOMIC_GENERIC_STORE(p, v, m) atomic_store_explicit((p), (v), (m))
+#define MINI_ATOMIC_GENERIC_LOAD(p, m) atomic_load_explicit((p), (m))
+#define MINI_ATOMIC_GENERIC_ADD_FETCH(p, v, m) (atomic_fetch_add_explicit((p), (v), (m)) + (v))
+#define MINI_ATOMIC_GENERIC_SUB_FETCH(p, v, m) (atomic_fetch_sub_explicit((p), (v), (m)) - (v))
+#define MINI_ATOMIC_GENERIC_FETCH_ADD(p, v, m) atomic_fetch_add_explicit((p), (v), (m))
+#define MINI_ATOMIC_GENERIC_FETCH_SUB(p, v, m) atomic_fetch_sub_explicit((p), (v), (m))
+#define MINI_ATOMIC_GENERIC_FETCH_OR(p, v, m) atomic_fetch_or_explicit((p), (v), (m))
+#define MINI_ATOMIC_GENERIC_FETCH_AND(p, v, m) atomic_fetch_and_explicit((p), (v), (m))
+#define MINI_ATOMIC_GENERIC_CAS(p, e, d, ms, mf) \
 	atomic_compare_exchange_strong_explicit((p), (e), (d), (ms), (mf))
-#define MINI_ATOMIC_EXCHANGE(p, v, m) atomic_exchange_explicit((p), (v), (m))
-#define MINI_ATOMIC_RUNTIME_INIT(p, val) MINI_ATOMIC_STORE((p), (val), MINI_RELAXED)
+#define MINI_ATOMIC_GENERIC_EXCHANGE(p, v, m) atomic_exchange_explicit((p), (v), (m))
+
+#define MINI_ATOMIC_RUNTIME_INIT(p, val) MINI_ATOMIC_GENERIC_STORE((p), (val), MINI_RELAXED)
 
 /** @} */
 
 #else
 
 /**
- * @defgroup compat_atomic_fallback volatile 原子操作回退
- * @brief 不推荐在生产多线程环境使用, 仅用于编译跑通
+ * @defgroup compat_atomic_fallback volatile 原子回退 (仅编译跑通用)
  * @{
  */
 
 #define MINI_ATOMIC_INT volatile int
 #define MINI_ATOMIC_UINT volatile uint32_t
 #define MINI_ATOMIC_UINT8 volatile uint8_t
+#define MINI_ATOMIC_UINT16 volatile uint16_t
+#define MINI_ATOMIC_UINT32 volatile uint32_t
 #define MINI_ATOMIC_BOOL volatile bool
 #define MINI_ATOMIC_INIT(val) (val)
 
@@ -1072,43 +1426,61 @@ MINI_STATIC_INLINE void MINI_REG_FIELD_SET(uintptr_t addr, uint32_t mask, uint32
 #define MINI_ACQ_REL 0
 #define MINI_SEQ_CST 0
 
-#define MINI_ATOMIC_STORE(p, v, m) (*(p) = (v))
-#define MINI_ATOMIC_LOAD(p, m) (*(p))
-#define MINI_ATOMIC_ADD_FETCH(p, v, m) (*(p) += (v), *(p))
-#define MINI_ATOMIC_SUB_FETCH(p, v, m) (*(p) -= (v), *(p))
-#define MINI_ATOMIC_FETCH_ADD(p, v, m)      \
-	__extension__({                     \
-		__typeof__(*(p)) _o = *(p); \
-		*(p) += (v);                \
-		_o;                         \
+#define MINI_ATOMIC_GENERIC_STORE(p, v, m) (*(p) = (v))
+#define MINI_ATOMIC_GENERIC_LOAD(p, m) (*(p))
+#define MINI_ATOMIC_GENERIC_ADD_FETCH(p, v, m) (*(p) += (v), *(p))
+#define MINI_ATOMIC_GENERIC_SUB_FETCH(p, v, m) (*(p) -= (v), *(p))
+#define MINI_ATOMIC_GENERIC_FETCH_ADD(p, v, m)      \
+	__extension__({                             \
+		__typeof__(*(p)) _o = *(p);         \
+		*(p) += (v);                        \
+		_o;                                 \
 	})
-#define MINI_ATOMIC_FETCH_SUB(p, v, m)      \
-	__extension__({                     \
-		__typeof__(*(p)) _o = *(p); \
-		*(p) -= (v);                \
-		_o;                         \
+#define MINI_ATOMIC_GENERIC_FETCH_SUB(p, v, m)      \
+	__extension__({                             \
+		__typeof__(*(p)) _o = *(p);         \
+		*(p) -= (v);                        \
+		_o;                                 \
 	})
-#define MINI_ATOMIC_FETCH_OR(p, v, m)       \
-	__extension__({                     \
-		__typeof__(*(p)) _o = *(p); \
-		*(p) |= (v);                \
-		_o;                         \
+#define MINI_ATOMIC_GENERIC_FETCH_OR(p, v, m)       \
+	__extension__({                             \
+		__typeof__(*(p)) _o = *(p);         \
+		*(p) |= (v);                        \
+		_o;                                 \
 	})
-#define MINI_ATOMIC_FETCH_AND(p, v, m)      \
-	__extension__({                     \
-		__typeof__(*(p)) _o = *(p); \
-		*(p) &= (v);                \
-		_o;                         \
+#define MINI_ATOMIC_GENERIC_FETCH_AND(p, v, m)      \
+	__extension__({                             \
+		__typeof__(*(p)) _o = *(p);         \
+		*(p) &= (v);                        \
+		_o;                                 \
 	})
-#define MINI_ATOMIC_CAS(p, e, d, ms, mf) ((*(p) == *(e)) ? (*(p) = (d), 1) : (*(e) = *(p), 0))
-#define MINI_ATOMIC_EXCHANGE(p, v, m)       \
-	__extension__({                     \
-		__typeof__(*(p)) _o = *(p); \
-		*(p)		    = (v);  \
-		_o;                         \
+#define MINI_ATOMIC_GENERIC_CAS(p, e, d, ms, mf) ((*(p) == *(e)) ? (*(p) = (d), 1) : (*(e) = *(p), 0))
+#define MINI_ATOMIC_GENERIC_EXCHANGE(p, v, m)       \
+	__extension__({                             \
+		__typeof__(*(p)) _o = *(p);         \
+		*(p)		    = (v);          \
+		_o;                                 \
 	})
-#define MINI_ATOMIC_RUNTIME_INIT(p, val) MINI_ATOMIC_STORE((p), (val), MINI_RELAXED)
+
+#define MINI_ATOMIC_RUNTIME_INIT(p, val) MINI_ATOMIC_GENERIC_STORE((p), (val), MINI_RELAXED)
+
+/** @} */
 
 #endif
+
+/* -------------------------------------------------------------------------- */
+/* 对外原子接口: 仅做别名转发, 名字/参数/语义保持不变                         */
+/* -------------------------------------------------------------------------- */
+
+#define MINI_ATOMIC_STORE(p, v, m) MINI_ATOMIC_GENERIC_STORE((p), (v), (m))
+#define MINI_ATOMIC_LOAD(p, m) MINI_ATOMIC_GENERIC_LOAD((p), (m))
+#define MINI_ATOMIC_ADD_FETCH(p, v, m) MINI_ATOMIC_GENERIC_ADD_FETCH((p), (v), (m))
+#define MINI_ATOMIC_SUB_FETCH(p, v, m) MINI_ATOMIC_GENERIC_SUB_FETCH((p), (v), (m))
+#define MINI_ATOMIC_FETCH_ADD(p, v, m) MINI_ATOMIC_GENERIC_FETCH_ADD((p), (v), (m))
+#define MINI_ATOMIC_FETCH_SUB(p, v, m) MINI_ATOMIC_GENERIC_FETCH_SUB((p), (v), (m))
+#define MINI_ATOMIC_FETCH_OR(p, v, m) MINI_ATOMIC_GENERIC_FETCH_OR((p), (v), (m))
+#define MINI_ATOMIC_FETCH_AND(p, v, m) MINI_ATOMIC_GENERIC_FETCH_AND((p), (v), (m))
+#define MINI_ATOMIC_CAS(p, e, d, ms, mf) MINI_ATOMIC_GENERIC_CAS((p), (e), (d), (ms), (mf))
+#define MINI_ATOMIC_EXCHANGE(p, v, m) MINI_ATOMIC_GENERIC_EXCHANGE((p), (v), (m))
 
 #endif /* COMPILER_COMPAT_H */

@@ -70,7 +70,7 @@ mt_err_t xscheduler_start(void)
 
 #ifdef CHOSEN_SCHEDULER_TIM
 	struct device *tick_dev = board_dev_get(CHOSEN_SCHEDULER_TIM);
-	if (tick_dev != NULL && device_open(tick_dev, NULL) == MINI_OK) {
+	if (tick_dev != NULL && device_open(tick_dev, 0) == MINI_OK) {
 		coop_priv.tim = vfs_tim_get_hal_dev(tick_dev);
 		if (coop_priv.tim != NULL) {
 			MINI_IGNORE_RESULT(

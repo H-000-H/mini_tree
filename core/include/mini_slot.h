@@ -29,7 +29,7 @@ extern "C" {
  * @brief 槽位池描述符
  */
 typedef struct mini_slot {
-	volatile uint8_t *used_slots; /**< 已占用槽位位图 (调用方提供, 每槽 1 字节) */
+	volatile uint8_t *used_slots; /**< 已占用槽位位图 (调用方提供; 1 bit / 槽, 每槽 1 bit) */
 	size_t		  slot_count; /**< 槽位数量 */
 	uint8_t		  mux_storage[MINI_SLOT_MUX_STORAGE_SIZE]; /**< ESP 平台临界区锁存储;
 								      其它后端预留不使用 */
@@ -38,7 +38,8 @@ typedef struct mini_slot {
 /**
  * @brief 初始化槽位池 (清零位图, 使之可在任务/中断中安全 claim/release)
  * @param[in] pool 槽位池指针
- * @param[in] used_slots 已占用位图指针 (由调用方提供, 长度须 >= slot_count)
+ * @param[in] used_slots 已占用位图指针 (由调用方提供; 1 bit / 槽,
+ *            长度须 >= (slot_count + 7) / 8 字节)
  * @param[in] slot_count 槽位数量
  * @return 成功返回 MINI_OK; 参数非法返回 MINI_ERR_INVAL
  */

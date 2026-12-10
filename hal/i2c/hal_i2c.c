@@ -118,4 +118,37 @@ MINI_WEAK mt_err_t hal_i2c_dma_write_then_read(struct hal_i2c_dev *pdev, const u
 	(void)timeout_ms;
 	return MINI_ERR_NOTSUPP;
 }
+
+MINI_WEAK mt_err_t hal_i2c_slave_sync(struct hal_i2c_dev *pdev, const uint8_t *tx, uint8_t *rx,
+				      size_t len, uint32_t timeout_ms)
+{
+	(void)pdev;
+	(void)tx;
+	(void)rx;
+	(void)len;
+	(void)timeout_ms;
+	return MINI_ERR_NOTSUPP;
+}
+
+MINI_WEAK mt_err_t hal_i2c_slave_queue_tx(struct hal_i2c_dev *pdev, const uint8_t *data,
+					  size_t len, uint32_t timeout_ms)
+{
+	(void)pdev;
+	(void)data;
+	(void)len;
+	(void)timeout_ms;
+	return MINI_ERR_NOTSUPP;
+}
+
+MINI_WEAK mt_err_t hal_i2c_slave_get_trans_result(struct hal_i2c_dev *pdev, uint8_t *rx_data,
+						  size_t rx_cap, size_t *trans_len,
+						  uint32_t timeout_ms)
+{
+	(void)pdev;
+	(void)rx_data;
+	(void)rx_cap;
+	(void)trans_len;
+	(void)timeout_ms;
+	return MINI_ERR_NOTSUPP;
+}
 #endif /* ESP_PLATFORM */

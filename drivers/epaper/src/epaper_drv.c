@@ -130,24 +130,24 @@ static mt_err_t epaper_hw_create(struct epaper_device *dev)
 		return MINI_OK;
 	{
 		int ret;
-		ret = device_open(dev->spi_dev, NULL);
+		ret = device_open(dev->spi_dev, 0);
 		if (ret != MINI_OK)
 			return ret;
-		ret = device_open(dev->dc_dev, NULL);
+		ret = device_open(dev->dc_dev, 0);
 		if (ret != MINI_OK)
 			return ret;
 		ret = device_ioctl(dev->dc_dev, GPIO_CMD_GET_LEVEL, &dev->dc_gpio,
 				   sizeof(dev->dc_gpio), 0);
 		if (ret != MINI_OK)
 			return ret;
-		ret = device_open(dev->rst_dev, NULL);
+		ret = device_open(dev->rst_dev, 0);
 		if (ret != MINI_OK)
 			return ret;
 		ret = device_ioctl(dev->rst_dev, GPIO_CMD_GET_LEVEL, &dev->rst_gpio,
 				   sizeof(dev->rst_gpio), 0);
 		if (ret != MINI_OK)
 			return ret;
-		ret = device_open(dev->busy_dev, NULL);
+		ret = device_open(dev->busy_dev, 0);
 		if (ret != MINI_OK)
 			return ret;
 		ret = device_ioctl(dev->busy_dev, GPIO_CMD_GET_LEVEL, &dev->busy_gpio,
@@ -180,12 +180,12 @@ static void epaper_hw_destroy(struct epaper_device *dev)
 /**
  * @brief fops.open：引用计数打开，首次调用初始化硬件
  */
-static mt_err_t epaper_open(struct device *pdev, void *arg)
+static mt_err_t epaper_open(struct device *pdev, uint32_t flags)
 {
 	struct epaper_device *dev;
 	struct dev_lifecycle *lc;
 	int		      first, ret;
-	MINI_IGNORE_RESULT(arg);
+	MINI_IGNORE_RESULT(flags);
 	if (!pdev || !pdev->ops)
 		return MINI_ERR_INVAL;
 	dev = epaper_get_drvdata(pdev);

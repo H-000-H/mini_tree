@@ -201,9 +201,9 @@ mini_pre_execution(MINI_PRE_EXEC_PRIO_RES_POOL) static void vfs_usb_client_pool_
  * @param[in] arg 打开参数 (未用)
  * @return 成功返回 MINI_OK, 失败返回负数错误码
  */
-static mt_err_t usb_vfs_open(struct device *pdev, void *arg)
+static mt_err_t usb_vfs_open(struct device *pdev, uint32_t flags)
 {
-	MINI_IGNORE_RESULT(arg);
+	MINI_IGNORE_RESULT(flags);
 	return usb_bus_open(pdev);
 }
 

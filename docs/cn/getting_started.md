@@ -35,7 +35,7 @@
 | 内置 kconfiglib（`tools/_vendor/`） | menuconfig / guiconfig | 仓库自带，**无需安装**；两种界面见 [tools_guide.md](../tools_guide.md) |
 | clang-format ≥ 15 / clang-tidy（可选） | 代码风格与命名检查 | 见 [coding_style.md](coding_style.md) |
 | 平台工具链 + SDK | 真机 | **只**链在平台工程，不进中间件公共头 |
-| 不引入第三方 C++ 库 | 仅用原生 `std::` | `SystemCmd` 等 C++ 模块使用标准库；不再拉取 ETL 或其它 C++ 模板库。嵌入式代码避免动态容器。 |
+| 主体纯 C | 零第三方 C++ 模板库依赖 | `mini-tree` 主体完全为纯 C；上层或独立 C++ 子模块（如 `lib/sys_cmd`）仅用原生标准库，不拉取 ETL，避免动态容器。 |
 
 ---
 
@@ -86,10 +86,10 @@ python3 tools/genconfig.py Kconfig build/generated/kconfig/mini_tree --config .c
 | 后端容量 | `OS_BARE_MAX_QUEUES`（基础队列数，EventBus 开自动 +1）/ `OS_BARE_QUEUE_BUF_SZ` / `FREERTOS_HEAP_SIZE` / `RTT_HEAP_SIZE` | 队列/堆内存（仅对应后端可见） |
 | System | `SYSTEM` | 总开关（默认自开）；系统层为纯 C（`system/`） |
 | Log | `SYS_LOG_USE_MINI_LOG` / `SYS_LOG_USE_ESP` | `MT_LOG_*` 后端（随仓库 mini-log / ESP-IDF esp_log） |
-| Board Features | `SYSTEM_WDT` / `SYSTEM_SCRUBBER` 等 | 框架看门狗（默认开）/ CRC 巡检（默认关）；后者依赖 `SYSTEM` + `MINI_OTA` |
+| Board Features | `SYSTEM_WDT` / `SAFETY_SHUTDOWN` 等 | 框架看门狗（默认开）/ 安全停机（默认关） |
 | Runtime | `EVENT_BUS` / `EVENT_BUS_*` / `MINI_MUTEX_POOL_SIZE` / `BOTTOM_HALF_QUEUE_DEPTH` | 总开关 + 容量 |
 
-`SYSTEM` 为**默认自开启**的可选模块，`EVENT_BUS` 与 `SYSTEM_CMD` 为**默认关闭**：关闭 `SYSTEM` 后 `system/` 与 EventBus 一并裁剪（命令模块 `system_cmd` 随 `SYSTEM_CMD` 关闭）；仅开启 `EVENT_BUS` 则保留两阶段启动与看门狗，加上发布/订阅总线。
+`SYSTEM` 为**默认自开启**的可选模块，`EVENT_BUS` 为**默认关闭**：关闭 `SYSTEM` 后 `system/` 与 EventBus 一并裁剪；开启 `EVENT_BUS` 则在两阶段启动与看门狗基础上启用发布/订阅总线。
 
 仓库自带 `.config` 默认是最小构造：裸机 + `XTASK_COOP` 轮询调度器，`SYSTEM` / `EVENT_BUS` / `USB` / `MINI_OTA` / `LWIP` 等可选功能全部关闭。
 
@@ -210,7 +210,7 @@ int main(void)
 >   在裸机后端自动启动 `xtask` 时基（非 `XTASK_NONE` 时）、开中断并进入 `mini_tree_system_loop()` 主循环。
 > - `mini_tree_start()`：仅完成 `EventBus` 封表并释放全局中断后返回，把调度器启动或 `while(1)` 主循环完全交给用户。
 
-> 系统层为纯 C；上述点火函数均为 `extern "C"`，C++ 工程也直接调用同一套 C API（命令基础设施 `SystemCmd` 除外，仍为 C++）。
+> 系统层与中间件主体均为纯 C；上述点火函数均为 `extern "C"`，C++ 工程也直接调用同一套 C API。
 
 > 裸机（`CONFIG_OS_BARE`）下 `mini_task_create` **C 版恒返回 `MINI_ERR_NOTSUPP`**：
 > C++ 工程请用 `mini_backend.h` 的 C++ 重载 `mini_task_create`（`CONFIG_XTASK_PREEMPT`，默认开启；

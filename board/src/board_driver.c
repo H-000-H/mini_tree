@@ -369,7 +369,7 @@ mt_err_t board_driver_probe_all(void)
 				MINI_IGNORE_RESULT(device_set_status(pdev, DEVICE_STATUS_PROBED));
 				int open_ret = MINI_OK;
 				if (pdev->ops && (pdev->ops->open || pdev->ops->init))
-					open_ret = device_open(pdev, NULL);
+					open_ret = device_open(pdev, 0);
 				if (open_ret != MINI_OK) {
 					MINI_IGNORE_RESULT(
 						device_set_status(pdev, DEVICE_STATUS_ERROR));

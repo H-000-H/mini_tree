@@ -83,7 +83,7 @@ static mt_err_t drv8833_hw_create(struct drv8833_device *dev)
 						      &dev->bin2 };
 		int		     index, ret;
 		for (index = 0; index < 4; index++) {
-			ret = device_open(gpios[index], NULL);
+			ret = device_open(gpios[index], 0);
 			if (ret != MINI_OK)
 				return ret;
 			ret = device_ioctl(gpios[index], GPIO_CMD_GET_LEVEL, gpio_args[index],
@@ -117,12 +117,12 @@ static void drv8833_hw_destroy(struct drv8833_device *dev)
 /**
  * @brief fops.open：引用计数打开，首次调用初始化硬件
  */
-static mt_err_t drv8833_open(struct device *pdev, void *arg)
+static mt_err_t drv8833_open(struct device *pdev, uint32_t flags)
 {
 	struct drv8833_device *dev;
 	struct dev_lifecycle  *lc;
 	int		       first, ret;
-	MINI_IGNORE_RESULT(arg);
+	MINI_IGNORE_RESULT(flags);
 	if (!pdev || !pdev->ops)
 		return MINI_ERR_INVAL;
 	dev = drv8833_get_drvdata(pdev);

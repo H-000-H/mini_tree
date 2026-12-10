@@ -13,7 +13,6 @@ namespace test
     TestCase& runtime_backend_task_case() noexcept;
     TestCase& runtime_coroutine_case() noexcept;
     TestCase& runtime_event_bus_case() noexcept;
-    TestCase& runtime_syscmd_case() noexcept;
     TestCase& runtime_bottom_half_case() noexcept;
     TestCase& runtime_net_api_case() noexcept;
 } // namespace test

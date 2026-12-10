@@ -89,7 +89,7 @@ static mt_err_t nrf24l01_hw_create(struct nrf24l01_device *dev)
 		return MINI_ERR_INVAL;
 	if (dev->hw_ready)
 		return MINI_OK;
-	ret = device_open(dev->spi_dev, NULL);
+	ret = device_open(dev->spi_dev, 0);
 	if (ret != MINI_OK)
 		return ret;
 
@@ -113,12 +113,12 @@ static void nrf24l01_hw_destroy(struct nrf24l01_device *dev)
 /**
  * @brief fops.open：引用计数打开，首次调用初始化硬件
  */
-static mt_err_t nrf24l01_open(struct device *pdev, void *arg)
+static mt_err_t nrf24l01_open(struct device *pdev, uint32_t flags)
 {
 	struct nrf24l01_device *dev;
 	struct dev_lifecycle   *lc;
 	int			first, ret;
-	MINI_IGNORE_RESULT(arg);
+	MINI_IGNORE_RESULT(flags);
 	if (!pdev || !pdev->ops)
 		return MINI_ERR_INVAL;
 	dev = nrf24l01_get_drvdata(pdev);

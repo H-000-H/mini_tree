@@ -85,15 +85,7 @@ The `kconfiglib.py` / `menuconfig.py` / `guiconfig.py` under `tools/_vendor/` st
 
 
 ---
-## 5. scrubber CRC stub / Scrubber CRC Stub
-
-```c
-#define SYSTEM_SCRUBBER_CRC_BASELINE 0x00000000
-#define SYSTEM_SCRUBBER_IMAGE_LEN    0U
-```
-
----
-## Relationship with CMake
+## 5. Relationship with CMake
 
 
 

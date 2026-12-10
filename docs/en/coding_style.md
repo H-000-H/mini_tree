@@ -22,7 +22,7 @@
 | Category | Convention | Example |
 | :--- | :--- | :--- |
 | functions / variables / types | lowercase | `device_open`, `struct device`, `device_id_t` |
-| C++ classes | `PascalCase` | `SystemCmd` |
+| C++ classes (tests / upper layers) | `PascalCase` | `TestSuiteRunner` |
 | macros / enum values | UPPERCASE | `MINI_ERR_INVAL`, `DEV_ID_UART0` |
 | prefixes | **none** (kernel style — no Google `s_`/`g_`/`k_`); functions carry the module name | `client_pool_ctrl`, `nrf24l01_ioctl` |
 

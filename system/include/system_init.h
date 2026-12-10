@@ -59,12 +59,12 @@ void mini_tree_start_with_schedule(void);
 /* -------------------------------------------------------------------------- */
 
 /**
- * @brief Phase 1 前置初始化 (关中断 / bootloop 检查 / IWDG / 设备树 / EventBus 初始化)
+ * @brief Phase 1 前置初始化 (关中断 / IWDG / 设备树 / EventBus 初始化)
  */
 void mini_tree_pre_os_init(void);
 
 /**
- * @brief Phase 2 框架任务启动 (驱动 probe / TWDT / EventBus 分发启动 / Scrubber / AMP)
+ * @brief Phase 2 框架任务启动 (驱动 probe / EventBus 分发启动 / AMP)
  */
 void mini_tree_start_tasks(void);
 

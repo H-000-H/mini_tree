@@ -32,7 +32,7 @@
 | `CONFIG_SYSTEM_WDT` | 框架看门狗（默认开） |
 | `CONFIG_SAFETY_SHUTDOWN` | 安全停机回调（默认关） |
 | `CONFIG_SYS_LOG_USE_MINI_LOG` / `CONFIG_SYS_LOG_USE_ESP` | `MT_LOG_*` 日志后端选择（随仓库 mini-log / ESP-IDF esp_log；关日志最省） |
-| `CONFIG_EVENT_BUS` / `CONFIG_SYSTEM_CMD` / `CONFIG_SYSTEM_SCRUBBER` | 可选功能总开关（默认关）；`SYSTEM_SCRUBBER` 另依赖 `CONFIG_MINI_OTA` |
+| `CONFIG_EVENT_BUS` / `CONFIG_SYS_CMD` | 可选功能总开关（默认关） |
 | `CONFIG_BUILD_DISASM` | 反汇编 post-build（默认开，按需关） |
 
 ---
@@ -59,7 +59,7 @@
 
 > 实测：`arm-none-eabi-gcc 13.3.1`（Windows，旧于旧版 14.2.1/Linux——旧编译链验证可编过），`-mcpu=cortex-m4 -mthumb -mfloat-abi=hard -mfpu=fpv4-sp-d16 -Os -ffunction-sections -fdata-sections` + `--gc-sections`；最小固件 = `startup`（向量表 + Reset_Handler）+ `main`（system 层标准启动序列）+ 链接 `mini_tree` 全库（含 RTOS 内核，`--start-group` 解决循环引用），链接脚本仿 STM32F4（FLASH 1 MiB / RAM 128 KiB）。单位 B，`RAM 合计 = data + bss`。分两套 libc 口径：**newlib-nano**（`--specs=nano.specs`，最小体积常规选择）与**完整 newlib**（旧表口径）；`.config` 基线为仓库当前默认（事件总线/WDT/统一接口 日志开），未引用模块（lwIP/USB 等）经 `--gc-sections` 不进闭包。绝对值随工具链与基线配置漂移，**相对差**更有效。
 
-> **注（后端已简化）**：C++ 系统后端（原 `SYSTEM_CPP`）已移除，系统层现为纯 C（`system/`，命令模块 `SystemCmd` 除外）。下表 `system 后端 = C++` 各行为**历史测量数据**，仅用于对比 C/C++ 开销、佐证“改用纯 C”的决策，当前配置已无法复现该列。
+> **注（后端已简化）**：C++ 系统后端（原 `SYSTEM_CPP`）及 C++ 命令模块均已从主体移除，系统层现为纯 C（`system/`）。下表 `system 后端 = C++` 各行为**历史测量数据**，仅用于对比 C/C++ 开销、佐证“改用纯 C”的决策，当前配置已无法复现该列。
 
 ### 4.1 newlib-nano（推荐口径）
 

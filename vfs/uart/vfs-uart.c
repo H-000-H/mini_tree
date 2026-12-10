@@ -289,12 +289,12 @@ mini_pre_execution(MINI_PRE_EXEC_PRIO_DRIVER_POOL) static void uart_vfs_pool_ini
  * @param[in] arg 命令参数指针
  * @return 成功返回 MINI_OK, 失败返回负数错误码
  */
-static mt_err_t uart_vfs_open(struct device *pdev, void *arg)
+static mt_err_t uart_vfs_open(struct device *pdev, uint32_t flags)
 {
 	struct dev_lifecycle *lc;
 	int		      first;
 
-	MINI_IGNORE_RESULT(arg);
+	MINI_IGNORE_RESULT(flags);
 	if (!pdev || !pdev->ops)
 		return MINI_ERR_INVAL;
 
@@ -428,7 +428,7 @@ static mt_err_t uart_cmd_transfer(struct device *pdev, void *arg, size_t arg_len
 {
 	const struct uart_transfer_arg *transfer_arg = (const struct uart_transfer_arg *)arg;
 
-	if (!transfer_arg || arg_len != sizeof(*transfer_arg) ||
+	if (!transfer_arg || arg_len < sizeof(*transfer_arg) ||
 	    (!transfer_arg->tx && !transfer_arg->rx))
 		return MINI_ERR_INVAL;
 

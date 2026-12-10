@@ -35,7 +35,7 @@
 | Built-in kconfiglib (`tools/_vendor/`) | menuconfig / guiconfig | Bundled in the repo, **no install needed**; both UIs in [tools_guide.md](../tools_guide.md) |
 | clang-format ≥ 15 / clang-tidy (optional) | Code style and naming checks | see [coding_style.md](coding_style.md) |
 | Platform toolchain + SDK | Real hardware | **Only** linked into the platform project, never into middleware public headers |
-| No third-party C++ library | Native `std::` only | `SystemCmd` and other C++ modules use the standard library; no ETL or other C++ template library is fetched. Avoid dynamic containers in embedded code. |
+| Pure C core | Zero third-party C++ template deps | The `mini-tree` body is pure C; upper-layer or standalone C++ submodules (such as `lib/sys_cmd`) use native `std::` only without ETL or dynamic containers. |
 
 ---
 
@@ -86,10 +86,10 @@ The root `CMakeLists.txt` runs the same logic during the configure stage (the ES
 | the unified interface Capacity | `OS_BARE_MAX_QUEUES` (base queue count, +1 auto when EventBus on) / `OS_BARE_QUEUE_BUF_SZ` / `FREERTOS_HEAP_SIZE` / `RTT_HEAP_SIZE` | queue & heap RAM (backend-scoped) |
 | System | `SYSTEM` | master switch (default on); the system layer is pure C (`system/`) |
 | Log | `SYS_LOG_USE_MINI_LOG` / `SYS_LOG_USE_ESP` | `MT_LOG_*` backend (bundled mini-log / ESP-IDF esp_log) |
-| Board Features | `SYSTEM_WDT` / `SYSTEM_SCRUBBER` etc. | framework watchdog (on) / CRC scrubber (off), depends on `SYSTEM` |
+| Board Features | `SYSTEM_WDT` / `SAFETY_SHUTDOWN` etc. | framework watchdog (on) / safe shutdown (off), depends on `SYSTEM` |
 | Runtime | `EVENT_BUS` / `EVENT_BUS_*` / `MINI_MUTEX_POOL_SIZE` / `BOTTOM_HALF_QUEUE_DEPTH` | master switch + capacity |
 
-`SYSTEM` is an optional module **enabled by default**; `EVENT_BUS` and `SYSTEM_CMD` are **off by default**: turning off `SYSTEM` trims `system/` and EventBus together (the command module `system_cmd` follows `SYSTEM_CMD`); turning on `EVENT_BUS` adds the pub/sub bus while keeping the two-phase boot and watchdogs.
+`SYSTEM` is an optional module **enabled by default**; `EVENT_BUS` is **off by default**: turning off `SYSTEM` trims `system/` and EventBus together; turning on `EVENT_BUS` adds the pub/sub bus while keeping the two-phase boot and watchdogs.
 
 The repository's bundled `.config` is a minimal default: bare-metal + `XTASK_COOP` cooperative polling scheduler, with `SYSTEM` / `EVENT_BUS` / `USB` / `MINI_OTA` / `LWIP` and other optional features off.
 
@@ -213,7 +213,7 @@ int main(void)
 > - `mini_tree_start()`: seals `EventBus`, unmasks global IRQs, and returns so you can start the
 >   scheduler or write your own `while(1)` loop yourself.
 
-> The system layer is pure C; the ignition functions above are all `extern "C"`, so C++ projects call the same C API directly (except the command infra `SystemCmd`, which stays C++).
+> The system layer and middleware body are pure C; the ignition functions above are all `extern "C"`, so C++ projects call the same C API directly.
 
 > Under bare-metal (`CONFIG_OS_BARE`), the C `mini_task_create` **always returns `MINI_ERR_NOTSUPP`**:
 > C++ projects should use the C++ overload in `mini_backend.h` (`CONFIG_XTASK_PREEMPT`, on by default;

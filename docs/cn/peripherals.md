@@ -33,10 +33,9 @@
 | TIM | `hal/tim/hal_tim.{h,c}` | 通用定时 |
 | ADC | `hal/adc/hal_adc.{h,c}` | 经 `vfs/adc` 暴露 |
 | WDT | `hal/wdt/hal_wdt.{h,c}` | `system` 的 WDT 组 |
-| Storage | `hal/storage/hal_storage.{h,c}` | `hal/amp` / `hal/flash` 协作 |
 | AMP | `hal/amp/hal_amp.{h,c}` | 多核消息 / 启动 |
 
-> 所有 HAL 提供 weak 空实现（`hal/hal_if_dummy.c`），无板级即可编过。
+> 所有 HAL 提供 weak 空实现，无板级即可编过。
 
 ---
 

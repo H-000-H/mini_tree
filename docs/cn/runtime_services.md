@@ -2,7 +2,7 @@
 
 > 启动代码请用 `mini_tree_init()` → 建对象 → `mini_tree_start()`；本文的分步流程是其内部实现，完整示例见 [getting_started.md §6.1](getting_started.md#61-csystem_inith)。
 
-> 启动后常用的横向能力：事件总线、VIRQ、系统运行时后端，以及可选的看门狗 / CRC 巡检 / 安全停机模块。分层总览见 [architecture.md](architecture.md)。
+> 启动后常用的横向能力：事件总线、VIRQ、系统运行时后端，以及可选的看门狗 / 安全停机模块。分层总览见 [architecture.md](architecture.md)。
 
 | 项 | 内容 |
 | :--- | :--- |
@@ -100,7 +100,7 @@ ISR 禁止：`printf`、长时间锁、无界工作 — [fast_path.md](fast_path
 
 ## 3. 系统运行时后端
 
-> **可选模块（默认自开）**：总开关 `CONFIG_SYSTEM`。关闭后 `system/` 不编入（`CONFIG_SYSTEM_WDT` / `CONFIG_SYSTEM_SCRUBBER` / `CONFIG_EVENT_BUS` 也依赖本开关）。
+> **可选模块（默认自开）**：总开关 `CONFIG_SYSTEM`。关闭后 `system/` 不编入（`CONFIG_SYSTEM_WDT` / `CONFIG_EVENT_BUS` 也依赖本开关）。
 
 系统层为**纯 C 实现**（`system/`），不再提供 C/C++ 语言后端二选一——避免维护两套等价 API。
 
@@ -110,9 +110,9 @@ ISR 禁止：`printf`、长时间锁、无界工作 — [fast_path.md](fast_path
 | 阶段 2 | `mini_tree_start_tasks()` |
 | 收尾 | `mini_tree_start()` |
 | 裸机 loop | `mini_tree_system_loop()` |
-| 任务创建 | `task_manager_create()` / `task_manager_create_task()`（`system/include/task_manager.h`） |
+| 任务创建 | `mini_task_create_handle()`（`core/include/mini_backend.h`，全后端统一接口） |
 
-**唯一的 C++ 例外**：命令派发基础设施 `SystemCmd`（`system/src/system_cmd.cpp`，`CONFIG_SYSTEM_CMD`，默认关闭）；启用时根 CMake 会为 C++ 追加 `-fno-rtti` / `-fno-exceptions`。南向 HAL/VFS **仍是 C ABI**，不受影响。
+命令派发模块已独立拆出为子模块 `lib/sys_cmd`（由 `CONFIG_SYS_CMD` 控制，默认关闭）；默认配置下整个中间件主体完全纯 C 构建。
 
 ---
 
@@ -132,9 +132,8 @@ ISR 禁止：`printf`、长时间锁、无界工作 — [fast_path.md](fast_path
 
 | 模块 | 功能 | Kconfig | 说明 |
 | :--- | :--- | :--- | :--- |
-| 看门狗 | `system_wdt`：IWDG / WWDG / TWDT | `CONFIG_SYSTEM_WDT` | 框架引导自动看门狗（IWDG/TWDT + 自动喂狗 + bootloop 防护）；应用可编程看门狗走 `vfs-iwdg`/`vfs-wwdg`（DTS） |
-| Flash CRC 巡检 | `system_scrubber`：后台任务定期校验"当前运行镜像分区" | `CONFIG_SYSTEM_SCRUBBER`（依赖 `CONFIG_MINI_OTA`） | 位翻转防护；校验原语与 CRC 模型来自 mini-ota 的纯数据校验 `image_verify_area()`（不解析镜像头/meta），基线（CRC + 长度）由 `post_build_crc.py` 生成 |
-| 安全停机 | `safe_state` + `critical_data` + `hal_platform_safety` | `CONFIG_SAFETY_SHUTDOWN` | 停机回调、bootloop 防护、NMI 紧急标记、关键变量双反码存储、硬件闭锁 + 故障 LED/蜂鸣器 |
+| 看门狗 | `hal_iwdg_boot` / `hal_iwdg_boot_feed`（`hal/iwdg`） | `CONFIG_SYSTEM_WDT` | 框架启动期自动启动 IWDG 并在主循环喂狗；钩子为 HAL 弱符号，平台可提供强符号接管；应用可编程看门狗走 `vfs-iwdg`/`vfs-wwdg`（DTS） |
+| 安全停机 | `safe_state` + `hal_platform_safety` | `CONFIG_SAFETY_SHUTDOWN` | 停机回调、NMI 紧急标记、硬件闭锁 + 故障 LED/蜂鸣器（bootloop 计数归 OTA / bootloader） |
 | 跨核急停 | `hal_cpu_emergency_stop_all_cores`（`hal/amp`） | `CONFIG_CPU_CORES > 1` | 双核 AMP 时须停所有核输出 |
 
 要点：

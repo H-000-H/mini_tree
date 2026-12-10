@@ -254,6 +254,7 @@
 		dac-base = <0x40007400>;
 		dac-clk  = <0x58024400>;
 		channel = <1>;
+		resolution-bits = <12>;
 		trigger-source = <0>;
 		data-align = <0>;
 		output-buf = <0>;

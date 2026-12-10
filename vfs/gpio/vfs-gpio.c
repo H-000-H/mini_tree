@@ -50,14 +50,14 @@ mini_pre_execution(MINI_PRE_EXEC_PRIO_DRIVER_POOL) static void gpio_priv_pool_bo
  * @param[in] arg 打开参数 (未使用)
  * @return 成功返回 MINI_OK, 失败返回负数错误码
  */
-static mt_err_t vfs_gpio_open(struct device *pdev, void *arg)
+static mt_err_t vfs_gpio_open(struct device *pdev, uint32_t flags)
 {
 	struct vfs_gpio_priv *priv;
 	struct dev_lifecycle *lc;
 	int		      first;
 	int		      ret;
 
-	MINI_IGNORE_RESULT(arg);
+	MINI_IGNORE_RESULT(flags);
 	if (!pdev || !pdev->ops)
 		return MINI_ERR_INVAL;
 
@@ -150,7 +150,7 @@ typedef struct {
 static mt_err_t gpio_cmd_toggle(struct vfs_gpio_priv *priv, void *arg, size_t arg_len)
 {
 	const struct vfs_gpio_arg *vfs_arg = (const struct vfs_gpio_arg *)arg;
-	if (!vfs_arg || arg_len != sizeof(*vfs_arg))
+	if (!vfs_arg || arg_len < sizeof(*vfs_arg))
 		return MINI_ERR_INVAL;
 	return hal_gpio_fast_toggle(&priv->obj);
 }
@@ -165,7 +165,7 @@ static mt_err_t gpio_cmd_toggle(struct vfs_gpio_priv *priv, void *arg, size_t ar
 static mt_err_t gpio_cmd_set_level(struct vfs_gpio_priv *priv, void *arg, size_t arg_len)
 {
 	struct vfs_gpio_arg *vfs_arg = (struct vfs_gpio_arg *)arg;
-	if (!vfs_arg || arg_len != sizeof(*vfs_arg))
+	if (!vfs_arg || arg_len < sizeof(*vfs_arg))
 		return MINI_ERR_INVAL;
 	vfs_arg->obj = &priv->obj;
 	return hal_gpio_fast_set_level(&priv->obj, vfs_arg->level);
@@ -181,7 +181,7 @@ static mt_err_t gpio_cmd_set_level(struct vfs_gpio_priv *priv, void *arg, size_t
 static mt_err_t gpio_cmd_get_level(struct vfs_gpio_priv *priv, void *arg, size_t arg_len)
 {
 	struct vfs_gpio_arg *vfs_arg = (struct vfs_gpio_arg *)arg;
-	if (!vfs_arg || arg_len != sizeof(*vfs_arg))
+	if (!vfs_arg || arg_len < sizeof(*vfs_arg))
 		return MINI_ERR_INVAL;
 	vfs_arg->obj = &priv->obj;
 	return hal_gpio_fast_get_level(&priv->obj, &vfs_arg->level);

@@ -14,7 +14,6 @@
 -Ialgorithm/buffer
 -Isystem/include
 -Iinterrupt
--Ican_hook
 -Idrivers/a7670/include
 -Idrivers/ads1115/include
 -Idrivers/aht20/include
@@ -59,7 +58,6 @@
 -Ihal/tim
 -Ihal/adc
 -Ihal/dac
--Ihal/storage
 -Ihal/system
 -Ihal/spi
 -Ihal/uart

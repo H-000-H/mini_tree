@@ -20,7 +20,7 @@
 | 3 | Compile-time probe | `DRIVER_REGISTER` + dtc-lite static tables |
 | 4 | Enforced bus isolation | `#pragma GCC poison` blocks upper layers from calling HAL directly |
 | 5 | the unified interface triple-backend | FreeRTOS / RT-Thread / NULL, trimmed by Kconfig |
-| 6 | Single C system backend | `system/` is pure C; the command module `SystemCmd` is the only C++ exception (no more C/C++ choice) |
+| 6 | Single C system backend | `system/` is pure C (no more C/C++ choice; the C++ command module lives in the standalone `lib/sys_cmd` submodule, `CONFIG_SYS_CMD` off by default) |
 | 7 | Unified error codes | `status.h`'s self-owned `MINI_OK` / `MINI_ERR_*` (0 = success, negative = error, sector-based and extensible, no errno dependency) |
 
 ---
@@ -28,7 +28,7 @@
 ## Safety-Related Decisions
 
 - `compiler_compat_poison`: restrict heap, stdio, and bare `mem*`
-- `safe_state` + optional WDT / Flash Scrubber
+- `safe_state` + optional WDT (IWDG)
 - `board_safety_register_shutdown` at probe time
 - `ERR_PTR` + `error_symbols.ld`
 
@@ -62,9 +62,9 @@
 | Layer | Preference | Trade-off |
 | :--- | :--- | :--- |
 | **Below the app layer** (HAL / Bus / VFS / board / core / the unified interface) | **C** by default; capable teams may use **Rust** | C has the cleanest link surface and fits vendor SDKs / weak symbols best. Rust suits teams with crisp boundaries willing to maintain FFI; it is not this repo's default path. |
-| **App layer and above** (business services, UI, policy, toolchain side) | **C++** or **Rust** | Expressiveness and type constraints matter more; the command module `SystemCmd` is C++. Middleware public headers still avoid hard-binding a C++ runtime. |
+| **App layer and above** (business services, UI, policy, toolchain side) | **C++** or **Rust** | Expressiveness and type constraints matter more (e.g. standalone `lib/sys_cmd`). The middleware body stays pure C and public headers avoid hard-binding a C++ runtime. |
 
-The system layer is pure C (`system/`); the command module `SystemCmd` is the only C++ exception. **The southbound stack remains C-ABI-first**.
+The system layer and middleware body are pure C (`system/`); **the southbound stack remains C-ABI-first**.
 
 ### RTOS & OS Selection
 

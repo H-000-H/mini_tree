@@ -304,13 +304,13 @@ static mt_err_t host_probe_slave(struct device *p)
  * @param[in] arg 未使用
  * @return 成功返回 MINI_OK, 失败返回负数错误码
  */
-static mt_err_t i2s_open(struct device *pdev, void *arg)
+static mt_err_t i2s_open(struct device *pdev, uint32_t flags)
 {
 	struct dev_lifecycle *lc;
 	int		      first;
 	int		      ret;
 
-	MINI_IGNORE_RESULT(arg);
+	MINI_IGNORE_RESULT(flags);
 	lc = device_lc(pdev);
 	if (IS_ERR(lc))
 		return PTR_ERR(lc);
@@ -444,7 +444,7 @@ static mt_err_t i2s_cmd_transfer(struct device *pdev, void *arg, size_t arg_len,
 	struct vfs_i2s_client	      *priv;
 	uint32_t		       mode;
 
-	if (!pdev || !pdev->ops || !xfer_arg || arg_len != sizeof(*xfer_arg))
+	if (!pdev || !pdev->ops || !xfer_arg || arg_len < sizeof(*xfer_arg))
 		return MINI_ERR_INVAL;
 
 	priv = container_of(pdev->ops, struct vfs_i2s_client, ops);
@@ -471,7 +471,7 @@ static mt_err_t i2s_cmd_set_xfer_mode(struct device *pdev, void *arg, size_t arg
 	struct vfs_i2s_client	       *priv;
 
 	MINI_IGNORE_RESULT(timeout_ms);
-	if (!pdev || !pdev->ops || !xfer_arg || arg_len != sizeof(*xfer_arg) ||
+	if (!pdev || !pdev->ops || !xfer_arg || arg_len < sizeof(*xfer_arg) ||
 	    xfer_arg->xfer_mode > I2S_XFER_DMA)
 		return MINI_ERR_INVAL;
 
@@ -495,7 +495,7 @@ static mt_err_t i2s_cmd_get_xfer_mode(struct device *pdev, void *arg, size_t arg
 	struct vfs_i2s_client	 *priv;
 
 	MINI_IGNORE_RESULT(timeout_ms);
-	if (!pdev || !pdev->ops || !xfer_arg || arg_len != sizeof(*xfer_arg))
+	if (!pdev || !pdev->ops || !xfer_arg || arg_len < sizeof(*xfer_arg))
 		return MINI_ERR_INVAL;
 
 	priv		    = container_of(pdev->ops, struct vfs_i2s_client, ops);
@@ -517,7 +517,7 @@ static mt_err_t i2s_cmd_transfer_async(struct device *pdev, void *arg, size_t ar
 	const struct i2s_transfer_async_arg *xfer_arg = (const struct i2s_transfer_async_arg *)arg;
 
 	MINI_IGNORE_RESULT(timeout_ms);
-	if (!pdev || !xfer_arg || arg_len != sizeof(*xfer_arg) || xfer_arg->samples == 0)
+	if (!pdev || !xfer_arg || arg_len < sizeof(*xfer_arg) || xfer_arg->samples == 0)
 		return MINI_ERR_INVAL;
 	if (!xfer_arg->tx && !xfer_arg->rx)
 		return MINI_ERR_INVAL;
@@ -558,7 +558,7 @@ static mt_err_t i2s_cmd_circ_start(struct device *pdev, void *arg, size_t arg_le
 	const struct i2s_circ_arg *xfer_arg = (const struct i2s_circ_arg *)arg;
 
 	MINI_IGNORE_RESULT(timeout_ms);
-	if (!pdev || !xfer_arg || arg_len != sizeof(*xfer_arg))
+	if (!pdev || !xfer_arg || arg_len < sizeof(*xfer_arg))
 		return MINI_ERR_INVAL;
 	return i2s_bus_dma_circ_start(pdev, (int)xfer_arg->tx_enable, (int)xfer_arg->rx_enable);
 }
@@ -596,7 +596,7 @@ static mt_err_t i2s_cmd_circ_write(struct device *pdev, void *arg, size_t arg_le
 	const struct i2s_circ_buf_arg *xfer_arg = (const struct i2s_circ_buf_arg *)arg;
 
 	MINI_IGNORE_RESULT(timeout_ms);
-	if (!pdev || !xfer_arg || arg_len != sizeof(*xfer_arg) || !xfer_arg->data ||
+	if (!pdev || !xfer_arg || arg_len < sizeof(*xfer_arg) || !xfer_arg->data ||
 	    xfer_arg->samples == 0)
 		return MINI_ERR_INVAL;
 	return i2s_bus_dma_circ_write(pdev, xfer_arg->data, xfer_arg->samples);
@@ -616,7 +616,7 @@ static mt_err_t i2s_cmd_circ_read(struct device *pdev, void *arg, size_t arg_len
 	struct i2s_circ_buf_arg *xfer_arg = (struct i2s_circ_buf_arg *)arg;
 
 	MINI_IGNORE_RESULT(timeout_ms);
-	if (!pdev || !xfer_arg || arg_len != sizeof(*xfer_arg) || !xfer_arg->data ||
+	if (!pdev || !xfer_arg || arg_len < sizeof(*xfer_arg) || !xfer_arg->data ||
 	    xfer_arg->samples == 0)
 		return MINI_ERR_INVAL;
 	return i2s_bus_dma_circ_read(pdev, xfer_arg->data, xfer_arg->samples);
@@ -636,7 +636,7 @@ static mt_err_t i2s_cmd_set_dma_irq_mode(struct device *pdev, void *arg, size_t 
 	const struct i2s_dma_irq_mode_arg *xfer_arg = (const struct i2s_dma_irq_mode_arg *)arg;
 
 	MINI_IGNORE_RESULT(timeout_ms);
-	if (!pdev || !xfer_arg || arg_len != sizeof(*xfer_arg) ||
+	if (!pdev || !xfer_arg || arg_len < sizeof(*xfer_arg) ||
 	    xfer_arg->irq_mode > I2S_IRQ_HT_TC)
 		return MINI_ERR_INVAL;
 	return i2s_bus_set_dma_irq_mode(pdev, xfer_arg->irq_mode);
@@ -656,7 +656,7 @@ static mt_err_t i2s_cmd_get_dma_irq_mode(struct device *pdev, void *arg, size_t 
 	struct i2s_dma_irq_mode_arg *xfer_arg = (struct i2s_dma_irq_mode_arg *)arg;
 
 	MINI_IGNORE_RESULT(timeout_ms);
-	if (!pdev || !xfer_arg || arg_len != sizeof(*xfer_arg))
+	if (!pdev || !xfer_arg || arg_len < sizeof(*xfer_arg))
 		return MINI_ERR_INVAL;
 	return i2s_bus_get_dma_irq_mode(pdev, &xfer_arg->irq_mode);
 }

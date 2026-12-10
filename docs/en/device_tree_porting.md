@@ -376,7 +376,7 @@ mini_tree_register(
 | Board entry `main` | clocks/heap/console + two-stage boot | **platform-specific** (change) |
 | App task module `app/<module>/` | business logic: task callback + task registration | **zero change** (once DTS/HAL ready) |
 | Device access | `device_find_by_label` / `device_open` / `device_ioctl` | zero change (via DTS label) |
-| Framework services | the unified interface tasks / EventBus / config_store / scheduler | zero change (OS backends unify) |
+| Framework services | the unified interface tasks / EventBus / scheduler | zero change (OS backends unify) |
 
 ### 9.2 API key points
 

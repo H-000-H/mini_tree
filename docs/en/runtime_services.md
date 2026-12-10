@@ -2,7 +2,7 @@
 
 > Boot with `mini_tree_init()` → create objects → `mini_tree_start()`; the step-by-step flow in this document is the implementation behind those calls. Full example: [getting_started.md §6.1](getting_started.md#61-csystem_inith).
 
-> Horizontal capabilities used after boot: event bus, VIRQ, the system runtime backend, plus optional watchdog / CRC scrubber / safe-state modules. Layer overview: [architecture.md](architecture.md).
+> Horizontal capabilities used after boot: event bus, VIRQ, the system runtime backend, plus optional watchdog / safe-state modules. Layer overview: [architecture.md](architecture.md).
 
 | Item | Content |
 | :--- | :--- |
@@ -100,7 +100,7 @@ Master switch `CONFIG_VIRQ` (on by default); when off, `bh/work_queue.c` is not 
 
 ## 3. System Runtime Backend
 
-> **Optional module (default on)**: master switch `CONFIG_SYSTEM`. When off, `system/` is not compiled (`CONFIG_SYSTEM_WDT` / `CONFIG_SYSTEM_SCRUBBER` / `CONFIG_EVENT_BUS` also depend on this switch).
+> **Optional module (default on)**: master switch `CONFIG_SYSTEM`. When off, `system/` is not compiled (`CONFIG_SYSTEM_WDT` / `CONFIG_EVENT_BUS` also depend on this switch).
 
 The system layer is **pure C** (`system/`). The former C/C++ language-backend choice is gone — it avoided maintaining two equivalent API sets.
 
@@ -110,9 +110,9 @@ The system layer is **pure C** (`system/`). The former C/C++ language-backend ch
 | Phase 2 | `mini_tree_start_tasks()` |
 | Finalize | `mini_tree_start()` |
 | Bare loop | `mini_tree_system_loop()` |
-| Task create | `task_manager_create()` / `task_manager_create_task()` (`system/include/task_manager.h`) |
+| Task create | `mini_task_create_handle()` (`core/include/mini_backend.h`, unified across backends) |
 
-**The only C++ exception**: the command dispatch infra `SystemCmd` (`system/src/system_cmd.cpp`, `CONFIG_SYSTEM_CMD`, off by default); when enabled the root CMake adds `-fno-rtti` / `-fno-exceptions` for C++. Southbound HAL/VFS stays **C ABI**, unaffected.
+The command dispatch module has been extracted into the standalone `lib/sys_cmd` submodule (gated by `CONFIG_SYS_CMD`, off by default), so by default the entire middleware body builds as **pure C**.
 
 ---
 
@@ -132,9 +132,8 @@ Business code may use them directly; avoid complex allocation in ISRs (ISR-safet
 
 | Module | Function | Kconfig | Notes |
 | :--- | :--- | :--- | :--- |
-| Watchdog | `system_wdt`: IWDG / WWDG / TWDT | `CONFIG_SYSTEM_WDT` | framework boot-integrated watchdog (IWDG/TWDT + auto-feed + bootloop guard); app-programmable ones go through `vfs-iwdg`/`vfs-wwdg` (DTS) |
-| CRC Scrubber | `system_scrubber`: background task verifying the running image partition | `CONFIG_SYSTEM_SCRUBBER` (requires `CONFIG_MINI_OTA`) | bit-flip protection; the check primitive and CRC model come from mini-ota's pure data check `image_verify_area()` (no header/meta parsing), and the baseline (CRC + length) is produced by `post_build_crc.py` |
-| Safe State | `safe_state` + `critical_data` + `hal_platform_safety` | `CONFIG_SAFETY_SHUTDOWN` | shutdown callbacks, bootloop guard, NMI stamp, dual-inverted critical storage, hardware latch + fault LED/buzzer |
+| Watchdog | `hal_iwdg_boot` / `hal_iwdg_boot_feed` (`hal/iwdg`) | `CONFIG_SYSTEM_WDT` | framework boots IWDG and feeds it in the main loop; HAL weak hooks, a platform strong symbol takes over; app-programmable ones go through `vfs-iwdg`/`vfs-wwdg` (DTS) |
+| Safe State | `safe_state` + `hal_platform_safety` | `CONFIG_SAFETY_SHUTDOWN` | shutdown callbacks, NMI stamp, hardware latch + fault LED/buzzer (bootloop counting belongs to OTA / bootloader) |
 | CPU Stop | `hal_cpu_emergency_stop_all_cores` (`hal/amp`) | `CONFIG_CPU_CORES > 1` | Stop all cores on AMP |
 
 Key points:

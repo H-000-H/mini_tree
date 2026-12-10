@@ -33,10 +33,9 @@ All peripherals are matched at compile time via dtc-lite using device-tree nodes
 | TIM | `hal/tim/hal_tim.{h,c}` | generic timer |
 | ADC | `hal/adc/hal_adc.{h,c}` | exposed via `vfs/adc` |
 | WDT | `hal/wdt/hal_wdt.{h,c}` | WDT group of `system` |
-| Storage | `hal/storage/hal_storage.{h,c}` | cooperates with `hal/amp` / `hal/flash` |
 | AMP | `hal/amp/hal_amp.{h,c}` | multicore messaging / boot |
 
-> All HALs ship weak empty implementations (`hal/hal_if_dummy.c`) so it builds without a board.
+> All HALs ship weak empty implementations so it builds without a board.
 
 ---
 

@@ -41,7 +41,14 @@ _Static_assert((TLS_CLIENT_RX_BUFFER_SIZE & (TLS_CLIENT_RX_BUFFER_SIZE - 1U)) ==
 __attribute__((weak)) mt_err_t mbedtls_hardware_poll(void *data, size_t len, size_t *olen)
 {
 	static uint32_t lfsr = 0x5EED5EEDU;
+	static bool	warned = false;
 	uint8_t	       *out  = (uint8_t *)data;
+
+	if (!warned) {
+		warned = true;
+		MT_LOG_WARN(tag, "TLS RNG falling back to pseudo-random source; "
+				 "provide a strong mbedtls_hardware_poll");
+	}
 
 	for (size_t i = 0; i < len; i++) {
 		/* 占位的伪随机算法, 不能当真正的随机源用 */

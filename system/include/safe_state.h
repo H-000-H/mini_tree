@@ -2,8 +2,7 @@
  * @file safe_state.h
  * @author H-000-H
  * @brief safe state 头文件
- * @note safe_state — 不可恢复安全状态与启动循环防护接口
- * @note safe_state_check_bootloop: 连续 ≥5 次异常启动 → 永久锁死, 防 Flash 烧穿
+ * @note safe_state — 不可恢复安全状态接口
  * @note enter_safe_state: Task 上下文调用, 永不返回; NMI 用 safe_state_nmi_emergency_stamp
  * @copyright SPDX-License-Identifier: Apache-2.0
  */
@@ -16,14 +15,25 @@
 extern "C" {
 #endif
 
-/*
- * Bootloop 退避防护 (SPI Flash 物理烧穿防御).
- *   safe_state_check_bootloop(): 每次异常启动时调用.
- *     连续 ≥ 5 次 → 永久安全锁死, 拒绝一切 Flash 写入.
- *   safe_state_clear_bootloop(): 正常冷启动/上电时调用, 计数器归零.
+/**
+ * @brief 进入安全状态时的用户钩子
+ * @param[in] reason 触发原因描述 (即传给 enter_safe_state 的字符串)
+ * @note 在硬件闭锁/冻结调度之前调用, 可用于落盘、点亮自有指示灯等最后动作。
+ *       运行上下文可能是异常/中断, 严禁 printf / mutex / Flash 访问。
  */
-bool safe_state_check_bootloop(void);
-void safe_state_clear_bootloop(void);
+typedef void (*safe_state_enter_hook_t)(const char *reason);
+
+/**
+ * @brief 注册进入安全状态的钩子 (传 NULL 表示注销)
+ * @param[in] hook 钩子函数指针
+ */
+void safe_state_set_enter_hook(safe_state_enter_hook_t hook);
+
+/**
+ * @brief 查询是否已进入安全状态
+ * @return true 已进入 (标志在 enter_safe_state 开头置位, 供钩子/NMI/调试读取)
+ */
+bool safe_state_is_entered(void);
 
 /*
  * 进入不可恢复的安全状态

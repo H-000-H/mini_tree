@@ -83,6 +83,35 @@ mt_err_t hal_iwdg_set_long_timeout(struct hal_iwdg_dev *pdev) MINI_WARN_UNUSED_R
  */
 mt_err_t hal_iwdg_restore_timeout(struct hal_iwdg_dev *pdev) MINI_WARN_UNUSED_RESULT;
 
+/* -------------------------------------------------------------------------- */
+/* 框架启动期钩子 (弱符号, 平台工程提供同名强符号即可接管)                     */
+/* -------------------------------------------------------------------------- */
+/* mini_tree 在 Phase 1 调 hal_iwdg_boot(), 裸机主循环调 hal_iwdg_boot_feed()。
+ * 默认实现用内部静态设备对象做 init/start/feed; 平台可整体覆盖为自有策略。 */
+
+/**
+ * @brief 框架启动期初始化并启动 IWDG (幂等)
+ * @param[in] timeout_ms 超时毫秒数
+ * @return MINI_OK 成功; MINI_ERR_IO 硬件初始化/启动失败
+ */
+mt_err_t hal_iwdg_boot(uint32_t timeout_ms) MINI_WARN_UNUSED_RESULT;
+
+/**
+ * @brief 框架主循环喂狗 (未启动时为空操作)
+ */
+void hal_iwdg_boot_feed(void);
+
+/**
+ * @brief 把框架自动启动的 IWDG 拉到硬件上限 (~32768ms), 供 OTA 等长耗时场景
+ * @note  由平台/板级在进入长耗时流程前调用; 应用层不直接使用
+ */
+void hal_iwdg_boot_extend(void);
+
+/**
+ * @brief 把框架自动启动的 IWDG 恢复为 boot 时的正常超时
+ */
+void hal_iwdg_boot_restore(void);
+
 #ifdef __cplusplus
 }
 #endif

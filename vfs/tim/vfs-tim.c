@@ -744,12 +744,12 @@ static mt_err_t vfs_tim_priv_parse_dts(struct device *pdev, struct hal_tim_host_
  * @param[in] arg 未使用
  * @return 成功返回 MINI_OK, 失败返回负数错误码
  */
-static mt_err_t vfs_tim_open(struct device *pdev, void *arg)
+static mt_err_t vfs_tim_open(struct device *pdev, uint32_t flags)
 {
 	struct vfs_tim_priv  *priv;
 	struct dev_lifecycle *lc;
 	int		      first;
-	MINI_IGNORE_RESULT(arg);
+	MINI_IGNORE_RESULT(flags);
 	if (!pdev || !pdev->ops)
 		return MINI_ERR_INVAL;
 

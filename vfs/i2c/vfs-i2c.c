@@ -299,13 +299,13 @@ mini_pre_execution(MINI_PRE_EXEC_PRIO_DRIVER_POOL) static void i2c_vfs_client_po
  * @param[in] arg 未使用
  * @return 成功返回 MINI_OK, 失败返回负数错误码
  */
-static mt_err_t i2c_vfs_open(struct device *pdev, void *arg)
+static mt_err_t i2c_vfs_open(struct device *pdev, uint32_t flags)
 {
 	struct dev_lifecycle *lc;
 	int		      first;
 	int		      ret;
 
-	MINI_IGNORE_RESULT(arg);
+	MINI_IGNORE_RESULT(flags);
 	if (!pdev || !pdev->ops)
 		return MINI_ERR_INVAL;
 
@@ -356,7 +356,7 @@ static mt_err_t i2c_vfs_close(struct device *pdev)
 }
 
 /**
- * @brief I2C Client 写: Master 走 i2c_bus_write, Slave 走 i2c_bus_slave_sync (当前固定 NOTSUPP)
+ * @brief I2C Client 写: Master 走 i2c_bus_write, Slave 走 i2c_bus_slave_sync
  * @param[in] pdev 设备对象指针
  * @param[in] buffer 待发送数据缓冲区
  * @param[in] len 请求写入字节数 (len==0 返回 MINI_OK)
@@ -401,7 +401,7 @@ static int i2c_vfs_write(struct device *pdev, const void *buffer, size_t len, ui
 }
 
 /**
- * @brief I2C Client 读: Master 走 i2c_bus_read, Slave 走 i2c_bus_slave_sync (当前固定 NOTSUPP)
+ * @brief I2C Client 读: Master 走 i2c_bus_read, Slave 走 i2c_bus_slave_sync
  * @param[in] pdev 设备对象指针
  * @param[in] buffer 接收数据缓冲区
  * @param[in] len 请求读取字节数 (len==0 返回 MINI_OK)
@@ -467,7 +467,7 @@ static mt_err_t i2c_cmd_transfer(struct device *pdev, void *arg, size_t arg_len,
 	struct i2c_vfs_client	      *priv;
 	uint32_t		       mode;
 
-	if (!pdev || !pdev->ops || !ta || arg_len != sizeof(*ta) || ta->len == 0)
+	if (!pdev || !pdev->ops || !ta || arg_len < sizeof(*ta) || ta->len == 0)
 		return MINI_ERR_INVAL;
 	if (!ta->tx && !ta->rx)
 		return MINI_ERR_INVAL;
@@ -495,7 +495,7 @@ static mt_err_t i2c_cmd_set_xfer_mode(struct device *pdev, void *arg, size_t arg
 	struct i2c_vfs_client	       *priv;
 
 	MINI_IGNORE_RESULT(timeout_ms);
-	if (!pdev || !pdev->ops || !ma || arg_len != sizeof(*ma))
+	if (!pdev || !pdev->ops || !ma || arg_len < sizeof(*ma))
 		return MINI_ERR_INVAL;
 	if (ma->xfer_mode > I2C_XFER_DMA)
 		return MINI_ERR_INVAL;
@@ -520,7 +520,7 @@ static mt_err_t i2c_cmd_get_xfer_mode(struct device *pdev, void *arg, size_t arg
 	struct i2c_vfs_client	 *priv;
 
 	MINI_IGNORE_RESULT(timeout_ms);
-	if (!pdev || !pdev->ops || !ma || arg_len != sizeof(*ma))
+	if (!pdev || !pdev->ops || !ma || arg_len < sizeof(*ma))
 		return MINI_ERR_INVAL;
 
 	priv	      = container_of(pdev->ops, struct i2c_vfs_client, ops);
@@ -529,7 +529,7 @@ static mt_err_t i2c_cmd_get_xfer_mode(struct device *pdev, void *arg, size_t arg
 }
 
 /**
- * @brief I2C 命令: Slave 模式预入队发送 (STM32 路径当前固定返回 MINI_ERR_NOTSUPP)
+ * @brief I2C 命令: Slave 模式预入队发送 (转发到 HAL 从机原语)
  * @param[in] pdev 设备对象指针
  * @param[in] arg i2c_queue_arg 参数指针
  * @param[in] arg_len 参数长度
@@ -540,13 +540,13 @@ static mt_err_t i2c_cmd_queue_tx(struct device *pdev, void *arg, size_t arg_len,
 				 uint32_t timeout_ms)
 {
 	const struct i2c_queue_arg *qa = (const struct i2c_queue_arg *)arg;
-	if (!qa || arg_len != sizeof(*qa) || !qa->data || qa->len == 0)
+	if (!qa || arg_len < sizeof(*qa) || !qa->data || qa->len == 0)
 		return MINI_ERR_INVAL;
 	return i2c_bus_slave_queue_tx(pdev, qa->data, qa->len, timeout_ms);
 }
 
 /**
- * @brief I2C 命令: Slave 模式获取本次传输结果 (STM32 路径当前固定返回 MINI_ERR_NOTSUPP)
+ * @brief I2C 命令: Slave 模式获取本次传输结果 (转发到 HAL 从机原语)
  * @param[in] pdev 设备对象指针
  * @param[in] arg i2c_trans_result_arg 参数指针
  * @param[in] arg_len 参数长度
@@ -557,7 +557,7 @@ static mt_err_t i2c_cmd_get_trans_result(struct device *pdev, void *arg, size_t 
 					 uint32_t timeout_ms)
 {
 	const struct i2c_trans_result_arg *tra = (const struct i2c_trans_result_arg *)arg;
-	if (!tra || arg_len != sizeof(*tra))
+	if (!tra || arg_len < sizeof(*tra))
 		return MINI_ERR_INVAL;
 	return i2c_bus_slave_get_trans_result(pdev, tra->data, tra->len, tra->trans_len,
 					      timeout_ms);

@@ -42,8 +42,6 @@
 | `src/board_driver.c` | probe scheduling, safety-hw registration |
 | `src/bus.c` | controller table |
 | `src/dev_lifecycle.c` | lifecycle implementation |
-| `src/config_store.c` | config storage |
-| `src/task_config.c` · `task_utils.c` | task helpers |
 | `dts/board.dts` | **placeholder** DTS; override with `mini_tree_register(DTS ...)` |
 | `dtsi/example-soc.dtsi` | generic example (cpus/soc/gpio/uart template); override with `mini_tree_register(DTSI ...)` |
 | `dt-bindings/` | parameter macros shared by middleware |
@@ -60,7 +58,7 @@ Naming convention:
 - VFS: `vfs/<name>/vfs-<name>.{c,h}`
 - Bus: `bus/<name>/<name>_bus.{c,h}`
 
-Also: `hal/amp`, `hal/storage`, `hal/system`, `hal/hal_if_dummy.c` (HAL weak empty implementations), `hal/paths.cmake`.
+Also: `hal/amp`, `hal/system`, `hal/paths.cmake`.
 
 ---
 
@@ -77,8 +75,8 @@ Also: `hal/amp`, `hal/storage`, `hal/system`, `hal/hal_if_dummy.c` (HAL weak emp
 | `core/include/mini_backend.h` | the unified interface master header |
 | `core/src/mini_backend_{bare,mini_os,freertos,rtthread}.c` | four backends |
 | `bh/work_queue.{c,h}` | VIRQ |
-| `system/` | init, wdt, scrubber, safe_state, task_manager (system layer, pure C) |
-| `system/` | cmd only (`SystemCmd`, C++, `CONFIG_SYSTEM_CMD`, off by default) |
+| `system/` | init, wdt, safe_state (system layer, pure C) |
+| `lib/sys_cmd/` | standalone C++ command dispatcher submodule (`CONFIG_SYS_CMD`, off by default) |
 | `time_slice/task/xtask*.{c,h}` | bare-metal scheduler |
 
 ---
@@ -90,10 +88,9 @@ Also: `hal/amp`, `hal/storage`, `hal/system`, `hal/hal_if_dummy.c` (HAL weak emp
 | `tools/dtc-lite.py` · `tools/dtc_lite/` | device tree compiler package |
 | `tools/genconfig.py` | Kconfig → `config.h` |
 | `tools/gen_magic_defs.py` | scan `MINI_MAGIC_REGISTER` → `-DMINI_IOTCAL_MAGIC_*` |
-| `tools/system_scrubber_crc_stub.h` | CRC stub |
 | `ide/stubs/` | generated-header stubs for clangd |
 | `drivers/<chip>/` | **39** product drivers (`include/` + `src/`, `DRIVER_REGISTER` + dtc-lite compile-time probe); e.g. `w25qxx`, `st7789`, `ssd1306`…; no legacy `drivers/flash` |
-| `can_hook/` | CAN protocol superset hooks |
+| `vfs/can/vfs-can.{c,h}` | CAN VFS (`can_hook` call sites; declarations & weak impls in `hal/can/hal_can.{h,c}`) |
 | `algorithm/buffer/` | ring & double buffers |
 | `cmake/*.cmake` | `mini_tree` (registration/codegen), `dep_fetch` (local path resolution), `freertos` / `rtthread`, net/USB internal adapters, `esp_idf` |
 

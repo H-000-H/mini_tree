@@ -95,7 +95,7 @@ static mt_err_t ft5x06_hw_create(struct ft5x06_device *dev)
 	if (dev->hw_ready)
 		return MINI_OK;
 	{
-		int ret = device_open(dev->i2c_dev, NULL);
+		int ret = device_open(dev->i2c_dev, 0);
 		if (ret != MINI_OK)
 			return ret;
 	}
@@ -118,12 +118,12 @@ static void ft5x06_hw_destroy(struct ft5x06_device *dev)
 /**
  * @brief fops.open：引用计数打开，首次调用初始化硬件
  */
-static mt_err_t ft5x06_open(struct device *pdev, void *arg)
+static mt_err_t ft5x06_open(struct device *pdev, uint32_t flags)
 {
 	struct ft5x06_device *dev;
 	struct dev_lifecycle *lc;
 	int		      first, ret;
-	MINI_IGNORE_RESULT(arg);
+	MINI_IGNORE_RESULT(flags);
 	if (!pdev || !pdev->ops)
 		return MINI_ERR_INVAL;
 	dev = ft5x06_get_drvdata(pdev);

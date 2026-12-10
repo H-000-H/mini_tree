@@ -83,7 +83,7 @@ namespace vfs_core_detail
 
         g_led       = device_find_by_label("gpio-led0");
         g_arg.level = 1;
-        test::check("coro: open LED", device_open(g_led, nullptr) == MINI_OK);
+        test::check("coro: open LED", device_open(g_led, 0) == MINI_OK);
         test::check("coro: set LED high",
                     device_ioctl(g_led, GPIO_CMD_SET_LEVEL, &g_arg, sizeof(g_arg), 10u) == MINI_OK);
 
@@ -107,7 +107,7 @@ namespace vfs_core_detail
         PT_DELAY(t, 5);
 
         g_uart = device_find_by_label("uart1_client");
-        test::check("coro: open UART client", device_open(g_uart, nullptr) == MINI_OK);
+        test::check("coro: open UART client", device_open(g_uart, 0) == MINI_OK);
         test::check("coro: write UART via VFS",
                     device_write(g_uart, g_line, std::strlen(g_line), 20u) == MINI_OK);
         test::check("coro: close UART client", device_close(g_uart) == MINI_OK);
@@ -312,7 +312,7 @@ namespace test
             const char*    line = "  vfs: written via device_write -> VFS -> HAL -> USART1\n";
 
             arg.level = 1;
-            check("task: open LED", device_open(led, nullptr) == MINI_OK);
+            check("task: open LED", device_open(led, 0) == MINI_OK);
             check("task: set LED high",
                   device_ioctl(led, GPIO_CMD_SET_LEVEL, &arg, sizeof(arg), 10u) == MINI_OK);
             arg.level = -1;
@@ -323,7 +323,7 @@ namespace test
                   device_ioctl(led, GPIO_CMD_TOGGLE, &arg, sizeof(arg), 10u) == MINI_OK);
             check("task: close LED", device_close(led) == MINI_OK);
 
-            check("task: open UART client", device_open(uart, nullptr) == MINI_OK);
+            check("task: open UART client", device_open(uart, 0) == MINI_OK);
             check("task: write UART via VFS",
                   device_write(uart, line, std::strlen(line), 20u) == MINI_OK);
             check("task: close UART client", device_close(uart) == MINI_OK);
@@ -359,7 +359,7 @@ namespace test
             vfs_adc_arg    arg{};
 
             check("ADC: found", dev != nullptr);
-            check("ADC: open", device_open(dev, nullptr) == MINI_OK);
+            check("ADC: open", device_open(dev, 0) == MINI_OK);
             check("ADC: get channel count",
                   device_ioctl(dev, ADC_CMD_GET_CHANNEL_COUNT, &arg, sizeof(arg), kTimeoutMs) == MINI_OK);
             check_eq("ADC: channel_count=1", static_cast<std::uint32_t>(arg.channel_count), 1u);
@@ -379,7 +379,7 @@ namespace test
             vfs_dac_arg    arg{};
 
             check("DAC: found", dev != nullptr);
-            check("DAC: open", device_open(dev, nullptr) == MINI_OK);
+            check("DAC: open", device_open(dev, 0) == MINI_OK);
 
             arg.value = 2048u;
             check("DAC: write value",
@@ -389,6 +389,52 @@ namespace test
             check("DAC: readback value",
                   device_ioctl(dev, DAC_CMD_GET_VALUE, &arg, sizeof(arg), kTimeoutMs) == MINI_OK);
             check_eq("DAC: value=2048", static_cast<std::uint32_t>(arg.value), 2048u);
+
+            // 软件偏移校准: +8 后写 100 读回应为 108, 再校准回 0
+            arg.value = 8u;
+            check("DAC: calibrate offset",
+                  device_ioctl(dev, DAC_CMD_CALIBRATE_OFFSET, &arg, sizeof(arg), kTimeoutMs) ==
+                      MINI_OK);
+            arg.value = 100u;
+            check("DAC: write with offset",
+                  device_ioctl(dev, DAC_CMD_WRITE_VALUE, &arg, sizeof(arg), kTimeoutMs) == MINI_OK);
+            arg.value = 0u;
+            check("DAC: readback with offset",
+                  device_ioctl(dev, DAC_CMD_GET_VALUE, &arg, sizeof(arg), kTimeoutMs) == MINI_OK);
+            check_eq("DAC: value=108", static_cast<std::uint32_t>(arg.value), 108u);
+            arg.value = 0u;
+            check("DAC: reset offset",
+                  device_ioctl(dev, DAC_CMD_CALIBRATE_OFFSET, &arg, sizeof(arg), kTimeoutMs) ==
+                      MINI_OK);
+
+            // 位数动态: 8 位输入域映射到硬件满量程 (默认 12 位)
+            arg.bits  = 8u;
+            arg.value = 255u;
+            check("DAC: write 8-bit full scale",
+                  device_ioctl(dev, DAC_CMD_WRITE_VALUE, &arg, sizeof(arg), kTimeoutMs) == MINI_OK);
+            arg.bits  = 0u;
+            arg.value = 0u;
+            check("DAC: readback 8-bit full scale",
+                  device_ioctl(dev, DAC_CMD_GET_VALUE, &arg, sizeof(arg), kTimeoutMs) == MINI_OK);
+            check_eq("DAC: 8-bit 255 -> hw 4095", static_cast<std::uint32_t>(arg.value), 4095u);
+
+            arg.bits  = 8u;
+            arg.value = 0u;
+            check("DAC: write 8-bit zero",
+                  device_ioctl(dev, DAC_CMD_WRITE_VALUE, &arg, sizeof(arg), kTimeoutMs) == MINI_OK);
+            arg.bits  = 0u;
+            arg.value = 1u;
+            check("DAC: readback 8-bit zero",
+                  device_ioctl(dev, DAC_CMD_GET_VALUE, &arg, sizeof(arg), kTimeoutMs) == MINI_OK);
+            check_eq("DAC: 8-bit 0 -> hw 0", static_cast<std::uint32_t>(arg.value), 0u);
+
+            arg.bits  = 17u;
+            arg.value = 1u;
+            check("DAC: invalid bits rejected",
+                  device_ioctl(dev, DAC_CMD_WRITE_VALUE, &arg, sizeof(arg), kTimeoutMs) ==
+                      MINI_ERR_INVAL);
+            arg.bits = 0u;
+
             check("DAC: start output",
                   device_ioctl(dev, DAC_CMD_START, &arg, sizeof(arg), kTimeoutMs) == MINI_OK);
             check("DAC: close", device_close(dev) == MINI_OK);
@@ -402,7 +448,7 @@ namespace test
             vfs_tim_arg    arg{};
 
             check("TIM: found", dev != nullptr);
-            check("TIM: open", device_open(dev, nullptr) == MINI_OK);
+            check("TIM: open", device_open(dev, 0) == MINI_OK);
 
             arg.channel = 1u;
             arg.arr     = 1000000u;
@@ -433,10 +479,10 @@ namespace test
             std::uint8_t     rx[4] = {};
 
             check("SPI: found", dev != nullptr);
-            check("SPI: open", device_open(dev, nullptr) == MINI_OK);
+            check("SPI: open", device_open(dev, 0) == MINI_OK);
             /* 重开一次，避免前序阶段残留的 SPI 帧格式 */
             check("SPI: reopen resets format",
-                  (device_close(dev) == MINI_OK) && (device_open(dev, nullptr) == MINI_OK));
+                  (device_close(dev) == MINI_OK) && (device_open(dev, 0) == MINI_OK));
 
             arg.tx        = tx;
             arg.rx        = rx;
@@ -456,7 +502,7 @@ namespace test
             std::uint8_t   rx[4] = {};
 
             check("I2C: found", dev != nullptr);
-            check("I2C: open", device_open(dev, nullptr) == MINI_OK);
+            check("I2C: open", device_open(dev, 0) == MINI_OK);
             check("I2C: write 4B", device_write(dev, tx, sizeof(tx), kTimeoutMs) == MINI_OK);
             check("I2C: read 4B", device_read(dev, rx, sizeof(rx), kTimeoutMs) == MINI_OK);
             check("I2C: echo match", std::memcmp(tx, rx, sizeof(tx)) == 0);
@@ -471,7 +517,7 @@ namespace test
             can_transfer_arg arg{};
 
             check("CAN: found", dev != nullptr);
-            check("CAN: open", device_open(dev, nullptr) == MINI_OK);
+            check("CAN: open", device_open(dev, 0) == MINI_OK);
 
             arg.tx.can_id  = 0x321u;
             arg.tx.can_dlc = 4u;
@@ -514,7 +560,7 @@ namespace test
             rtc_time_arg   t{};
 
             check("RTC: found", dev != nullptr);
-            check("RTC: open", device_open(dev, nullptr) == MINI_OK);
+            check("RTC: open", device_open(dev, 0) == MINI_OK);
 
             t.time.year    = 2026u;
             t.time.month   = 12u;
@@ -576,7 +622,7 @@ namespace test
             struct device* dev = device_find_by_label("iwdg0");
 
             check("IWDG: found", dev != nullptr);
-            check("IWDG: open & start", device_open(dev, nullptr) == MINI_OK);
+            check("IWDG: open & start", device_open(dev, 0) == MINI_OK);
             check("IWDG: feed", device_ioctl(dev, IWDG_CMD_FEED, nullptr, 0u, kTimeoutMs) == MINI_OK);
 
             iwdg_timeout_arg to{};
@@ -628,7 +674,7 @@ namespace test
             if (*magic == kArmedMagic)
             {
                 struct device* dev = device_find_by_label("iwdg0");
-                if ((dev != nullptr) && (device_open(dev, nullptr) == MINI_OK))
+                if ((dev != nullptr) && (device_open(dev, 0) == MINI_OK))
                 {
                     MINI_IGNORE_RESULT(device_ioctl(dev, IWDG_CMD_SET_LONG, nullptr, 0u, 20u));
                     MINI_IGNORE_RESULT(device_close(dev));
@@ -641,7 +687,7 @@ namespace test
 
             struct device* dev = device_find_by_label("iwdg0");
             check("IWDG: found", dev != nullptr);
-            check("IWDG: open & start", device_open(dev, nullptr) == MINI_OK);
+            check("IWDG: open & start", device_open(dev, 0) == MINI_OK);
 
             iwdg_timeout_arg to{};
             to.timeout_ms = 100u;

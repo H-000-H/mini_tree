@@ -114,6 +114,16 @@ MINI_STATIC_INLINE void mini_slot_mux_init(mini_slot_t *pool)
 #endif /* 临界区分发 */
 
 /* -------------------------------------------------------------------------- */
+/* 位图辅助: 1 bit / 槽位, 找空位直接用编译器内建 CTZ                         */
+/* -------------------------------------------------------------------------- */
+#define MINI_SLOT_BITS_PER_BYTE 8u
+
+MINI_STATIC_INLINE size_t mini_slot_bitmap_bytes(size_t slot_count)
+{
+	return (slot_count + MINI_SLOT_BITS_PER_BYTE - 1u) / MINI_SLOT_BITS_PER_BYTE;
+}
+
+/* -------------------------------------------------------------------------- */
 /* 槽位池 API                                                                  */
 /* -------------------------------------------------------------------------- */
 
@@ -125,6 +135,7 @@ mt_err_t mini_slot_init(mini_slot_t *pool, volatile uint8_t *used_slots, size_t 
 	pool->used_slots = used_slots;
 	pool->slot_count = slot_count;
 
+	/* 调用方数组按 slot_count 字节提供, 全清零以保持初始化语义 */
 	for (size_t iter_index = 0; iter_index < slot_count; iter_index++)
 		used_slots[iter_index] = 0;
 
@@ -140,13 +151,26 @@ int mini_slot_claim(mini_slot_t *pool)
 
 	mini_slot_irq_t irq = mini_slot_enter(pool);
 
-	int claimed_index = -1;
-	for (size_t iter_index = 0; iter_index < pool->slot_count; iter_index++) {
-		if (!pool->used_slots[iter_index]) {
-			pool->used_slots[iter_index] = 1;
-			claimed_index		     = (int)iter_index;
-			break;
+	int	     claimed_index = -1;
+	const size_t bytes	   = mini_slot_bitmap_bytes(pool->slot_count);
+
+	for (size_t byte_index = 0; byte_index < bytes; byte_index++) {
+		uint8_t free_bits = (uint8_t)~pool->used_slots[byte_index];
+
+		/* 最后一个字节掩掉超出 slot_count 的位 */
+		if (byte_index == bytes - 1u) {
+			const size_t tail = pool->slot_count & 7u;
+
+			if (tail != 0u)
+				free_bits &= (uint8_t)((1u << tail) - 1u);
 		}
+		if (free_bits == 0u)
+			continue;
+
+		const uint8_t bit   = (uint8_t)__builtin_ctz((unsigned)free_bits);
+		claimed_index	    = (int)((byte_index << 3) + bit);
+		pool->used_slots[byte_index] |= (uint8_t)(1u << bit);
+		break;
 	}
 
 	mini_slot_exit(pool, irq);
@@ -158,8 +182,8 @@ mt_err_t mini_slot_release(mini_slot_t *pool, int slot_index)
 	if (!pool || !pool->used_slots || slot_index < 0 || (size_t)slot_index >= pool->slot_count)
 		return MINI_ERR_INVAL;
 
-	mini_slot_irq_t irq	     = mini_slot_enter(pool);
-	pool->used_slots[slot_index] = 0;
+	mini_slot_irq_t irq = mini_slot_enter(pool);
+	pool->used_slots[slot_index >> 3] &= (uint8_t)~(1u << (slot_index & 7));
 	mini_slot_exit(pool, irq);
 	return MINI_OK;
 }
@@ -168,5 +192,5 @@ bool mini_slot_is_used(mini_slot_t *pool, int slot_index)
 {
 	if (!pool || !pool->used_slots || slot_index < 0 || (size_t)slot_index >= pool->slot_count)
 		return false;
-	return pool->used_slots[slot_index] != 0U;
+	return (pool->used_slots[slot_index >> 3] & (uint8_t)(1u << (slot_index & 7))) != 0u;
 }

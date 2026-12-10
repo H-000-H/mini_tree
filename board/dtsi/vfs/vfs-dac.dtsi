@@ -12,6 +12,7 @@ dac0: dac@0 {
 	dac-base = <0>; /* DAC 外设寄存器基址 */
 	dac-clk  = <0>;
 	channel = <0>; /* 通道号 */
+	resolution-bits = <12>; /* 硬件满量程位宽 (缺省 12; 输入位宽可由 ioctl arg.bits 覆盖) */
 	trigger-source = <0>; /* 触发源 */
 	data-align = <0>; /* 数据对齐 */
 	output-buf = <0>; /* 输出缓冲 */

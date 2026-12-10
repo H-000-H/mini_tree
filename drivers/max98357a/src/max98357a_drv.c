@@ -87,7 +87,7 @@ static mt_err_t max98357a_hw_create(struct max98357a_device *amp)
 	if (amp->hw_ready)
 		return MINI_OK;
 
-	ret = device_open(amp->sdn_dev, NULL);
+	ret = device_open(amp->sdn_dev, 0);
 	if (ret != MINI_OK)
 		return ret;
 
@@ -126,14 +126,14 @@ static void max98357a_hw_destroy(struct max98357a_device *amp)
 /**
  * @brief fops.open：引用计数打开，首次调用初始化硬件
  */
-static mt_err_t max98357a_open(struct device *pdev, void *arg)
+static mt_err_t max98357a_open(struct device *pdev, uint32_t flags)
 {
 	struct max98357a_device *amp;
 	struct dev_lifecycle	*lc;
 	int			 first;
 	int			 ret;
 
-	MINI_IGNORE_RESULT(arg);
+	MINI_IGNORE_RESULT(flags);
 	if (!pdev || !pdev->ops)
 		return MINI_ERR_INVAL;
 
@@ -200,7 +200,7 @@ static mt_err_t max98357a_cmd_set_enable(struct max98357a_device *amp, void *arg
 					 uint32_t timeout_ms)
 {
 	MINI_IGNORE_RESULT(timeout_ms);
-	if (!amp || !arg || arg_len != sizeof(int))
+	if (!amp || !arg || arg_len < sizeof(int))
 		return MINI_ERR_INVAL;
 	if (!amp->hw_ready)
 		return MINI_ERR_IO;

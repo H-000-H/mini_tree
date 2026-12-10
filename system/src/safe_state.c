@@ -2,9 +2,9 @@
  * @file safe_state.c
  * @author H-000-H
  * @brief safe state 实现
- * @note safe_state.c — 安全状态与启动循环退避实现
- * @note panic_counter 累计异常启动次数, ≥5 (BOOTLOOP_THRESHOLD) 触发永久锁死
- * @note enter_safe_state 顺序: hal_platform_critical_hardware_lock → 挂起调度器 → 关中断 → 死循环
+ * @note safe_state.c — 安全状态实现
+ * @note enter_safe_state 顺序: 置位进入标志 → 用户钩子 → hal_platform_critical_hardware_lock
+ *       → 挂起调度器 → 关中断 → 死循环
  * @copyright SPDX-License-Identifier: Apache-2.0
  */
 
@@ -14,55 +14,44 @@
 #include "hal_platform_safety.h"
 #include "mini_backend.h"
 #include "mini_critical.h"
+#include <stddef.h>
 #include <stdint.h>
 
 #include "compiler_compat_poison.h"
 
-/* Bootloop 退避阈值: 连续 Panic/软件复位 ≥ BOOTLOOP_THRESHOLD 次 → 永久安全锁死 */
-#ifndef BOOTLOOP_THRESHOLD
-#ifdef CONFIG_SYSTEM_BOOTLOOP_THRESHOLD
-#define BOOTLOOP_THRESHOLD CONFIG_SYSTEM_BOOTLOOP_THRESHOLD
-#else
-#define BOOTLOOP_THRESHOLD 5
-#endif
-#endif
-
-/*
- * Bootloop 退避计数器.
- * 连续 Panic/软件复位 ≥ BOOTLOOP_THRESHOLD 次 → 进入永久安全锁死,
- * 拒绝一切 Flash 写入和软重启, 防止 100,000 次擦写烧穿 SPI Flash.
- */
-static volatile uint32_t panic_counter = 0;
+/* 进入标志与用户钩子: enter_safe_state 可能在异常上下文执行, 保持无锁访问 */
+static volatile bool		 safe_state_entered_flag = false;
+static volatile safe_state_enter_hook_t enter_hook	  = NULL;
 
 /**
- * @brief bootloop 检查
- * @return true 可启动
+ * @brief 注册进入安全状态的钩子 (传 NULL 表示注销)
+ * @param[in] hook 钩子函数指针
  */
-bool safe_state_check_bootloop(void)
+void safe_state_set_enter_hook(safe_state_enter_hook_t hook)
 {
-	if (panic_counter >= BOOTLOOP_THRESHOLD) {
-		enter_safe_state("BOOTLOOP DETECTED > 5 — SYSTEM FROZEN");
-		return false;
-	}
-	panic_counter++;
-	return true;
+	enter_hook = hook;
 }
 
 /**
- * @brief 清零计数
+ * @brief 查询是否已进入安全状态
+ * @return true 已进入
  */
-void safe_state_clear_bootloop(void)
+bool safe_state_is_entered(void)
 {
-	panic_counter = 0;
+	return safe_state_entered_flag;
 }
 
 /**
- * @brief 进入不可恢复的安全状态 (硬件闭锁 → 冻结调度 → 关中断 → 死循环)
- * @param[in] reason 触发原因描述 (当前忽略, 预留日志)
+ * @brief 进入不可恢复的安全状态 (置位标志 → 用户钩子 → 硬件闭锁 → 冻结调度 → 关中断 → 死循环)
+ * @param[in] reason 触发原因描述 (透传给用户钩子)
  */
 void enter_safe_state(const char *reason)
 {
-	(void)reason;
+	safe_state_entered_flag = true;
+
+	safe_state_enter_hook_t hook = enter_hook;
+	if (hook)
+		hook(reason);
 
 	/* 平台具体硬件闭锁 (PWM/I2S/SPI 停止, LED, 蜂鸣器) */
 	MINI_IGNORE_RESULT(hal_platform_critical_hardware_lock());

@@ -34,7 +34,6 @@ namespace app
             test::runtime_backend_task_case, // 12: backend-task [runtime, 原生 API]
             test::runtime_coroutine_case, // 13: coroutine [runtime]
             test::runtime_event_bus_case, // 14: event-bus [runtime]
-            test::runtime_syscmd_case,  // 15: syscmd     [runtime]
             test::runtime_bottom_half_case, // 17: bottom-half [runtime]
             test::runtime_net_api_case, // 18: net-api [runtime]
             test::phase20_disproof_case, // 20: disproof [vfs, 反证]

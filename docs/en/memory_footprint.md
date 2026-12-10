@@ -32,7 +32,7 @@
 | `CONFIG_SYSTEM_WDT` | framework watchdog (on by default) |
 | `CONFIG_SAFETY_SHUTDOWN` | safe-shutdown callbacks (off by default) |
 | `CONFIG_SYS_LOG_USE_MINI_LOG` / `CONFIG_SYS_LOG_USE_ESP` | `MT_LOG_*` backend selection (bundled mini-log / ESP-IDF esp_log; logging off saves the most) |
-| `CONFIG_EVENT_BUS` / `CONFIG_SYSTEM_CMD` / `CONFIG_SYSTEM_SCRUBBER` | optional-feature master switches (off by default) |
+| `CONFIG_EVENT_BUS` / `CONFIG_SYS_CMD` | optional-feature master switches (off by default) |
 | `CONFIG_BUILD_DISASM` | disassembly post-build (on by default; turn off as needed) |
 
 ---
@@ -59,7 +59,7 @@
 
 > Measured with `arm-none-eabi-gcc 13.3.1` (Windows, older than the previous 14.2.1/Linux — builds fine on the older toolchain), `-mcpu=cortex-m4 -mthumb -mfloat-abi=hard -mfpu=fpv4-sp-d16 -Os -ffunction-sections -fdata-sections` + `--gc-sections`. Minimal firmware = `startup` (vector table + Reset_Handler) + `main` (standard system-layer startup sequence) + linking the whole `mini_tree` library (RTOS kernel included, `--start-group` for circular references), linked with an STM32F4-like script (FLASH 1 MiB / RAM 128 KiB). Units in bytes; `RAM total = data + bss`. Two libc baselines are reported: **newlib-nano** (`--specs=nano.specs`, the usual minimal-size choice) and **full newlib** (the previous table's baseline); the `.config` baseline is the current repo default (event bus/WDT/printing logging on), unreferenced modules (lwIP/USB, etc.) are kept out of the closure by `--gc-sections`. Absolute values drift with toolchain and baseline config — **relative deltas** are the meaningful comparison.
 
-> **Note (backend simplified)**: the C++ system backend (formerly `SYSTEM_CPP`) has been removed; the system layer is now pure C (`system/`, except the command module `SystemCmd`). The `system backend = C++` rows below are **historical measurements**, kept only to compare C/C++ overhead and justify the "go pure C" decision; that column is no longer reproducible with the current config.
+> **Note (backend simplified)**: the C++ system backend (formerly `SYSTEM_CPP`) and C++ command module have been removed from the core; the system layer is now pure C (`system/`). The `system backend = C++` rows below are **historical measurements**, kept only to compare C/C++ overhead and justify the "go pure C" decision; that column is no longer reproducible with the current config.
 
 ### 4.1 newlib-nano (recommended baseline)
 

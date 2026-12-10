@@ -103,7 +103,7 @@ static mt_err_t st7789_bind_gpio(struct device *gdev, struct vfs_gpio_arg *ga)
 
 	if (!gdev || !ga)
 		return MINI_ERR_INVAL;
-	ret = device_open(gdev, NULL);
+	ret = device_open(gdev, 0);
 	if (ret != MINI_OK)
 		return ret;
 	ret = device_ioctl(gdev, GPIO_CMD_GET_LEVEL, ga, sizeof(*ga), 0);
@@ -403,14 +403,14 @@ static mt_err_t st7789_do_draw_bitmap(struct st7789_device *lcd, int pos_x, int 
 /**
  * @brief fops.open：引用计数打开，首次调用绑定 DC/RST/背光引脚并初始化面板
  */
-static mt_err_t st7789_open(struct device *pdev, void *arg)
+static mt_err_t st7789_open(struct device *pdev, uint32_t flags)
 {
 	struct st7789_device *lcd;
 	struct dev_lifecycle *lc;
 	int		      first;
 	int		      ret;
 
-	MINI_IGNORE_RESULT(arg);
+	MINI_IGNORE_RESULT(flags);
 	if (!pdev || !pdev->ops)
 		return MINI_ERR_INVAL;
 
@@ -443,7 +443,7 @@ static mt_err_t st7789_open(struct device *pdev, void *arg)
 			}
 		}
 		if (lcd->bl_tim_dev) {
-			ret = device_open(lcd->bl_tim_dev, NULL);
+			ret = device_open(lcd->bl_tim_dev, 0);
 			if (ret != MINI_OK) {
 				if (lcd->rst_dev)
 					MINI_IGNORE_RESULT(device_close(lcd->rst_dev));
@@ -472,7 +472,7 @@ static mt_err_t st7789_open(struct device *pdev, void *arg)
 				lcd->bl_arr = ST7789_BL_ARR_FALLBACK;
 		}
 
-		ret = device_open(lcd->spi_dev, NULL);
+		ret = device_open(lcd->spi_dev, 0);
 		if (ret != MINI_OK) {
 			if (lcd->bl_tim_dev)
 				MINI_IGNORE_RESULT(device_close(lcd->bl_tim_dev));
@@ -575,7 +575,7 @@ static mt_err_t st7789_cmd_fill_rect(struct st7789_device *lcd, void *arg, size_
 {
 	const struct display_rect_arg *arg_data = (const struct display_rect_arg *)arg;
 
-	if (!lcd || !arg_data || arg_len != sizeof(*arg_data))
+	if (!lcd || !arg_data || arg_len < sizeof(*arg_data))
 		return MINI_ERR_INVAL;
 	return st7789_do_fill_rect(lcd, arg_data->x, arg_data->y, arg_data->w, arg_data->h,
 				   arg_data->color, timeout_ms);
@@ -589,7 +589,7 @@ static mt_err_t st7789_cmd_clear(struct st7789_device *lcd, void *arg, size_t ar
 {
 	const struct display_clear_arg *arg_data = (const struct display_clear_arg *)arg;
 
-	if (!lcd || !arg_data || arg_len != sizeof(*arg_data))
+	if (!lcd || !arg_data || arg_len < sizeof(*arg_data))
 		return MINI_ERR_INVAL;
 	return st7789_do_fill_rect(lcd, 0, 0, lcd->width, lcd->height, arg_data->value, timeout_ms);
 }
@@ -602,7 +602,7 @@ static mt_err_t st7789_cmd_draw_area(struct st7789_device *lcd, void *arg, size_
 {
 	const struct display_draw_arg *arg_data = (const struct display_draw_arg *)arg;
 
-	if (!lcd || !arg_data || arg_len != sizeof(*arg_data) ||
+	if (!lcd || !arg_data || arg_len < sizeof(*arg_data) ||
 	    arg_data->format != DISPLAY_FMT_RGB565)
 		return MINI_ERR_INVAL;
 	return st7789_do_draw_bitmap(lcd, arg_data->x, arg_data->y, arg_data->w, arg_data->h,
@@ -618,7 +618,7 @@ static mt_err_t st7789_cmd_set_brightness(struct st7789_device *lcd, void *arg, 
 	const struct display_bright_arg *arg_data = (const struct display_bright_arg *)arg;
 
 	MINI_IGNORE_RESULT(timeout_ms);
-	if (!lcd || !arg_data || arg_len != sizeof(*arg_data))
+	if (!lcd || !arg_data || arg_len < sizeof(*arg_data))
 		return MINI_ERR_INVAL;
 	return st7789_apply_backlight(lcd, arg_data->value);
 }
@@ -632,7 +632,7 @@ static mt_err_t st7789_cmd_get_info(struct st7789_device *lcd, void *arg, size_t
 	struct display_info_arg *arg_data = (struct display_info_arg *)arg;
 
 	MINI_IGNORE_RESULT(timeout_ms);
-	if (!lcd || !arg_data || arg_len != sizeof(*arg_data))
+	if (!lcd || !arg_data || arg_len < sizeof(*arg_data))
 		return MINI_ERR_INVAL;
 	arg_data->width	 = (uint16_t)lcd->width;
 	arg_data->height = (uint16_t)lcd->height;
@@ -648,7 +648,7 @@ static mt_err_t st7789_cmd_flush(struct st7789_device *lcd, void *arg, size_t ar
 {
 	const struct display_draw_arg *arg_data = (const struct display_draw_arg *)arg;
 
-	if (!lcd || !arg_data || arg_len != sizeof(*arg_data) ||
+	if (!lcd || !arg_data || arg_len < sizeof(*arg_data) ||
 	    arg_data->format != DISPLAY_FMT_RGB565)
 		return MINI_ERR_INVAL;
 	return st7789_do_draw_bitmap(lcd, arg_data->x, arg_data->y, arg_data->w, arg_data->h,

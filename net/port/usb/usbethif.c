@@ -133,7 +133,7 @@ int usb_ethif_init_dev(const char *dev_name)
 		MT_LOG_ERROR(tag, "USB eth '%s' not found: %d", dev_name, ret);
 		return -1;
 	}
-	ret = device_open(dev, NULL);
+	ret = device_open(dev, 0);
 	if (ret != MINI_OK) {
 		MT_LOG_ERROR(tag, "Open USB eth '%s' failed: %d", dev_name, ret);
 		return -1;

@@ -94,7 +94,7 @@ static mt_err_t ina219_hw_create(struct ina219_device *dev)
 		return MINI_ERR_INVAL;
 	if (dev->hw_ready)
 		return MINI_OK;
-	ret = device_open(dev->i2c_dev, NULL);
+	ret = device_open(dev->i2c_dev, 0);
 	if (ret != MINI_OK)
 		return ret;
 
@@ -118,12 +118,12 @@ static void ina219_hw_destroy(struct ina219_device *dev)
 /**
  * @brief fops.open：引用计数打开，首次调用初始化硬件
  */
-static mt_err_t ina219_open(struct device *pdev, void *arg)
+static mt_err_t ina219_open(struct device *pdev, uint32_t flags)
 {
 	struct ina219_device *dev;
 	struct dev_lifecycle *lc;
 	int		      first, ret;
-	MINI_IGNORE_RESULT(arg);
+	MINI_IGNORE_RESULT(flags);
 	if (!pdev || !pdev->ops)
 		return MINI_ERR_INVAL;
 	dev = ina219_get_drvdata(pdev);

@@ -225,6 +225,51 @@ mt_err_t hal_i2c_dma_read(struct hal_i2c_dev *pdev, uint8_t *rx, size_t len,
 mt_err_t hal_i2c_dma_write_then_read(struct hal_i2c_dev *pdev, const uint8_t *tx, uint8_t *rx,
 				     size_t len, uint32_t timeout_ms) MINI_WARN_UNUSED_RESULT;
 
+/* -------------------------------------------------------------------------- */
+/* 从机模式 API (平台实现; 默认 weak 返回 NOTSUPP)                             */
+/* -------------------------------------------------------------------------- */
+/* 从机地址取 cfg.own_address, 为 0 时回退 cfg.address (7-bit, 右对齐)。
+ * 三条 API 都是"等一次主机事务"的阻塞语义:
+ *   slave_sync            : 按主机方向 (写/读) 收或发, tx/rx 由调用方按方向给
+ *   slave_queue_tx        : 等主机读事务并把 data 发出
+ *   slave_get_trans_result: 等主机写事务, 把收到的数据回传给调用方 */
+
+/**
+ * @brief 从机同步传输 (按主机方向自动收/发)
+ * @param[in] pdev I2C 设备对象指针
+ * @param[in] tx 发送缓冲区 (主机写我们时可空)
+ * @param[out] rx 接收缓冲区 (主机读我们时可空)
+ * @param[in] len 传输字节数
+ * @param[in] timeout_ms 超时毫秒数 (0=不等待)
+ * @return 成功返回 MINI_OK, 超时 MINI_ERR_TIMEOUT, 失败 MINI_ERR_*
+ */
+mt_err_t hal_i2c_slave_sync(struct hal_i2c_dev *pdev, const uint8_t *tx, uint8_t *rx, size_t len,
+			    uint32_t timeout_ms) MINI_WARN_UNUSED_RESULT;
+
+/**
+ * @brief 从机等待主机读事务并发送数据
+ * @param[in] pdev I2C 设备对象指针
+ * @param[in] data 待发送数据
+ * @param[in] len 数据长度
+ * @param[in] timeout_ms 超时毫秒数 (0=不等待)
+ * @return 成功返回 MINI_OK, 超时 MINI_ERR_TIMEOUT, 失败 MINI_ERR_*
+ */
+mt_err_t hal_i2c_slave_queue_tx(struct hal_i2c_dev *pdev, const uint8_t *data, size_t len,
+				uint32_t timeout_ms) MINI_WARN_UNUSED_RESULT;
+
+/**
+ * @brief 从机等待主机写事务并取回数据
+ * @param[in] pdev I2C 设备对象指针
+ * @param[out] rx_data 接收缓冲区
+ * @param[in] rx_cap 接收缓冲区容量
+ * @param[out] trans_len 实际接收字节数
+ * @param[in] timeout_ms 超时毫秒数 (0=不等待)
+ * @return 成功返回 MINI_OK, 超时 MINI_ERR_TIMEOUT, 失败 MINI_ERR_*
+ */
+mt_err_t hal_i2c_slave_get_trans_result(struct hal_i2c_dev *pdev, uint8_t *rx_data, size_t rx_cap,
+					size_t *trans_len,
+					uint32_t timeout_ms) MINI_WARN_UNUSED_RESULT;
+
 #ifdef __cplusplus
 }
 #endif

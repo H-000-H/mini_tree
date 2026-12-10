@@ -160,7 +160,6 @@ if [ "$DO_BUILD" = 1 ]; then
     step "配置 mini-tree 库（backend=$OS_NAME, board_port=board_port.cmake）"
     if ! cmake -S "$MT_ROOT" -B "$MT_BUILD" \
         -DCMAKE_C_COMPILER=arm-none-eabi-gcc \
-        -DCMAKE_CXX_COMPILER=arm-none-eabi-g++ \
         -DCMAKE_ASM_COMPILER=arm-none-eabi-gcc \
         -DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY \
         -DKCONFIG_DOT="$CONFIG" \
@@ -173,7 +172,6 @@ if [ "$DO_BUILD" = 1 ]; then
         -DMINI_TREE_TEST_COREHTTP_SOURCE="$COREHTTP_SOURCE_DIR" \
         -DMINI_TREE_TEST_MBEDTLS_SOURCE="$MBEDTLS_SOURCE_DIR" \
         -DCMAKE_C_FLAGS="$CPU_FLAGS -Os -g" \
-        -DCMAKE_CXX_FLAGS="$CPU_FLAGS -Os -g -fno-exceptions -fno-rtti -fno-use-cxa-atexit" \
         -DCMAKE_ASM_FLAGS="$CPU_FLAGS" > /tmp/mt_lib_cfg.log 2>&1; then
         printf '%s库配置失败：%s\n' "$C_RED" "$C_RESET"; tail -20 /tmp/mt_lib_cfg.log; exit 2
     fi

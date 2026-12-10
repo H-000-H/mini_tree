@@ -18,17 +18,6 @@ extern "C" {
 #endif
 
 /**
- * @brief panic 互锁 (weak, 默认空实现, 板级可覆盖)
- * @note 板级可在此喂硬件看门狗、切断执行器供电
- */
-void mini_panic_interlock(void);
-
-/**
- * @brief 硬件安全关断 (weak, 默认 trap, 板级可覆盖)
- */
-void safety_hardware_shutdown(void);
-
-/**
  * @brief 板级硬件安全关断 (必须由板级强制实现)
  * @param[in] reason 关断原因 (用于日志/黑匣子)
  */

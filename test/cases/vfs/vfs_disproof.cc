@@ -62,7 +62,7 @@ namespace phase20_detail
         if (IS_ERR_OR_NULL(dev))
             return false;
         MINI_IGNORE_RESULT(device_close(dev));
-        if (device_open(dev, nullptr) != MINI_OK)
+        if (device_open(dev, 0) != MINI_OK)
             return false;
         fn(dev);
         MINI_IGNORE_RESULT(device_close(dev));
@@ -134,7 +134,7 @@ namespace test
             check("find_by_id(out of range) rejected",
                   IS_ERR_OR_NULL(device_find_by_id((device_id_t)0xFFu)));
 
-            check("open(NULL) rejected", device_open(nullptr, nullptr) != MINI_OK);
+            check("open(NULL) rejected", device_open(nullptr, 0) != MINI_OK);
             check("close(NULL) rejected", device_close(nullptr) != MINI_OK);
             check("read(NULL) rejected", device_read(nullptr, nullptr, 0u, kTimeoutMs) != MINI_OK);
             check("write(NULL) rejected", device_write(nullptr, nullptr, 0u, kTimeoutMs) != MINI_OK);
@@ -183,7 +183,7 @@ namespace test
 
                 /* probe 后设备默认已打开，open 幂等，保证后续 ioctl 可达 */
                 expect_name(name, sizeof(name), row.label, "open");
-                const bool opened = (device_open(dev, nullptr) == MINI_OK);
+                const bool opened = (device_open(dev, 0) == MINI_OK);
                 check(name, opened);
                 if (!opened)
                     continue;
@@ -324,7 +324,7 @@ namespace test
                 for (int cycle = 1; cycle <= 3; ++cycle)
                 {
                     expect_name(name, sizeof(name), label, "reopen cycle");
-                    check(name, device_open(dev, nullptr) == MINI_OK);
+                    check(name, device_open(dev, 0) == MINI_OK);
                     check(name, device_get_status(dev) == DEVICE_STATUS_RUNNING);
 
                     vfs_gpio_arg arg{};
@@ -356,10 +356,10 @@ namespace test
                 check(name, device_resume(dev) != MINI_OK);
 
                 /* SUSPENDED 允许 close，随后仍可 reopen */
-                check(name, device_open(dev, nullptr) == MINI_OK);
+                check(name, device_open(dev, 0) == MINI_OK);
                 check(name, device_suspend(dev) == MINI_OK);
                 check(name, device_close(dev) == MINI_OK);
-                check(name, device_open(dev, nullptr) == MINI_OK);
+                check(name, device_open(dev, 0) == MINI_OK);
                 check(name, device_close(dev) == MINI_OK);
             }
         }
@@ -375,7 +375,7 @@ namespace test
             void* priv = device_get_priv(led);
             check("VFS core: priv bound", priv != nullptr);
             check("VFS core: close while PROBED rejected", device_close(led) != MINI_OK);
-            check("VFS core: open", device_open(led, nullptr) == MINI_OK);
+            check("VFS core: open", device_open(led, 0) == MINI_OK);
             check("VFS core: status RUNNING", device_get_status(led) == DEVICE_STATUS_RUNNING);
             check("VFS core: priv stable across reopen", device_get_priv(led) == priv);
             check("VFS core: suspend", device_suspend(led) == MINI_OK);
@@ -384,7 +384,7 @@ namespace test
             check("VFS core: close while suspended OK", device_close(led) == MINI_OK);
             check("VFS core: status PROBED", device_get_status(led) == DEVICE_STATUS_PROBED);
             check("VFS core: priv survives close", device_get_priv(led) == priv);
-            check("VFS core: reopen after close OK", device_open(led, nullptr) == MINI_OK);
+            check("VFS core: reopen after close OK", device_open(led, 0) == MINI_OK);
             check("VFS core: final close OK", device_close(led) == MINI_OK);
         }
 
@@ -396,7 +396,7 @@ namespace test
             if (IS_ERR_OR_NULL(dev))
                 return;
 
-            check("UART: open", device_open(dev, nullptr) == MINI_OK);
+            check("UART: open", device_open(dev, 0) == MINI_OK);
 
             uart_transfer_arg arg{};
             arg.tx     = reinterpret_cast<const std::uint8_t*>("x");
@@ -410,7 +410,7 @@ namespace test
             check("UART: write after close rejected",
                   device_write(dev, &byte, 1u, kTimeoutMs) != MINI_OK);
 
-            check("UART: reopen after close", device_open(dev, nullptr) == MINI_OK);
+            check("UART: reopen after close", device_open(dev, 0) == MINI_OK);
             check("UART: write after reopen OK", device_write(dev, &byte, 1u, kTimeoutMs) == MINI_OK);
             check("UART: final close", device_close(dev) == MINI_OK);
         }
@@ -423,7 +423,7 @@ namespace test
             if (IS_ERR_OR_NULL(dev))
                 return;
 
-            check("SPI: open", device_open(dev, nullptr) == MINI_OK);
+            check("SPI: open", device_open(dev, 0) == MINI_OK);
 
             std::uint8_t     tx[1] = { 0x5Au };
             std::uint8_t     rx[1] = {};
@@ -440,7 +440,7 @@ namespace test
             check("SPI: write after close rejected",
                   device_write(dev, tx, sizeof(tx), kTimeoutMs) != MINI_OK);
 
-            check("SPI: reopen after close", device_open(dev, nullptr) == MINI_OK);
+            check("SPI: reopen after close", device_open(dev, 0) == MINI_OK);
             check("SPI: transfer after reopen OK",
                   device_ioctl(dev, SPI_CMD_TRANSFER, &arg, sizeof(arg), kTimeoutMs) == MINI_OK);
             check("SPI: final close", device_close(dev) == MINI_OK);
@@ -454,7 +454,7 @@ namespace test
             if (IS_ERR_OR_NULL(dev))
                 return;
 
-            check("I2C: open", device_open(dev, nullptr) == MINI_OK);
+            check("I2C: open", device_open(dev, 0) == MINI_OK);
 
             std::uint8_t tx[2] = { 0xA5u, 0x5Au };
             std::uint8_t rx[2] = {};
@@ -473,7 +473,7 @@ namespace test
             check("I2C: read after close rejected",
                   device_read(dev, rx, sizeof(rx), kTimeoutMs) != MINI_OK);
 
-            check("I2C: reopen after close", device_open(dev, nullptr) == MINI_OK);
+            check("I2C: reopen after close", device_open(dev, 0) == MINI_OK);
             check("I2C: write after reopen OK", device_write(dev, tx, sizeof(tx), kTimeoutMs) == MINI_OK);
             check("I2C: read after reopen OK", device_read(dev, rx, sizeof(rx), kTimeoutMs) == MINI_OK);
             check("I2C: echo after reopen matches", std::memcmp(tx, rx, sizeof(tx)) == 0);
@@ -488,7 +488,7 @@ namespace test
             if (IS_ERR_OR_NULL(dev))
                 return;
 
-            check("ADC: open", device_open(dev, nullptr) == MINI_OK);
+            check("ADC: open", device_open(dev, 0) == MINI_OK);
 
             vfs_adc_arg arg{};
             check("ADC: short arg rejected",
@@ -526,7 +526,7 @@ namespace test
             if (IS_ERR_OR_NULL(dev))
                 return;
 
-            check("CAN: open", device_open(dev, nullptr) == MINI_OK);
+            check("CAN: open", device_open(dev, 0) == MINI_OK);
 
             can_frame frame{};
             frame.can_id  = 0x123u;
@@ -558,7 +558,7 @@ namespace test
             if (IS_ERR_OR_NULL(dev))
                 return;
 
-            check("DAC: open", device_open(dev, nullptr) == MINI_OK);
+            check("DAC: open", device_open(dev, 0) == MINI_OK);
 
             vfs_dac_arg arg{};
             arg.value = 1u;
@@ -569,7 +569,7 @@ namespace test
             check("DAC: close", device_close(dev) == MINI_OK);
             check("DAC: ioctl after close rejected",
                   device_ioctl(dev, DAC_CMD_GET_VALUE, &arg, sizeof(arg), kTimeoutMs) != MINI_OK);
-            check("DAC: reopen after close", device_open(dev, nullptr) == MINI_OK);
+            check("DAC: reopen after close", device_open(dev, 0) == MINI_OK);
             check("DAC: read after reopen OK",
                   device_ioctl(dev, DAC_CMD_GET_VALUE, &arg, sizeof(arg), kTimeoutMs) == MINI_OK);
             check("DAC: final close", device_close(dev) == MINI_OK);
@@ -583,7 +583,7 @@ namespace test
             if (IS_ERR_OR_NULL(dev))
                 return;
 
-            check("TIM: open", device_open(dev, nullptr) == MINI_OK);
+            check("TIM: open", device_open(dev, 0) == MINI_OK);
 
             vfs_tim_arg arg{};
             arg.channel = 4u;
@@ -596,7 +596,7 @@ namespace test
                       MINI_OK);
 
             check("TIM: close", device_close(dev) == MINI_OK);
-            check("TIM: reopen after close", device_open(dev, nullptr) == MINI_OK);
+            check("TIM: reopen after close", device_open(dev, 0) == MINI_OK);
             vfs_tim_arg arr{};
             check("TIM: autoreload after reopen OK",
                   device_ioctl(dev, TIM_CMD_GET_AUTORELOAD, &arr, sizeof(arr), kTimeoutMs) ==
@@ -612,7 +612,7 @@ namespace test
             if (IS_ERR_OR_NULL(dev))
                 return;
 
-            check("RTC: open", device_open(dev, nullptr) == MINI_OK);
+            check("RTC: open", device_open(dev, 0) == MINI_OK);
 
             rtc_time_arg base{};
             base.time.year    = 2026u;
@@ -650,7 +650,7 @@ namespace test
                       MINI_OK);
 
             check("RTC: close", device_close(dev) == MINI_OK);
-            check("RTC: reopen after close", device_open(dev, nullptr) == MINI_OK);
+            check("RTC: reopen after close", device_open(dev, 0) == MINI_OK);
             rtc_time_arg got{};
             check("RTC: get time after reopen OK",
                   device_ioctl(dev, RTC_CMD_GET_TIME, &got, sizeof(got), kTimeoutMs) == MINI_OK);
@@ -665,7 +665,7 @@ namespace test
             if (IS_ERR_OR_NULL(dev))
                 return;
 
-            check("IWDG: open", device_open(dev, nullptr) == MINI_OK);
+            check("IWDG: open", device_open(dev, 0) == MINI_OK);
             check("IWDG: feed after open OK",
                   device_ioctl(dev, IWDG_CMD_FEED, nullptr, 0u, kTimeoutMs) == MINI_OK);
 
@@ -682,7 +682,7 @@ namespace test
             check("IWDG: close", device_close(dev) == MINI_OK);
             check("IWDG: feed after close rejected",
                   device_ioctl(dev, IWDG_CMD_FEED, nullptr, 0u, kTimeoutMs) != MINI_OK);
-            check("IWDG: reopen after close", device_open(dev, nullptr) == MINI_OK);
+            check("IWDG: reopen after close", device_open(dev, 0) == MINI_OK);
             check("IWDG: feed after reopen OK",
                   device_ioctl(dev, IWDG_CMD_FEED, nullptr, 0u, kTimeoutMs) == MINI_OK);
             check("IWDG: leave on max timeout",

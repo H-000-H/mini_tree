@@ -303,7 +303,7 @@ mt_err_t pppif_init(const char *modem_label, const char *apn, const char *userna
 		return ret;
 	}
 
-	ret = device_open(pppif_context.modem_dev, NULL);
+	ret = device_open(pppif_context.modem_dev, 0);
 	if (ret != MINI_OK) {
 		MT_LOG_ERROR(tag, "Open modem device failed: %d", ret);
 		pppif_context.modem_dev = NULL;

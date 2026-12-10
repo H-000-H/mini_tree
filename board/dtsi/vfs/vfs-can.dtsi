@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 /*
- * CAN VFS 节点模板 (vfs/can + can_hook) — 中间件占位示例
+ * CAN VFS 节点模板 (vfs/can, 含 can_hook 弱钩子) — 中间件占位示例
  *
  * 用法: 复制本节点到板级 dts; status 改 "okay"; 属性填厂商宏, 全 0 即默认。
  * 池大小自动 = DTC_GEN_COUNT_MT_CAN_HOST (缺省 1)。

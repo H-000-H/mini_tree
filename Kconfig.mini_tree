@@ -1249,72 +1249,21 @@ endmenu
 menu "System Runtime"
 
 config SYSTEM
-    bool "System runtime (two-phase boot, watchdog, scrubber, task manager)"
+    bool "System runtime (two-phase boot, watchdog, task manager)"
     default y
     help
       System 模块总开关，默认自开启。
-      包含两阶段启动 (pre_os_init / start_tasks)、看门狗 (IWDG/TWDT)、
-      Flash CRC 巡检、任务管理器与安全停机等。
+      包含两阶段启动 (pre_os_init / start_tasks)、看门狗 (IWDG)、
+      任务管理器与安全停机等。
       关闭后 system/ 不编入，EventBus 也会随之不可用
       (CONFIG_EVENT_BUS 依赖本项)。
 
       Master switch for the System module, enabled by default.
-      Covers the two-phase boot (pre_os_init / start_tasks), watchdogs
-      (IWDG/TWDT), Flash CRC scrubber, task manager and safe shutdown.
+      Covers the two-phase boot (pre_os_init / start_tasks), watchdog
+      (IWDG), task manager and safe shutdown.
       When off, system/ is not compiled, and
       EventBus is unavailable too (CONFIG_EVENT_BUS depends on this).
 
-config SYSTEM_BOOTLOOP_THRESHOLD
-    int "Bootloop panic threshold before permanent safe lock"
-    default 5
-    range 2 32
-    depends on SYSTEM
-    help
-      连续异常复位达到该阈值时触发 enter_safe_state 永久安全停机，
-      防止反复重启擦写损坏外部 Flash。
-
-      Consecutive abnormal reboots before entering permanent safe state
-      to protect external Flash from wear-out.
-
-config SYSTEM_CMD
-    bool "System command infra (SystemCmd)"
-    default n
-    depends on SYSTEM
-    help
-      SystemCmd 命令注册/派发基础设施 (system/src/system_cmd.cpp)。
-      默认关闭; 需要命令行接口时再开启。
-      SystemCmd command register/dispatch infra. Default off;
-      enable only when a command-line interface is needed.
-
-config SYS_CMD_MAX_NAME_LEN
-    int "SystemCmd max command name length (bytes, incl. NUL)"
-    default 16
-    range 8 64
-    depends on SYSTEM_CMD
-    help
-      单条命令字符串最大字节数 (含末尾 '\0')。
-
-      Max command name length in bytes (including trailing NUL).
-
-config SYS_CMD_MAX_COUNT
-    int "SystemCmd max registered commands"
-    default 8
-    range 1 64
-    depends on SYSTEM_CMD
-    help
-      SystemCmd 静态命令表最大可注册命令条数。
-
-      Maximum commands in the static SystemCmd lookup table.
-
-config SYS_CMD_WRAPPER_FN_SZ
-    int "SystemCmd inline callable storage size (bytes)"
-    default 32
-    range 16 128
-    depends on SYSTEM_CMD
-    help
-      内联闭包存储容量 (字节)。
-
-      Inline callable storage capacity (bytes) for SystemCmd handlers.
 endmenu
 
 menu "Components"
@@ -1588,6 +1537,53 @@ config USB
 
 endmenu
 
+menu "Command Dispatcher (sys_cmd)"
+
+    config SYS_CMD
+        bool "sys_cmd C++ command dispatcher (lib/sys_cmd)"
+        default n
+        help
+          把 C++ 子模块 lib/sys_cmd 编入并链接到 mini_tree。
+          默认关闭，保持 mini_tree 主体完全纯 C 构建（无需 C++ 编译器）；
+          开启后 CMake 按需启用 CXX 并通过 add_subdirectory(lib/sys_cmd) 编入。
+
+          Build and link the C++ lib/sys_cmd submodule into mini_tree.
+          Default off so mini_tree builds as pure C without requiring a C++
+          compiler; when enabled, CMake enables CXX on demand and adds
+          lib/sys_cmd via add_subdirectory().
+
+    config SYS_CMD_MAX_NAME_LEN
+        int "Max command name length (bytes, incl. NUL)"
+        default 16
+        range 8 64
+        depends on SYS_CMD
+        help
+          单条命令字符串最大字节数 (含末尾 '\0')。
+
+          Max command name length in bytes (including trailing NUL).
+
+    config SYS_CMD_MAX_COUNT
+        int "Max registered commands per instance"
+        default 8
+        range 1 64
+        depends on SYS_CMD
+        help
+          单个 SystemCmd 实例最大可注册命令条数。
+
+          Maximum commands in a SystemCmd instance lookup table.
+
+    config SYS_CMD_WRAPPER_FN_SZ
+        int "Inline callable storage size (bytes)"
+        default 32
+        range 16 128
+        depends on SYS_CMD
+        help
+          内联闭包存储容量 (字节)。
+
+          Inline callable storage capacity (bytes) for SystemCmd handlers.
+
+endmenu
+
 menu "Bootloader / OTA (mini-ota)"
 
     config MINI_OTA
@@ -1736,16 +1732,19 @@ config BOARD_SAFETY_MAX_CALLBACKS
     depends on SAFETY_SHUTDOWN
 
 config SYSTEM_WDT
-    bool "Framework watchdog service (system_wdt)"
+    bool "Framework boot IWDG hooks"
     default n
     depends on SYSTEM
     help
-      框架自动看门狗服务: 两阶段启动时自动初始化 IWDG/TWDT、主循环
-      自动喂狗、bootloop 防烧 Flash。
+      框架启动期 IWDG 钩子: Phase 1 调用 hal_iwdg_boot() 启动硬件看门狗,
+      裸机主循环调用 hal_iwdg_boot_feed() 喂狗。
+      默认实现用 HAL 的弱符号; 平台提供同名强符号即可整体接管, 无需改框架。
       注意: 这是框架引导集成的服务 (Kconfig 控制); 应用层可编程看门狗
       走 vfs-iwdg / vfs-wwdg (DTS 控制的外设驱动), 两者不冲突。
-      Framework watchdog service: auto-inits IWDG/TWDT in the two-phase
-      boot, auto-feeds in the main loop, guards bootloop.
+      Framework boot-time IWDG hooks: Phase 1 calls hal_iwdg_boot(),
+      the bare-metal main loop calls hal_iwdg_boot_feed().
+      Defaults are HAL weak symbols; a platform strong symbol takes over
+      without touching the framework.
       This is a boot-integrated framework service (Kconfig-gated);
       app-programmable watchdogs go through vfs-iwdg / vfs-wwdg (DTS
       driven), they do not conflict.
@@ -1760,71 +1759,6 @@ config SYSTEM_IWDG_TIMEOUT_MS
 
       Hardware IWDG timeout (ms) initialized during Phase 1 pre-OS boot.
 
-config SYSTEM_TWDT_TIMEOUT_MS
-    int "Task watchdog (TWDT) timeout (ms)"
-    default 3000
-    range 500 60000
-    depends on SYSTEM_WDT
-    help
-      Phase 2 任务看门狗 (TWDT) 超时毫秒数。
-
-      Task watchdog (TWDT) timeout (ms) initialized during Phase 2.
-
-config SYSTEM_SCRUBBER
-    bool "Flash bit-rot scrubber (system_scrubber)"
-    default n
-    depends on SYSTEM && MINI_OTA
-    help
-      Flash 位腐烂巡检: 后台任务定期对"当前运行的镜像分区"做纯数据校验
-      (mini-ota 的 image_verify_area, 不解析镜像头/meta), 与构建期基线比对,
-      失配即进安全状态。
-      校验原语与 CRC 模型统一来自 mini-ota, 故依赖 CONFIG_MINI_OTA
-      (关掉 OTA 则本项不可选 —— 没有第二份 CRC 实现)。
-      默认关闭; 生产环境需要位翻转防护时开启。
-      Independent of SYSTEM_WDT.
-      Flash bit-rot scrubber: a background task periodically verifies the
-      currently running image partition with mini-ota's pure data check
-      (image_verify_area, no header/meta parsing) and compares it against
-      the build-time baseline; a mismatch enters the safe state.
-      The check primitive and CRC model come from mini-ota, hence the
-      CONFIG_MINI_OTA dependency (there is no second CRC implementation).
-      Off by default; enable for bit-flip protection in production.
-      Independent of SYSTEM_WDT.
-
-config SYSTEM_SCRUBBER_INTERVAL_MS
-    int "Flash scrubber pass interval (ms)"
-    default 200
-    range 10 60000
-    depends on SYSTEM_SCRUBBER
-    help
-      两次完整 Flash CRC 巡检之间的休眠间隔 (毫秒)。
-
-      Sleep interval (ms) between full Flash CRC scrub passes.
-
-config SYSTEM_SCRUBBER_STACK
-    int "Flash scrubber task stack (bytes)"
-    default 2048
-    range 512 8192
-    depends on SYSTEM_SCRUBBER && !OS_BARE
-    help
-      Flash CRC 后台巡检任务栈大小 (字节)。
-
-      Stack size (bytes) of the background Flash scrubber task.
-
-config SYSTEM_SCRUBBER_PRIO
-    int "Flash scrubber task priority"
-    default 1 if OS_FREERTOS
-    default 6 if OS_MINI_OS && MINI_OS_PRIORITY <= 8
-    default 14 if OS_MINI_OS && MINI_OS_PRIORITY <= 16
-    default 30
-    range 0 31
-    depends on SYSTEM_SCRUBBER && !OS_BARE
-    help
-      Flash CRC 后台巡检任务优先级 (默认全系统最低后台档, 仅高于 idle)。
-      FreeRTOS 越大越高 (默认 1); mini-os / RT-Thread 越小越高 (默认 30)。
-
-      Background priority of the Flash scrubber task (just above idle).
-      FreeRTOS: larger = higher (default 1); mini-os / RT-Thread: smaller = higher (default 30).
 endmenu
 
 
@@ -1881,14 +1815,14 @@ config EVENT_BUS_DISPATCH_PRIO
     help
       EventBus 后台分派任务优先级 (仅 RTOS 后端有效; 裸机由主循环
       event_bus_poll 消费)。默认设为低优先级后台服务档 (低于中断下半部 5
-      与网络协议栈 6, 高于 scrubber 巡检与 idle), 防止订阅回调抢占实时任务。
+      与网络协议栈 6, 高于 idle), 防止订阅回调抢占实时任务。
       优先级方向随 OS 后端翻转:
         · FreeRTOS: 数值越大优先级越高 (默认 3)
         · mini-os / RT-Thread: 数值越小优先级越高 (默认 20)
 
       Dispatch task priority of the EventBus (RTOS only; bare-metal uses
       event_bus_poll in the main loop). Defaults to a low-priority service
-      tier (below bottom-half 5 and TCPIP 6, above scrubber and idle) so
+      tier (below bottom-half 5 and TCPIP 6, above idle) so
       subscriber callbacks do not preempt real-time tasks.
       Direction flips with the OS backend:
         · FreeRTOS: larger = higher priority (default 3)
@@ -1989,38 +1923,6 @@ config OS_LOCK_TIMEOUT_DEFAULT_MS
 
       Default mutex wait timeout in milliseconds (MINI_LOCK_TIMEOUT_DEFAULT_MS)
       used by device locks and EventBus subscription locks.
-
-config BOARD_STACK_MONITOR_MAX_TASKS
-    int "Stack monitor max registered tasks"
-    default 8
-    range 1 32
-
-config BOARD_STACK_ALARM_RATIO
-    int "Stack monitor default alarm ratio (%)"
-    default 15
-    range 5 50
-    help
-      任务栈剩余水位默认告警百分比阈值 (BOARD_STACK_ALARM_RATIO_DEFAULT)。
-
-      Default stack free-watermark alarm ratio (%) for monitored tasks.
-
-config BOARD_CONFIG_STORE_MAX_ENTRIES
-    int "Config store max key-value entries"
-    default 8
-    range 1 64
-    help
-      键值配置存储 (board/src/config_store.c) 静态条目表最大容量。
-
-      Maximum key-value entries in the static config_store table.
-
-config BOARD_CONFIG_STORE_BLOB_MAX
-    int "Config store serialized blob max size (bytes)"
-    default 4096
-    range 128 16384
-    help
-      config_store 序列化/校验缓冲上限 (字节)。
-
-      Maximum serialized blob buffer size (bytes) in config_store.
 
 endmenu
 

@@ -36,7 +36,7 @@ Layer topology (top-down calls; horizontal bands are base capabilities):
 └────────────────────────────┬────────────────────────────────┘
                              │
 ┌────────────────────────────▼────────────────────────────────┐
-│ board/   device · driver · bus.h · lifecycle · config_store │
+│ board/   device · driver · bus.h · lifecycle · board_config │
 │          device_tree_init · board_driver_probe_all          │
 └────────────────────────────┬────────────────────────────────┘
                              │ DRIVER_REGISTER → dtc-lite 表
@@ -58,7 +58,7 @@ Layer topology (top-down calls; horizontal bands are base capabilities):
 
 ```
 
-Horizontal: core · interrupt · system|cpp · time_slice · can_hook · net · ui · tools
+Horizontal: core · interrupt · system · time_slice · vfs/can · net · ui · tools
 
 ### 1.1 Inter-Layer Contracts
 
@@ -86,13 +86,13 @@ In the DTSI, `#include <vendor_header>` → expanded by `cpp` → properties bec
 | `core/` | error codes, compat macros, events, logging | `MINI_ERR_*`, `event_bus_*` |
 | `core/` | locks, queues, tasks, time | `mini_mutex_lock` |
 | `interrupt/` | VIRQ, top/bottom halves | `interrupt_virtual_dispatch` |
-| `system` (`system` cmd only) | startup, WDT, scrubber, safe_state, task_manager; command dispatch | `mini_tree_pre_os_init` / `SystemCmd` |
+| `system/` | startup, WDT, safe_state (pure C) | `mini_tree_pre_os_init` |
 | `time_slice/` | bare-metal scheduling — selected by the `Kconfig.mini_tree` tri-state choice (`XTASK_NONE` / `XTASK_COOP` / `XTASK_PREEMPT`); cooperative (`xtask_coop.c`, default) and preemptive (`xtask_preempt.c`, N+1 multi-priority) are mutually exclusive, sharing `xtask.h` API; dual-gated by CMake (`MINI_TREE_XTASK_*`) + `#ifdef`; only used under `OS_BARE` | `x_scheduler` / `x_task` |
 | `drivers/<chip>/` | product drivers (39, `{include,src}` layout) | `DRIVER_REGISTER` / ioctl; dtc-lite compile-time probe |
-| `can_hook/` | CAN hook extensions | — |
+| `vfs/can/vfs-can.{c,h}` | CAN VFS (can_hook call sites) | — |
 | `net/` | Network protocol stack glue (MQTT client / PPP netif / USB netif), via lwIP + coreMQTT etc., hardware access only through device/VFS model | `mqtt_client_*`, `pppif_*`, `usbethif_*` |
 | `ui/` | UI library glue layer (LVGL / u8g2 display bridge), hardware access only through device/VFS model (`DISPLAY_CMD_*`) | `display_lvgl_flush_callback`, `display_u8g2_flush_frame_buffer` |
-| `lib/` (mini-os / mini-ota submodules only) + `cmake/*.cmake` | external OS and third-party libraries are registered by the board with local paths | `mini_tree_register(LIB ...)` (see [ecosystem.md](ecosystem.md)) |
+| `lib/` (mini-os / mini-ota / sys_cmd etc. submodules) + `cmake/*.cmake` | external OS and third-party libraries are registered by the board with local paths | `mini_tree_register(LIB ...)` (see [ecosystem.md](ecosystem.md)) |
 
 ### 2.1 Peripheral Coverage (Current)
 
@@ -115,7 +115,7 @@ In the DTSI, `#include <vendor_header>` → expanded by `cpp` → properties bec
 | :---: | :--- | :--- |
 | 1 | `mini_tree_pre_os_init()` | disable global interrupts, EventBus, safe_state, optional WDT, `device_tree_init` |
 | — | (optional) business/platform prep | static config, extra registrations |
-| 2 | `mini_tree_start_tasks()` | `board_driver_probe_all`, TWDT, Flash Scrubber |
+| 2 | `mini_tree_start_tasks()` | `board_driver_probe_all`, EventBus start |
 | 3 | `mini_tree_start()` | re-enable global interrupts |
 | 4 | scheduler or bare-metal loop | `vTaskStartScheduler` / `rt_system_scheduler_start` / `mini_os_schedule_start` / `mini_tree_system_loop` |
 
@@ -166,10 +166,9 @@ Publish/subscribe in `core`; module switch `CONFIG_EVENT_BUS` (off by default, d
 | :--- | :--- | :--- |
 | `Kconfig` + `.config` | `tools/genconfig.py` | `generated/kconfig/mini_tree/config.h` |
 | `DTS` + `DTSI` + `VENDOR_INC_*` (registration args) | `tools/dtc-lite.py` | `generated/board/mini_tree/*` |
-| scrubber stub | CMake copy | `generated/scrubber/.../system_scrubber_crc_gen.h` |
 | root `compile_flags.txt` | `tools/gen_compile_db.py` | `compile_commands.json` (including header entries) |
 
-Kconfig menus: Platform, Multi-core/AMP, the unified interface, Spinlock, System Log, System Runtime (`SYSTEM` master switch + C/CPP backend), Components (USB), Board Features (WDT/Scrubber/…), Runtime Capacity (`EVENT_BUS` master switch + capacity), Compiler, Build.
+Kconfig menus: Platform, Multi-core/AMP, the unified interface, Spinlock, System Log, System Runtime (`SYSTEM` master switch), Components (USB), Command Dispatcher (`sys_cmd`), Bootloader/OTA, Board Features (WDT, etc.), Runtime Capacity (`EVENT_BUS` master switch + capacity), Compiler, Build.
 
 Key `mini_tree_register` arguments: `DTS`, `DTSI`, `LIB`, `VENDOR_INC_DIRS`, `VENDOR_DEFINES`.
 
@@ -192,7 +191,7 @@ Key `mini_tree_register` arguments: `DTS`, `DTSI`, `LIB`, `VENDOR_INC_DIRS`, `VE
 | :--- | :--- |
 | `safe_state` + `hal_platform_safety` / `hal_amp` | enter safe state, disable outputs |
 | `board_safety_register_shutdown` | shutdown callbacks are registered only during probe |
-| IWDG / Scrubber (Kconfig) | watchdog and flash inspection |
+| IWDG (Kconfig) | framework boot-time watchdog |
 | `compiler_compat_poison` | restrict malloc/printf/bare mem* |
 | `COMPAT_*` memory API | replacements for the poisoned libc symbols |
 

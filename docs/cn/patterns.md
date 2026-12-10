@@ -66,7 +66,7 @@
 | :---: | :--- | :--- |
 | 1 | `mini_tree_pre_os_init()` | 关全局中断、EventBus、safe_state、可选 WDT、`device_tree_init` |
 | — | （可选）业务/平台准备 | 静态配置、额外注册 |
-| 2 | `mini_tree_start_tasks()` | `board_driver_probe_all`、TWDT、Flash Scrubber |
+| 2 | `mini_tree_start_tasks()` | `board_driver_probe_all`、EventBus 启动 |
 | 3 | `mini_tree_start()` | 释放全局中断 |
 | 4 | 调度或裸机循环 | `vTaskStartScheduler` / `rt_system_scheduler_start` / `mini_tree_system_loop` |
 

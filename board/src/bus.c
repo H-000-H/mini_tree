@@ -18,7 +18,23 @@
 #include <string.h>
 
 static struct bus_controller controllers[DEV_ID_COUNT] MINI_ALIGNED(4);
-static uint8_t		     controller_used[DEV_ID_COUNT] MINI_ALIGNED(4);
+/* 1 bit / device_id, 与 mini_slot 位图语义一致 */
+static uint8_t controller_used[(DEV_ID_COUNT + 7) / 8] MINI_ALIGNED(4);
+
+MINI_STATIC_INLINE void ctlr_used_set(device_id_t id)
+{
+	controller_used[(size_t)id >> 3] |= (uint8_t)(1u << ((size_t)id & 7u));
+}
+
+MINI_STATIC_INLINE void ctlr_used_clear(device_id_t id)
+{
+	controller_used[(size_t)id >> 3] &= (uint8_t)~(1u << ((size_t)id & 7u));
+}
+
+MINI_STATIC_INLINE bool ctlr_used_test(device_id_t id)
+{
+	return (controller_used[(size_t)id >> 3] & (uint8_t)(1u << ((size_t)id & 7u))) != 0u;
+}
 
 /**
  * @brief 将 device 转换为 device_id (通过 board_dev_find 线性扫描)
@@ -55,7 +71,7 @@ mt_err_t bus_controller_bind_full(struct device *pdev, bus_type_t type,
 	controllers[id].type	 = type;
 	controllers[id].ctlr_ops = ctlr_ops;
 	controllers[id].hw_ctx	 = hw_ctx;
-	controller_used[id]	 = 1;
+	ctlr_used_set(id);
 	return MINI_OK;
 }
 
@@ -76,7 +92,7 @@ mt_err_t bus_controller_get(const struct device *pdev, struct bus_controller **o
 		return MINI_ERR_INVAL;
 
 	id = device_to_id(pdev);
-	if (id == (device_id_t)-1 || (int)id >= DEV_ID_COUNT || !controller_used[id])
+	if (id == (device_id_t)-1 || (int)id >= DEV_ID_COUNT || !ctlr_used_test(id))
 		return MINI_ERR_NODEV;
 
 	*out = &controllers[id];
@@ -106,7 +122,7 @@ mt_err_t bus_controller_of(const struct device *pdev, struct bus_controller **ou
 		return PTR_ERR(parent);
 
 	id = device_to_id(parent);
-	if (id == (device_id_t)-1 || (int)id >= DEV_ID_COUNT || !controller_used[id])
+	if (id == (device_id_t)-1 || (int)id >= DEV_ID_COUNT || !ctlr_used_test(id))
 		return MINI_ERR_NODEV;
 
 	*out = &controllers[id];
@@ -128,7 +144,7 @@ void bus_controller_unbind(struct device *pdev)
 	if (id == (device_id_t)-1 || (int)id >= DEV_ID_COUNT)
 		return;
 
-	controller_used[id] = 0;
+	ctlr_used_clear(id);
 	MINI_MEM_SET(&controllers[id], 0, sizeof(controllers[id]));
 }
 

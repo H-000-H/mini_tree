@@ -40,12 +40,12 @@ mini_pre_execution(MINI_PRE_EXEC_PRIO_DRIVER_POOL) static void boot(void)
  * @param[in] arg 未使用
  * @return 成功返回 MINI_OK, 失败返回负数错误码
  */
-static mt_err_t vfs_iwdg_open(struct device *pdev, void *arg)
+static mt_err_t vfs_iwdg_open(struct device *pdev, uint32_t flags)
 {
 	struct vfs_iwdg_priv *priv;
 	struct dev_lifecycle *lc;
 	int		      first, ret;
-	MINI_IGNORE_RESULT(arg);
+	MINI_IGNORE_RESULT(flags);
 	if (!pdev || !pdev->ops)
 		return MINI_ERR_INVAL;
 	priv = container_of(pdev->ops, struct vfs_iwdg_priv, ops);
@@ -118,7 +118,7 @@ static mt_err_t vfs_iwdg_ioctl(struct device *pdev, int cmd, void *arg, size_t a
 		break;
 	case IWDG_CMD_SET_TIMEOUT: {
 		const struct iwdg_timeout_arg *timeout_arg = arg;
-		ret = (!timeout_arg || arg_len != sizeof(*timeout_arg))
+		ret = (!timeout_arg || arg_len < sizeof(*timeout_arg))
 			      ? MINI_ERR_INVAL
 			      : hal_iwdg_set_timeout_ms(&priv->iwdg, timeout_arg->timeout_ms);
 		break;

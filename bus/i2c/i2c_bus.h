@@ -111,34 +111,34 @@ mt_err_t i2c_bus_read(struct device *pdev, uint8_t *rx, size_t len, uint32_t tim
 mt_err_t i2c_bus_write(struct device *pdev, const uint8_t *tx, size_t len, uint32_t timeout_ms,
 		       uint32_t xfer_mode) MINI_WARN_UNUSED_RESULT;
 /**
- * @brief I2C slave 模式同步传输 (空壳: STM32 返回 NOTSUPP)
+ * @brief I2C slave 模式同步传输 (转发到 HAL 从机原语)
  * @param[in] pdev client device
  * @param[in] tx 发送缓冲区
  * @param[out] rx 接收缓冲区
  * @param[in] len 传输字节数
  * @param[in] timeout_ms 超时 (毫秒)
- * @return 成功返回 MINI_OK, 失败返回 MINI_ERR_*
+ * @return 成功返回 MINI_OK, 平台未实现返回 MINI_ERR_NOTSUPP, 失败返回 MINI_ERR_*
  */
 mt_err_t i2c_bus_slave_sync(struct device *pdev, const uint8_t *tx, uint8_t *rx, size_t len,
 			    uint32_t timeout_ms) MINI_WARN_UNUSED_RESULT;
 /**
- * @brief I2C slave 模式排队发送 (空壳: STM32 返回 NOTSUPP)
+ * @brief I2C slave 模式排队发送 (转发到 HAL 从机原语)
  * @param[in] pdev client device
  * @param[in] data 发送数据
  * @param[in] len 数据长度
  * @param[in] timeout_ms 超时 (毫秒)
- * @return 成功返回 MINI_OK, 失败返回 MINI_ERR_*
+ * @return 成功返回 MINI_OK, 平台未实现返回 MINI_ERR_NOTSUPP, 失败返回 MINI_ERR_*
  */
 mt_err_t i2c_bus_slave_queue_tx(struct device *pdev, const uint8_t *data, size_t len,
 				uint32_t timeout_ms) MINI_WARN_UNUSED_RESULT;
 /**
- * @brief I2C slave 模式获取传输结果 (空壳: STM32 返回 NOTSUPP)
+ * @brief I2C slave 模式获取传输结果 (转发到 HAL 从机原语)
  * @param[in] pdev client device
  * @param[out] rx_data 接收缓冲区
  * @param[out] rx_cap 接收缓冲区容量
  * @param[out] trans_len 输出实际传输长度
  * @param[in] timeout_ms 超时 (毫秒)
- * @return 成功返回 MINI_OK, 失败返回 MINI_ERR_*
+ * @return 成功返回 MINI_OK, 平台未实现返回 MINI_ERR_NOTSUPP, 失败返回 MINI_ERR_*
  */
 mt_err_t i2c_bus_slave_get_trans_result(struct device *pdev, uint8_t *rx_data, size_t rx_cap,
 					size_t	*trans_len,

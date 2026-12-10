@@ -129,7 +129,9 @@ void test_random_lifecycle()
 	}
 
 	for (int i = 0; i < kSlots; ++i) {
-		if (mini_slot_is_used(&pool, i) != shadow[i] || bitmap[i] != (shadow[i] ? 1u : 0u)) {
+		const bool raw_bit =
+			((bitmap[i >> 3] >> (i & 7)) & 1u) != 0u;
+		if (mini_slot_is_used(&pool, i) != shadow[i] || raw_bit != shadow[i]) {
 			check("random shadow consistency", false);
 			return;
 		}

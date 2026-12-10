@@ -71,13 +71,11 @@ cd test
 cd <repo-root>
 cmake -S . -B test/build/mt-bare \
       -DCMAKE_C_COMPILER=arm-none-eabi-gcc \
-      -DCMAKE_CXX_COMPILER=arm-none-eabi-g++ \
       -DCMAKE_ASM_COMPILER=arm-none-eabi-gcc \
       -DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY \
       -DKCONFIG_DOT=$PWD/test/board/config/bare.config \
       -DMINI_TREE_BOARD_PORT=$PWD/test/board_port.cmake \
       -DCMAKE_C_FLAGS="-mcpu=cortex-m7 -mthumb -mfloat-abi=hard -mfpu=fpv5-d16 -Os -g" \
-      -DCMAKE_CXX_FLAGS="-mcpu=cortex-m7 -mthumb -mfloat-abi=hard -mfpu=fpv5-d16 -Os -g -fno-exceptions -fno-rtti -fno-use-cxa-atexit" \
       -DCMAKE_ASM_FLAGS="-mcpu=cortex-m7 -mthumb -mfloat-abi=hard -mfpu=fpv5-d16"
 cmake --build test/build/mt-bare --target mini_tree -j
 ```
@@ -162,7 +160,7 @@ test/
 ├── cases/
 │   ├── hal/                hal_cases.{hh,cc}  —— 00/01/02/03/05/06/07
 │   ├── vfs/                vfs_cases.{hh,cc} + vfs_disproof.cc —— 04/08/09/10/11/20
-│   └── runtime/            runtime_cases.{hh,cc} —— 12/13/14/15/17/18
+│   └── runtime/            runtime_cases.{hh,cc} —— 12/13/14/17/18
 ├── app/                    用例注册表（runner）+ 测试任务（裸机直接跑，RTOS 建任务）
 ├── host/                   本机强压项目（lifecycle / logic / network，run.sh 子命令）
 ├── net-host/               真实 lwIP + TAP 网络项目（需 root）
@@ -172,7 +170,7 @@ test/
 用例按组集中到少量文件；编号、tag、标题与断言保持不变。host 与本机测试不进入固件构建。
 ```
 
-编号 00–15 连续：11 是破坏性用例（真 IWDG 复位，只能显式点名），12 起是 runtime 组，
+编号 00–14 连续（另有 17/18/20）：11 是破坏性用例（真 IWDG 复位，只能显式点名），12 起是 runtime 组，
 12 用的是**后端原生**任务 API（`xscheduler_task_create` / `xTaskCreate` /
 `rt_thread_create` / `mini_os_thread_create`），不走内部可移植层。
 
@@ -197,7 +195,6 @@ test/
 | 12 | `backend-task` | **后端原生任务 API 的可调度性**（故意不走内部可移植层）：bare 用 `xscheduler_task_create` 建周期任务，先断言"不推 tick 就不跑"，再推 8 个 tick 断言正好跑 8 次、调度时钟前进；FreeRTOS `xTaskCreate`（任务末尾 `vTaskDelete(NULL)`）；RT-Thread `rt_thread_create`+`rt_thread_startup`；mini-os `mini_os_thread_create`。三者都用 5ms 轮询等任务把计数/标志写完（单次长延时会被高优先级主任务抢在中间读到半成品）。 |
 | 13 | `coroutine` | **多协程交错**（裸机 xtask protothread 专用，其它后端只有一条 skip 断言）：两个协程各自 `PT_DELAY`，断言事件序列 6 条、A 先 B 后、延时短的先醒（`b` 早于 `a`）、各自只被调度 3 次（`PT_END` 之后不再进入）、总 tick ≤ 20（证明是并行推进而不是串行相加）；结束时把 TCB 摘链。 |
 | 14 | `event-bus` | **事件总线**（用 `event_bus_start_poll` 手动推进，不建分发任务，四后端一致）：区间订阅两个范围、投递命中区间且单轮只消费 1 条、参数与 ID 原样传递、另一区间不被打扰、无人订阅的 ID 被消费但不算丢弃、队列打满后继续投递返回 `NOSPC` 且丢弃计数增长、一次 poll 排空整队、封表后订阅被拒。 |
-| 15 | `syscmd` | **SystemCmd 命令路由**：注册无参/带参命令、表计数、强类型分发（无参 1 次、带参 a+b=7）、未知命令 `NODEV`、**类型令牌不匹配**的 `NOTSUPP`、回调返回 false 记 `INVAL`、重名 `BUSY`、超长名与空名 `INVAL`、`has_cmd` 命中/未命中、填满到 `CONFIG_SYS_CMD_MAX_COUNT` 后 `NOSPC`、注销后分发 `NODEV`、清场后表为空。 |
 
 **没有覆盖的部分**（都是已知留白，不是漏跑）：UART/SPI/I2C 的中断与 DMA 路径（实现返回
 `NOTSUPP`，用例只断言"干净地拒绝"）、CAN 的 RX FIFO1、RTC 闹钟中断派发、USB / 网络。

@@ -83,7 +83,7 @@ static mt_err_t sh1106_hw_create(struct sh1106_device *dev)
 		return MINI_ERR_INVAL;
 	if (dev->hw_ready)
 		return MINI_OK;
-	ret = device_open(dev->i2c_dev, NULL);
+	ret = device_open(dev->i2c_dev, 0);
 	if (ret != MINI_OK)
 		return ret;
 
@@ -107,12 +107,12 @@ static void sh1106_hw_destroy(struct sh1106_device *dev)
 /**
  * @brief fops.open：引用计数打开，首次调用初始化硬件
  */
-static mt_err_t sh1106_open(struct device *pdev, void *arg)
+static mt_err_t sh1106_open(struct device *pdev, uint32_t flags)
 {
 	struct sh1106_device *dev;
 	struct dev_lifecycle *lc;
 	int		      first, ret;
-	MINI_IGNORE_RESULT(arg);
+	MINI_IGNORE_RESULT(flags);
 	if (!pdev || !pdev->ops)
 		return MINI_ERR_INVAL;
 	dev = sh1106_get_drvdata(pdev);

@@ -317,10 +317,10 @@ endfunction()
 # ---------------------------------------------------------------------------
 # mini_tree_codegen(<kconfig|esp>)
 #
-# Generates config.h, the board device table, MINI_MAGIC_REGISTER definitions
-# and the scrubber stub.  Results are returned in the caller's scope:
-#   MINI_TREE_KCONFIG_GEN_DIR  MINI_TREE_BOARD_GEN_DIR  MINI_TREE_SCRUBBER_GEN_DIR
-#   MINI_TREE_BOARD_GEN_SRCS  MINI_TREE_MAGIC_DEFINITIONS
+# Generates config.h, the board device table, and MINI_MAGIC_REGISTER definitions.
+# Results are returned in the caller's scope:
+#   MINI_TREE_KCONFIG_GEN_DIR  MINI_TREE_BOARD_GEN_DIR
+#   MINI_TREE_BOARD_GEN_SRCS   MINI_TREE_MAGIC_DEFINITIONS
 #   MINI_TREE_GEN_TARGET (non-ESP only)
 # ---------------------------------------------------------------------------
 function(mini_tree_codegen MODE)
@@ -329,9 +329,8 @@ function(mini_tree_codegen MODE)
     set(_gen          "${CMAKE_BINARY_DIR}/generated")
     set(_kconfig_dir  "${_gen}/kconfig/mini_tree")
     set(_board_dir    "${_gen}/board/mini_tree")
-    set(_scrubber_dir "${_gen}/scrubber/mini_tree")
     set(_magic_dir    "${_gen}/magic")
-    file(MAKE_DIRECTORY "${_kconfig_dir}" "${_board_dir}" "${_scrubber_dir}" "${_magic_dir}")
+    file(MAKE_DIRECTORY "${_kconfig_dir}" "${_board_dir}" "${_magic_dir}")
 
     set(_board_srcs
         "${_board_dir}/board_devtable.c"
@@ -343,11 +342,9 @@ function(mini_tree_codegen MODE)
         "${_board_dir}/dt_config_gen.h")
     set(_board_used "${_board_dir}/dt_used_drivers.txt")
     set(_config_h   "${_kconfig_dir}/config.h")
-    set(_scrubber_h "${_scrubber_dir}/system_scrubber_crc_gen.h")
 
     set(MINI_TREE_KCONFIG_GEN_DIR  "${_kconfig_dir}"  PARENT_SCOPE)
     set(MINI_TREE_BOARD_GEN_DIR    "${_board_dir}"    PARENT_SCOPE)
-    set(MINI_TREE_SCRUBBER_GEN_DIR "${_scrubber_dir}" PARENT_SCOPE)
     set(MINI_TREE_BOARD_GEN_SRCS   "${_board_srcs}"   PARENT_SCOPE)
     set(MINI_TREE_MAGIC_DEFINITIONS ""                PARENT_SCOPE)
 
@@ -475,18 +472,9 @@ function(mini_tree_codegen MODE)
         WORKING_DIRECTORY "${MINI_TREE_SOURCE_DIR}"
         VERBATIM)
 
-    # ---- scrubber stub ----
-    add_custom_command(
-        OUTPUT "${_scrubber_h}"
-        COMMAND "${CMAKE_COMMAND}" -E copy_if_different
-                "${MINI_TREE_SOURCE_DIR}/tools/system_scrubber_crc_stub.h" "${_scrubber_h}"
-        DEPENDS "${MINI_TREE_SOURCE_DIR}/tools/system_scrubber_crc_stub.h"
-        COMMENT "Generating system_scrubber_crc_gen.h stub"
-        VERBATIM)
-
     set_source_files_properties(${_board_srcs} PROPERTIES GENERATED TRUE)
     add_custom_target(mini_tree_gen
-        DEPENDS "${_config_h}" ${_board_srcs} ${_board_hdrs} "${_scrubber_h}")
+        DEPENDS "${_config_h}" ${_board_srcs} ${_board_hdrs})
 endfunction()
 
 # ---------------------------------------------------------------------------
@@ -510,27 +498,20 @@ function(mini_tree_common_sources)
         "${MINI_TREE_SOURCE_DIR}/hal/dac/hal_dac.c"
         "${MINI_TREE_SOURCE_DIR}/hal/tim/hal_tim.c"
         "${MINI_TREE_SOURCE_DIR}/hal/amp/hal_amp.c"
-        "${MINI_TREE_SOURCE_DIR}/hal/storage/hal_storage.c"
         "${MINI_TREE_SOURCE_DIR}/hal/system/hal_platform_safety.c"
-        "${MINI_TREE_SOURCE_DIR}/hal/system/hal_sdio.c"
-        "${MINI_TREE_SOURCE_DIR}/hal/system/hal_systick.c"
-        "${MINI_TREE_SOURCE_DIR}/hal/hal_if_dummy.c")
+        "${MINI_TREE_SOURCE_DIR}/hal/system/hal_systick.c")
 
     set(_board
         "${MINI_TREE_SOURCE_DIR}/board/src/board_device.c"
         "${MINI_TREE_SOURCE_DIR}/board/src/dev_lifecycle.c"
         "${MINI_TREE_SOURCE_DIR}/board/src/board_driver.c"
-        "${MINI_TREE_SOURCE_DIR}/board/src/bus.c"
-        "${MINI_TREE_SOURCE_DIR}/board/src/config_store.c"
-        "${MINI_TREE_SOURCE_DIR}/board/src/task_config.c"
-        "${MINI_TREE_SOURCE_DIR}/board/src/task_utils.c")
+        "${MINI_TREE_SOURCE_DIR}/board/src/bus.c")
 
     set(_core
         "${MINI_TREE_SOURCE_DIR}/core/src/mini_backend_bare.c"
         "${MINI_TREE_SOURCE_DIR}/core/src/mini_backend_freertos.c"
         "${MINI_TREE_SOURCE_DIR}/core/src/mini_backend_mini_os.c"
         "${MINI_TREE_SOURCE_DIR}/core/src/mini_backend_rtthread.c"
-        "${MINI_TREE_SOURCE_DIR}/core/src/mini_panic.c"
         "${MINI_TREE_SOURCE_DIR}/core/src/mini_slot.c"
         "${MINI_TREE_SOURCE_DIR}/core/src/mini_time.c"
         "${MINI_TREE_SOURCE_DIR}/core/src/status.c"
@@ -553,7 +534,6 @@ function(mini_tree_common_sources)
         "${MINI_TREE_SOURCE_DIR}/bus/uart/uart_bus.c"
         "${MINI_TREE_SOURCE_DIR}/bus/i2c/i2c_bus.c"
         "${MINI_TREE_SOURCE_DIR}/bus/can/can_bus.c"
-        "${MINI_TREE_SOURCE_DIR}/can_hook/can_hook.c"
         "${MINI_TREE_SOURCE_DIR}/algorithm/buffer/circle_fifo_buffer.c"
         "${MINI_TREE_SOURCE_DIR}/algorithm/buffer/double_buffer.c")
 
@@ -561,15 +541,7 @@ function(mini_tree_common_sources)
     if(MINI_TREE_SYSTEM)
         set(_system
             "${MINI_TREE_SOURCE_DIR}/system/src/system_init.c"
-            "${MINI_TREE_SOURCE_DIR}/system/src/system_wdt.c"
-            "${MINI_TREE_SOURCE_DIR}/system/src/task_manager.c"
             "${MINI_TREE_SOURCE_DIR}/system/src/safe_state.c")
-        if(MINI_TREE_SCRUBBER)
-            list(APPEND _system "${MINI_TREE_SOURCE_DIR}/system/src/system_scrubber.c")
-        endif()
-        if(MINI_TREE_SYSTEM_CMD)
-            list(APPEND _system "${MINI_TREE_SOURCE_DIR}/system/src/system_cmd.cpp")
-        endif()
     endif()
 
     if(MINI_TREE_USB)
@@ -605,13 +577,11 @@ function(mini_tree_includes OUT_VAR)
         "${MINI_TREE_SOURCE_DIR}/algorithm/buffer"
         "${MINI_TREE_SOURCE_DIR}/mini-log/inc"
         "${MINI_TREE_SOURCE_DIR}/bh"
-        "${MINI_TREE_SOURCE_DIR}/can_hook"
         "${MINI_TREE_SOURCE_DIR}/bus/include"
         ${_vfs} ${_bus} ${_hal} ${_drv}
         ${HAL_INCLUDE_DIRS}
         "${MINI_TREE_KCONFIG_GEN_DIR}"
-        "${MINI_TREE_BOARD_GEN_DIR}"
-        "${MINI_TREE_SCRUBBER_GEN_DIR}")
+        "${MINI_TREE_BOARD_GEN_DIR}")
     if(MINI_TREE_USB)
         list(APPEND _dirs "${MINI_TREE_SOURCE_DIR}/hal/usb")
     else()
