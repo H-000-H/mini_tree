@@ -4,7 +4,7 @@
 
 > 把 mini_tree 中间件接到新 SoC / 新板级时，**设备树（DTS/DTSI）相关的全部步骤都收在这篇**，不再分散到 architecture / porting_guide / getting_started 各处。HAL 后端、OS 后端、CMake 总流程见文末"相关文档"。
 >
-> 本文所有示例均对照当前仓库真实机制（`tools/dtc-lite.py`、`board/dtsi/*`、`drivers/bmp280` 等）与当前 API 编写。
+> 本文所有示例均对照当前仓库真实机制（`tools/dts/dtc-lite.py`、`board/dtsi/*`、`drivers/bmp280` 等）与当前 API 编写。
 
 | 项 | 内容 |
 | :--- | :--- |
@@ -16,7 +16,7 @@
 
 ## 1. 为什么用设备树，以及它在这里怎么工作
 
-mini_tree 走 **Linux 式设备树**，但**不依赖内核 dtc**：自研 `tools/dtc-lite.py`（手写词法 + 递归下降解析器）在**编译期**把 `*.dts` / `*.dtsi` 解析成普通 C 静态表（`board_nodes.h`、`dt_config_gen.h`、`board_devtable.c`、`board_probe.c`）。
+mini_tree 走 **Linux 式设备树**，但**不依赖内核 dtc**：自研 `tools/dts/dtc-lite.py`（手写词法 + 递归下降解析器）在**编译期**把 `*.dts` / `*.dtsi` 解析成普通 C 静态表（`board_nodes.h`、`dt_config_gen.h`、`board_devtable.c`、`board_probe.c`）。
 
 关键区别（与 Zephyr 等）：
 
@@ -47,7 +47,7 @@ board/dts/board.dts                ← 板级入口 (/dts-v1/; includes; / { } ;
 CLI（通常 CMake 自动调用，无需手跑）：
 
 ```bash
-python3 tools/dtc-lite.py board/dts/board.dts <build>/generated <driver_dirs...>
+python3 tools/dts/dtc-lite.py board/dts/board.dts <build>/generated <driver_dirs...>
 ```
 
 `driver_dirs` 是各驱动 `.c` 所在目录，dtc-lite 扫描其中的 `DRIVER_REGISTER(...)` 宏来生成 probe 表。
@@ -727,4 +727,4 @@ void App_Led_register(void)
 
 ---
 
-> 本文取代并集中了原先散落在 architecture / getting_started / patterns / service_spec / design_decisions 中的设备树/板级移植片段；示例均按本仓当前 `board/dtsi`、`tools/dtc-lite.py`、`drivers/bmp280` 机制编写。
+> 本文取代并集中了原先散落在 architecture / getting_started / patterns / service_spec / design_decisions 中的设备树/板级移植片段；示例均按本仓当前 `board/dtsi`、`tools/dts/dtc-lite.py`、`drivers/bmp280` 机制编写。

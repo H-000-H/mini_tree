@@ -4,7 +4,7 @@
 
 > All device-tree (DTS/DTSI) porting steps for wiring mini_tree to a new SoC / new board are consolidated here — no longer scattered across architecture / porting_guide / getting_started. For HAL backends, OS backends and the overall CMake flow, see "Related Docs" at the end.
 >
-> Every example below is written against the current repo mechanisms (`tools/dtc-lite.py`, `board/dtsi/*`, `drivers/bmp280`, etc.) and current APIs.
+> Every example below is written against the current repo mechanisms (`tools/dts/dtc-lite.py`, `board/dtsi/*`, `drivers/bmp280`, etc.) and current APIs.
 
 | Item | Content |
 | :--- | :--- |
@@ -16,7 +16,7 @@
 
 ## 1. Why device tree, and how it works here
 
-mini_tree uses a **Linux-style device tree**, but does **not** depend on the kernel `dtc`: the self-authored `tools/dtc-lite.py` (hand-written lexer + recursive-descent parser) parses `*.dts` / `*.dtsi` **at compile time** into plain C static tables (`board_nodes.h`, `dt_config_gen.h`, `board_devtable.c`, `board_probe.c`).
+mini_tree uses a **Linux-style device tree**, but does **not** depend on the kernel `dtc`: the self-authored `tools/dts/dtc-lite.py` (hand-written lexer + recursive-descent parser) parses `*.dts` / `*.dtsi` **at compile time** into plain C static tables (`board_nodes.h`, `dt_config_gen.h`, `board_devtable.c`, `board_probe.c`).
 
 Key differences (vs Zephyr and others):
 
@@ -47,7 +47,7 @@ board/dts/board.dts                ← board entry (/dts-v1/; includes; / { } ; 
 CLI (normally invoked by CMake; no need to run by hand):
 
 ```bash
-python3 tools/dtc-lite.py board/dts/board.dts <build>/generated <driver_dirs...>
+python3 tools/dts/dtc-lite.py board/dts/board.dts <build>/generated <driver_dirs...>
 ```
 
 `driver_dirs` are the driver `.c` directories; dtc-lite scans their `DRIVER_REGISTER(...)` macros to build the probe table.
@@ -723,4 +723,4 @@ void App_Led_register(void)
 - [getting_started.md](getting_started.md) — build & integration
 - [memory_footprint.md](memory_footprint.md) — memory/flash benchmarks (incl. `ERR_SECTION_BASE`)
 
-> This document merges the former `board_devicetree.md` (device-tree pipeline overview) and `porting_guide.md` (porting checklist); their content is incorporated into the sections above. Examples follow the current `board/dtsi`, `tools/dtc-lite.py`, and `drivers/bmp280` mechanisms.
+> This document merges the former `board_devicetree.md` (device-tree pipeline overview) and `porting_guide.md` (porting checklist); their content is incorporated into the sections above. Examples follow the current `board/dtsi`, `tools/dts/dtc-lite.py`, and `drivers/bmp280` mechanisms.

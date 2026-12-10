@@ -11,7 +11,7 @@
 ```sh
 arm-none-eabi-gcc / g++      # 交叉工具链
 cmake >= 3.22
-python3 + kconfiglib         # 库构建期生成 config.h（tools/_vendor 已内置）
+python3 + kconfiglib         # 库构建期生成 config.h（tools/kconfig/_vendor 已内置）
 $HOME/tools/renode/renode    # 或用 RENODE=/path/to/renode 指定
 ```
 

@@ -32,7 +32,7 @@
 | CMake ≥ 3.16 | 构建静态库 | Ninja / Make 均可 |
 | Python 3 | genconfig、dtc-lite、gen_magic_defs、gen_compile_db | — |
 | ~~`lark`~~ | ~~dtc-lite 解析~~ | **已移除**：dtc-lite 改为手写递归下降解析器，只依赖 Python 标准库 |
-| 内置 kconfiglib（`tools/_vendor/`） | menuconfig / guiconfig | 仓库自带，**无需安装**；两种界面见 [tools_guide.md](../tools_guide.md) |
+| 内置 kconfiglib（`tools/kconfig/_vendor/`） | menuconfig / guiconfig | 仓库自带，**无需安装**；两种界面见 [tools_guide.md](../tools_guide.md) |
 | clang-format ≥ 15 / clang-tidy（可选） | 代码风格与命名检查 | 见 [coding_style.md](coding_style.md) |
 | 平台工具链 + SDK | 真机 | **只**链在平台工程，不进中间件公共头 |
 | 主体纯 C | 零第三方 C++ 模板库依赖 | `mini-tree` 主体完全为纯 C；上层或独立 C++ 子模块（如 `lib/sys_cmd`）仅用原生标准库，不拉取 ETL，避免动态容器。 |
@@ -62,7 +62,7 @@ Kconfig 入口按构建后端分两套，共用同一份公共配置树 `Kconfig
 | 文件 | 路径 | 作用 | 谁用 |
 | :--- | :--- | :--- | :--- |
 | `Kconfig.mini_tree` | 仓库根 | 公共配置树（`menu "mini_tree Configuration" ... endmenu`），不含 `mainmenu` | 两套入口各自 `source` |
-| `Kconfig.non_esp` | 仓库根 | 非 ESP 入口：`mainmenu` + `source "Kconfig.mini_tree"`（改名避免被 IDF 组件扫描自动收录，造成与 `Kconfig.projbuild` 双重 source） | `tools/genconfig.py` / `menuconfig.py` / 非 ESP `CMakeLists.txt` |
+| `Kconfig.non_esp` | 仓库根 | 非 ESP 入口：`mainmenu` + `source "Kconfig.mini_tree"`（改名避免被 IDF 组件扫描自动收录，造成与 `Kconfig.projbuild` 双重 source） | `tools/kconfig/genconfig.py` / `menuconfig.py` / 非 ESP `CMakeLists.txt` |
 | `Kconfig.projbuild` | 仓库根 | ESP-IDF 入口：`orsource "Kconfig.mini_tree"`（相对本文件目录），被 IDF confgen 注入顶层 Kconfig 树 | ESP-IDF（`idf.py menuconfig` / `idf.py reconfigure`） |
 
 ESP 路径下，`idf.py menuconfig` 即可在顶层菜单看到 "mini_tree Configuration" 子菜单，所有 `OS_*` / `SYSTEM_*` / `EVENT_BUS` 等开关经 IDF 的 `depends on` / `default` / `range` 正确求值后写入 `sdkconfig.h`，无需再手编 `.config`。
@@ -71,7 +71,7 @@ ESP 路径下，`idf.py menuconfig` 即可在顶层菜单看到 "mini_tree Confi
 
 ```bash
 cd path/to/mini_tree
-python3 tools/genconfig.py Kconfig build/generated/kconfig/mini_tree --config .config
+python3 tools/kconfig/genconfig.py Kconfig build/generated/kconfig/mini_tree --config .config
 ```
 
 根 `CMakeLists.txt` 在配置阶段也会调用同等逻辑（ESP 路径不调用 genconfig，改由 IDF 的 `sdkconfig.h` 注入 `CONFIG_*`）。
@@ -228,7 +228,7 @@ int main(void)
 1. 用编辑器打开 **mini_tree 仓库根**（不要只开子文件夹）。
 2. 确认存在根目录 `compile_flags.txt`，**删除**任何子目录里的 `compile_flags.txt`。
 3. 魔数在配置期以 `-DMINI_IOTCAL_MAGIC_*` 注入；配置完成后重新生成 `compile_commands.json`，clangd 即可识别。
-4. 需要 `compile_commands.json` 时，在 mini_tree 根运行 `python3 tools/gen_compile_db.py` 生成（覆盖 `.c/.cpp` 与 `.h/.hpp` 头文件条目，父项目 configure 也不会覆盖）。
+4. 需要 `compile_commands.json` 时，在 mini_tree 根运行 `python3 tools/gen/gen_compile_db.py` 生成（覆盖 `.c/.cpp` 与 `.h/.hpp` 头文件条目，父项目 configure 也不会覆盖）。
 5. 命令面板：`Clangd: Restart language server`。
 
 无真机构建时，靠 `ide/stubs/` 里的 `config.h`、`board_nodes.h` 等占位头消除红线。积木策略见 [ecosystem.md](ecosystem.md)。

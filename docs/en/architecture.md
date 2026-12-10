@@ -164,9 +164,9 @@ Publish/subscribe in `core`; module switch `CONFIG_EVENT_BUS` (off by default, d
 
 | Input | Tool | Output Directory (Typical) |
 | :--- | :--- | :--- |
-| `Kconfig` + `.config` | `tools/genconfig.py` | `generated/kconfig/mini_tree/config.h` |
-| `DTS` + `DTSI` + `VENDOR_INC_*` (registration args) | `tools/dtc-lite.py` | `generated/board/mini_tree/*` |
-| root `compile_flags.txt` | `tools/gen_compile_db.py` | `compile_commands.json` (including header entries) |
+| `Kconfig` + `.config` | `tools/kconfig/genconfig.py` | `generated/kconfig/mini_tree/config.h` |
+| `DTS` + `DTSI` + `VENDOR_INC_*` (registration args) | `tools/dts/dtc-lite.py` | `generated/board/mini_tree/*` |
+| root `compile_flags.txt` | `tools/gen/gen_compile_db.py` | `compile_commands.json` (including header entries) |
 
 Kconfig menus: Platform, Multi-core/AMP, the unified interface, Spinlock, System Log, System Runtime (`SYSTEM` master switch), Components (USB), Command Dispatcher (`sys_cmd`), Bootloader/OTA, Board Features (WDT, etc.), Runtime Capacity (`EVENT_BUS` master switch + capacity), Compiler, Build.
 

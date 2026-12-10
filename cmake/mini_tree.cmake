@@ -13,7 +13,7 @@ get_filename_component(MINI_TREE_SOURCE_DIR "${CMAKE_CURRENT_LIST_DIR}/.." ABSOL
 # Set it before configuring to override, e.g. -DMINI_TREE_DEPS_DIR=~/deps.
 set(MINI_TREE_DEPS_DIR "" CACHE PATH "Root for URL-based LIB dependencies")
 
-# Resolve a Python 3 interpreter for tools/fetch_deps.py.
+# Resolve a Python 3 interpreter for tools/deps/fetch_deps.py.
 function(_mini_tree_python out_var)
     if(Python3_EXECUTABLE)
         set(${out_var} "${Python3_EXECUTABLE}" PARENT_SCOPE)
@@ -50,7 +50,7 @@ function(_mini_tree_fetch_dep out_dir)
 
     _mini_tree_python(_py)
     execute_process(
-        COMMAND "${_py}" "${MINI_TREE_SOURCE_DIR}/tools/fetch_deps.py"
+        COMMAND "${_py}" "${MINI_TREE_SOURCE_DIR}/tools/deps/fetch_deps.py"
                 "${FETCH_URL}" --name "${FETCH_NAME}" --dest "${_dest}"
         RESULT_VARIABLE _rc
         OUTPUT_VARIABLE _stdout
@@ -114,7 +114,7 @@ function(mini_tree_register)
     # LIB is a flat <name> <path> pair list, e.g.
     #   mini_tree_register(LIB freertos /path/to/FreeRTOS-Kernel
     #                      LIB cjson    https://github.com/example/cJSON.git)
-    # A git URL is cloned by tools/fetch_deps.py into MINI_TREE_DEPS_DIR
+    # A git URL is cloned by tools/deps/fetch_deps.py into MINI_TREE_DEPS_DIR
     # (default: <calling-project>/lib); <url>#<ref> selects a branch/tag/commit.
     set(_libs ${REG_LIB})
     list(LENGTH _libs _lib_count)
@@ -357,7 +357,7 @@ function(mini_tree_codegen MODE)
     # MINI_MAGIC_REGISTER -> MINI_IOTCAL_MAGIC_* compile definitions (configure time).
     set(_magic_file "${_magic_dir}/mini_magic_defs.cmake")
     execute_process(
-        COMMAND "${Python3_EXECUTABLE}" "${MINI_TREE_SOURCE_DIR}/tools/gen_magic_defs.py"
+        COMMAND "${Python3_EXECUTABLE}" "${MINI_TREE_SOURCE_DIR}/tools/gen/gen_magic_defs.py"
                 ${MINI_TREE_SCAN_DIRS} ${MINI_TREE_SCAN_FILES}
                 --root "${MINI_TREE_SOURCE_DIR}"
                 --output "${_magic_file}"
@@ -387,13 +387,13 @@ function(mini_tree_codegen MODE)
         add_custom_command(
             OUTPUT "${_config_h}"
             COMMAND "${CMAKE_COMMAND}" -E make_directory "${_kconfig_dir}"
-            COMMAND "${Python3_EXECUTABLE}" "${MINI_TREE_SOURCE_DIR}/tools/genconfig.py"
+            COMMAND "${Python3_EXECUTABLE}" "${MINI_TREE_SOURCE_DIR}/tools/kconfig/genconfig.py"
                     "${MINI_TREE_SOURCE_DIR}/Kconfig.non_esp" "${_kconfig_dir}"
                     --config "${KCONFIG_DOT}" ${_genconfig_os_args}
             DEPENDS
                 "${MINI_TREE_SOURCE_DIR}/Kconfig.non_esp"
                 "${MINI_TREE_SOURCE_DIR}/Kconfig.mini_tree"
-                "${MINI_TREE_SOURCE_DIR}/tools/genconfig.py"
+                "${MINI_TREE_SOURCE_DIR}/tools/kconfig/genconfig.py"
                 "${KCONFIG_DOT}"
             COMMENT "Generating mini_tree config.h"
             WORKING_DIRECTORY "${MINI_TREE_SOURCE_DIR}"
@@ -451,17 +451,17 @@ function(mini_tree_codegen MODE)
         endif()
     endforeach()
 
-    file(GLOB _dtc_py "${MINI_TREE_SOURCE_DIR}/tools/dtc_lite/*.py")
+    file(GLOB _dtc_py "${MINI_TREE_SOURCE_DIR}/tools/dts/dtc_lite/*.py")
     file(GLOB_RECURSE _bindings "${MINI_TREE_BINDINGS_DIR}/*.h")
 
     add_custom_command(
         OUTPUT ${_board_srcs} ${_board_hdrs} "${_board_used}"
         COMMAND "${CMAKE_COMMAND}" -E make_directory "${_board_dir}"
-        COMMAND "${Python3_EXECUTABLE}" "${MINI_TREE_SOURCE_DIR}/tools/dtc-lite.py"
+        COMMAND "${Python3_EXECUTABLE}" "${MINI_TREE_SOURCE_DIR}/tools/dts/dtc-lite.py"
                 "${MINI_TREE_DTS}" "${_board_dir}" ${_dtc_args}
                 --include-file "${_dtc_inc_file}" ${_scan_args}
         DEPENDS
-            "${MINI_TREE_SOURCE_DIR}/tools/dtc-lite.py"
+            "${MINI_TREE_SOURCE_DIR}/tools/dts/dtc-lite.py"
             ${_dtc_py}
             "${_dtc_inc_file}"
             ${MINI_TREE_DTS_FILES}

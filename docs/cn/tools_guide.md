@@ -1,5 +1,8 @@
 # mini_tree 构建工具
 
+> **统一入口**: `python3 tools/build_tools.py --help` 列出全部工具；子命令原样透传参数
+> （如 `python3 tools/build_tools.py dts --help`）。下面各节仍可直接调用对应脚本。
+
 > `dtc-lite`、`gen_compile_db`、`genconfig`、`menuconfig` 的用法与模块说明。
 > Usage and module notes for `dtc-lite`, `gen_compile_db`, `genconfig`, and `menuconfig`.
 
@@ -22,7 +25,7 @@ MCU **编译期** DeviceTree 编译器：把板级 DTS 变成 C 头/源，并扫
 A **compile-time** DeviceTree compiler for MCUs: turns a board DTS into C headers/sources and scans for `DRIVER_REGISTER`.
 
 ```bash
-python3 tools/dtc-lite.py <board.dts> <output_dir> [driver_source_dirs...] [-I <include_dir> ...] [-D NAME[=VALUE] ...]
+python3 tools/dts/dtc-lite.py <board.dts> <output_dir> [driver_source_dirs...] [-I <include_dir> ...] [-D NAME[=VALUE] ...]
 ```
 
 `-I <dir>` 追加厂商头搜索目录（供 dtc 经 cpp 展开 `#include <dt-bindings/...>` 与芯片宏）；`-D NAME[=VALUE]` 追加预处理宏定义。二者与根 `CMakeLists.txt` 传入的 `VENDOR_INC_DIRS` / `VENDOR_DEFINES` 对应。
@@ -32,7 +35,7 @@ python3 tools/dtc-lite.py <board.dts> <output_dir> [driver_source_dirs...] [-I <
 **无第三方依赖**：`dtc_lite` 自带手写递归下降解析器，只用 Python 标准库（`re` / `typing` / `pathlib`）。
 历史上依赖的 `lark` 已移除，无需 `pip install`。
 
-### 包结构（`tools/dtc_lite/`）/ Package Layout (`tools/dtc_lite/`)
+### 包结构（`tools/dts/dtc_lite/`）/ Package Layout (`tools/dts/dtc_lite/`)
 
 | 模块 / Module | 职责 / Responsibility |
 | :--- | :--- |
@@ -55,7 +58,7 @@ python3 tools/dtc-lite.py <board.dts> <output_dir> [driver_source_dirs...] [-I <
 冲突自动消解；不生成头文件。
 
 ```bash
-python3 tools/gen_magic_defs.py vfs drivers --root . --output build/generated/magic/mini_magic_defs.cmake
+python3 tools/gen/gen_magic_defs.py vfs drivers --root . --output build/generated/magic/mini_magic_defs.cmake
 ```
 See [driver_guide.md](../driver_guide.md) for the authoring contract.
 
@@ -65,8 +68,8 @@ See [driver_guide.md](../driver_guide.md) for the authoring contract.
 Generates `compile_commands.json` from the root `compile_flags.txt` (**including header entries**) for clangd / clang-tidy indexing.
 
 ```bash
-python3 tools/gen_compile_db.py            # 在 mini_tree 根目录生成 / generate at the mini_tree root
-python3 tools/gen_compile_db.py --clean    # 删除已生成的 compile_commands.json / remove the generated compile_commands.json
+python3 tools/gen/gen_compile_db.py            # 在 mini_tree 根目录生成 / generate at the mini_tree root
+python3 tools/gen/gen_compile_db.py --clean    # 删除已生成的 compile_commands.json / remove the generated compile_commands.json
 ```
 
 场景：mini_tree 作为子模块嵌入父项目时，父项目的 `compile_commands.json` 会覆盖本仓的 `compile_flags.txt`，导致 `hal/bus/vfs` 头文件找不到；本脚本在仓库根就近生成，clangd 优先使用它，无需父项目 configure 即可获得完整索引。
@@ -75,7 +78,7 @@ Use case: when mini_tree is embedded as a submodule, the parent's `compile_comma
 ## 3. genconfig.py / genconfig.py
 
 ```bash
-python3 tools/genconfig.py Kconfig <output_dir> --config .config
+python3 tools/kconfig/genconfig.py Kconfig <output_dir> --config .config
 ```
 
 把 Kconfig 符号写成 `#define CONFIG_*` 的 `config.h`。需本机可用的 `kconfiglib`（或项目使用的兼容包）。
@@ -84,8 +87,8 @@ Writes Kconfig symbols into a `config.h` of `#define CONFIG_*` lines. Needs a us
 ## 4. menuconfig.py / menuconfig.py
 
 ```bash
-python tools/menuconfig.py                          # 终端全屏界面 (curses TUI, 同内核 make menuconfig)
-python tools/_vendor/guiconfig.py Kconfig.non_esp   # 独立图形窗口 (Tkinter GUI, 同内核 make xconfig)
+python tools/kconfig/menuconfig.py                          # 终端全屏界面 (curses TUI, 同内核 make menuconfig)
+python tools/kconfig/_vendor/guiconfig.py Kconfig.non_esp   # 独立图形窗口 (Tkinter GUI, 同内核 make xconfig)
 ```
 
 Kconfig 配置工具：交互式浏览/修改 `.config` 并保存，供 genconfig 消费。
@@ -93,23 +96,23 @@ A Kconfig configurator: interactively browse/edit `.config` and save it for genc
 
 ### 零依赖
 
-两种界面都由仓库内置的 **官方 kconfiglib**（`tools/_vendor/`，ISC 许可，见 [../../tools/_vendor/README.md](../../tools/_vendor/README.md)）提供，**无需安装任何系统级 kconfig 包**，也不依赖 ESP-IDF 的 `esp_idf_kconfig`。GUI 仅需 Python 标准库 `tkinter`（Windows 官方安装器自带；Linux 需 `python3-tk`）。
+两种界面都由仓库内置的 **官方 kconfiglib**（`tools/kconfig/_vendor/`，ISC 许可，见 [../../tools/kconfig/_vendor/README.md](../../tools/kconfig/_vendor/README.md)）提供，**无需安装任何系统级 kconfig 包**，也不依赖 ESP-IDF 的 `esp_idf_kconfig`。GUI 仅需 Python 标准库 `tkinter`（Windows 官方安装器自带；Linux 需 `python3-tk`）。
 
 两种界面共享解析器与同一套 Kconfig 语法：
 - TUI：`from menuconfig import menuconfig` → `menuconfig(kconf)`
 - GUI：`from guiconfig import menuconfig` → `menuconfig(kconf)`
 
-> 备注 / Note：`tools/menuconfig.py` 是 **TUI 启动器**，本身不是图形界面 —— 它把 `tools/_vendor` 前置到 `sys.path`、固定顶层 `Kconfig.non_esp` 与 `.config`，再转调上游 kconfiglib 的 `menuconfig`。
+> 备注 / Note：`tools/kconfig/menuconfig.py` 是 **TUI 启动器**，本身不是图形界面 —— 它把 `tools/kconfig/_vendor` 前置到 `sys.path`、固定顶层 `Kconfig.non_esp` 与 `.config`，再转调上游 kconfiglib 的 `menuconfig`。
 
 ### GUI 用法 / GUI usage
 
-本仓只提供 TUI 启动器，**没有 GUI 启动器**：GUI 直接运行随仓的上游脚本即可。`tools/_vendor/guiconfig.py` 自身可执行（`tools/_vendor` 自动进入 `sys.path`），而顶层 `Kconfig.non_esp` 用的是 `rsource`，与 CWD 无关；`.config` 默认落在 CWD（可用 `KCONFIG_CONFIG` 指定）：
+`tools/kconfig/guiconfig.py` 是 **GUI 启动器**：同样把 `tools/kconfig/_vendor` 前置到 `sys.path`，固定顶层 `Kconfig.non_esp`，`.config` 默认读写仓库根（可用 `KCONFIG_CONFIG` 覆盖）：
 
 ```bash
-python tools/_vendor/guiconfig.py Kconfig.non_esp   # 从仓库根运行, 读写 ./.config
+python tools/kconfig/guiconfig.py    # 从仓库根运行
 ```
 
-`tools/_vendor/` 下的 `kconfiglib.py` / `menuconfig.py` / `guiconfig.py` 与上游保持同步、不做修改（见 `tools/_vendor/README.md` 清单）。
+`tools/kconfig/_vendor/` 下的 `kconfiglib.py` / `menuconfig.py` / `guiconfig.py` 与上游保持同步、不做修改（见 `tools/kconfig/_vendor/README.md` 清单）。
 
 ## 5. 与 CMake 的关系
 

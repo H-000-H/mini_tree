@@ -2,8 +2,8 @@
 """gen_compile_db.py — 从 compile_flags.txt 生成 compile_commands.json（IDE 索引用）。
 
 用法：
-    python tools/gen_compile_db.py          # 在 mini_tree 根目录生成
-    python tools/gen_compile_db.py --clean  # 删除已生成的 compile_commands.json
+    python tools/gen/gen_compile_db.py          # 在 mini_tree 根目录生成
+    python tools/gen/gen_compile_db.py --clean  # 删除已生成的 compile_commands.json
 
 场景：
     mini_tree 作为子模块嵌入父项目时，父项目的 compile_commands.json 会覆盖
@@ -26,7 +26,7 @@ import json
 import sys
 from pathlib import Path
 
-_ROOT = Path(__file__).resolve().parent.parent
+_ROOT = Path(__file__).resolve().parent.parent.parent
 _FLAGS_FILE = _ROOT / "compile_flags.txt"
 _OUTPUT = _ROOT / "compile_commands.json"
 

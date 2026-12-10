@@ -85,9 +85,9 @@
 
 | 路径 | 说明 |
 | :--- | :--- |
-| `tools/dtc-lite.py` · `tools/dtc_lite/` | 设备树编译器包 |
-| `tools/genconfig.py` | Kconfig → `config.h` |
-| `tools/gen_magic_defs.py` | 扫描 `MINI_MAGIC_REGISTER` → `-DMINI_IOTCAL_MAGIC_*` |
+| `tools/dts/dtc-lite.py` · `tools/dts/dtc_lite/` | 设备树编译器包 |
+| `tools/kconfig/genconfig.py` | Kconfig → `config.h` |
+| `tools/gen/gen_magic_defs.py` | 扫描 `MINI_MAGIC_REGISTER` → `-DMINI_IOTCAL_MAGIC_*` |
 | `ide/stubs/` | clangd 生成头占位 |
 | `drivers/<chip>/` | 产品驱动共 **39 个**（`include/` + `src/`，`DRIVER_REGISTER` + dtc-lite 编译期 probe）；例 `w25qxx`、`st7789`、`ssd1306`…；**无**旧 `drivers/flash` |
 | `vfs/can/vfs-can.{c,h}` | CAN VFS（`can_hook` 调用点；声明与弱实现在 `hal/can/hal_can.{h,c}`，见 [can_hook.md](can_hook.md)） |

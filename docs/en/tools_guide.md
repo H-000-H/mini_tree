@@ -1,5 +1,9 @@
 # mini_tree Build Tools
 
+> **Unified entry**: `python3 tools/build_tools.py --help` lists every tool; subcommands pass
+> arguments through unchanged (e.g. `python3 tools/build_tools.py dts --help`). Sections below
+> still work by invoking each script directly.
+
 | 项 / Item | 内容 / Content |
 | :--- | :--- |
 | **读者 / Audience** | 集成构建或改工具链的人 / People integrating builds or changing the toolchain |
@@ -12,7 +16,7 @@
 ## 1. dtc-lite / dtc-lite
 
 ```bash
-python3 tools/dtc-lite.py <board.dts> <output_dir> [driver_source_dirs...] [-I <include_dir> ...] [-D NAME[=VALUE] ...]
+python3 tools/dts/dtc-lite.py <board.dts> <output_dir> [driver_source_dirs...] [-I <include_dir> ...] [-D NAME[=VALUE] ...]
 ```
 
 ### Dependency
@@ -20,7 +24,7 @@ python3 tools/dtc-lite.py <board.dts> <output_dir> [driver_source_dirs...] [-I <
 **No third-party dependencies**: `dtc_lite` ships a hand-written recursive-descent parser and only
 uses the Python stdlib (`re` / `typing` / `pathlib`). The historical `lark` requirement is gone.
 
-### 包结构（`tools/dtc_lite/`）/ Package Layout (`tools/dtc_lite/`)
+### 包结构（`tools/dts/dtc_lite/`）/ Package Layout (`tools/dts/dtc_lite/`)
 
 | 模块 / Module | 职责 / Responsibility |
 | :--- | :--- |
@@ -44,43 +48,43 @@ ASCII path fold as high bits and the group number as the low byte; conflicts are
 No generated header is written.
 
 ```bash
-python3 tools/gen_magic_defs.py vfs drivers --root . --output build/generated/magic/mini_magic_defs.cmake
+python3 tools/gen/gen_magic_defs.py vfs drivers --root . --output build/generated/magic/mini_magic_defs.cmake
 ```
 
 ---
 ## 2. gen_compile_db.py / gen_compile_db.py
 
 ```bash
-python3 tools/gen_compile_db.py            # 在 mini_tree 根目录生成 / generate at the mini_tree root
-python3 tools/gen_compile_db.py --clean    # 删除已生成的 compile_commands.json / remove the generated compile_commands.json
+python3 tools/gen/gen_compile_db.py            # 在 mini_tree 根目录生成 / generate at the mini_tree root
+python3 tools/gen/gen_compile_db.py --clean    # 删除已生成的 compile_commands.json / remove the generated compile_commands.json
 ```
 
 ---
 ## 3. genconfig.py / genconfig.py
 
 ```bash
-python3 tools/genconfig.py Kconfig <output_dir> --config .config
+python3 tools/kconfig/genconfig.py Kconfig <output_dir> --config .config
 ```
 
 ---
 ## 4. menuconfig.py / menuconfig.py
 
 ```bash
-python tools/menuconfig.py                          # terminal full-screen UI (curses TUI, like `make menuconfig`)
-python tools/_vendor/guiconfig.py Kconfig.non_esp   # standalone GUI window (Tkinter, like `make xconfig`)
+python tools/kconfig/menuconfig.py                          # terminal full-screen UI (curses TUI, like `make menuconfig`)
+python tools/kconfig/_vendor/guiconfig.py Kconfig.non_esp   # standalone GUI window (Tkinter, like `make xconfig`)
 ```
 
 ### No Dependency
 
-Both UIs come from the vendored upstream **kconfiglib** under `tools/_vendor/` (ISC license, see [../../tools/_vendor/README.md](../../tools/_vendor/README.md)) — no system-level kconfig package and no ESP-IDF `esp_idf_kconfig` required. The GUI additionally needs only the stdlib `tkinter` (bundled with the official Windows installer; `python3-tk` on Linux).
+Both UIs come from the vendored upstream **kconfiglib** under `tools/kconfig/_vendor/` (ISC license, see [../../tools/kconfig/_vendor/README.md](../../tools/kconfig/_vendor/README.md)) — no system-level kconfig package and no ESP-IDF `esp_idf_kconfig` required. The GUI additionally needs only the stdlib `tkinter` (bundled with the official Windows installer; `python3-tk` on Linux).
 
-`tools/menuconfig.py` is the **TUI launcher**: it prepends `tools/_vendor` to `sys.path`, pins the top-level `Kconfig.non_esp` and `.config`, then calls upstream `menuconfig`. This branch ships **no GUI launcher** — run the upstream script directly. `tools/_vendor/guiconfig.py` is executable as-is (`tools/_vendor` lands on `sys.path`) and the top-level `Kconfig.non_esp` uses `rsource`, so the CWD does not matter; `.config` is written to the CWD by default (`KCONFIG_CONFIG` overrides it):
+`tools/kconfig/menuconfig.py` is the **TUI launcher**: it prepends `tools/kconfig/_vendor` to `sys.path`, pins the top-level `Kconfig.non_esp` and `.config`, then calls upstream `menuconfig`. `tools/kconfig/guiconfig.py` is the **GUI launcher** with the same setup (`.config` defaults to the repo root; `KCONFIG_CONFIG` overrides it):
 
 ```bash
-python tools/_vendor/guiconfig.py Kconfig.non_esp   # run from the repo root; reads/writes ./.config
+python tools/kconfig/guiconfig.py    # run from the repo root
 ```
 
-The `kconfiglib.py` / `menuconfig.py` / `guiconfig.py` under `tools/_vendor/` stay in sync with upstream and are unmodified (see the manifest in `tools/_vendor/README.md`).
+The `kconfiglib.py` / `menuconfig.py` / `guiconfig.py` under `tools/kconfig/_vendor/` stay in sync with upstream and are unmodified (see the manifest in `tools/kconfig/_vendor/README.md`).
 
 
 

@@ -2,7 +2,7 @@
 """mini_tree Kconfig 图形化配置工具 — 依赖 kconfiglib。
 
 用法:
-  python tools/menuconfig.py
+  python tools/kconfig/menuconfig.py
 """
 
 from __future__ import annotations
@@ -11,12 +11,12 @@ import os
 import sys
 from pathlib import Path
 
-import _vendor_loader  # tools/ 下的共享加载器 (sys.path[0] 指向 tools/)
+import _vendor_loader  # tools/kconfig 下的共享加载器 (sys.path[0] 指向脚本目录)
 
 
-KCONFIG_DIR: Path = Path(__file__).resolve().parent.parent  # mini_tree 根
+KCONFIG_DIR: Path = Path(__file__).resolve().parent.parent.parent  # mini_tree 根
 KCONFIG_PATH: Path = KCONFIG_DIR / "Kconfig.non_esp"
-KCONFIG_TOOLS_DIR: Path = Path(__file__).resolve().parent  # tools/
+KCONFIG_TOOLS_DIR: Path = Path(__file__).resolve().parent  # tools/kconfig/
 
 
 def main() -> int:
@@ -40,7 +40,7 @@ def main() -> int:
         import curses  # noqa: F401
     except ImportError:
         print("[menuconfig] 错误: 当前 Python 缺少 curses 模块, 文本菜单无法启动。")
-        print("[menuconfig] Windows 上请改用 Tk 图形版:  py -3 tools/guiconfig.py")
+        print("[menuconfig] Windows 上请改用 Tk 图形版:  py -3 tools/kconfig/guiconfig.py")
         print("[menuconfig] 或自行安装: pip install windows-curses (注意版本兼容性)")
         return 1
 
@@ -49,8 +49,8 @@ def main() -> int:
     os.environ.setdefault("KCONFIG_CONFIG", str(KCONFIG_DIR / ".config"))
 
     kconf: Kconfig = Kconfig(filename=str(KCONFIG_PATH), warn=False)
-    # 将本脚本所在目录移出 sys.path, 防止 tools/menuconfig.py 遮蔽
-    # kconfiglib 自带的 menuconfig 顶层模块 (python3 tools/menuconfig.py 时
+    # 将本脚本所在目录移出 sys.path, 防止 tools/kconfig/menuconfig.py 遮蔽
+    # kconfiglib 自带的 menuconfig 顶层模块 (python3 tools/kconfig/menuconfig.py 时
     # sys.path[0] 指向 tools/, 同名模块会先被找到).
     sys.path = [
         p for p in sys.path

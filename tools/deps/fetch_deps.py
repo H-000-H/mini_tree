@@ -4,17 +4,17 @@
 不依赖 CMake FetchContent：由本脚本自己 clone，失败会给出明确错误，已存在则跳过。
 
 用法：
-    python3 tools/fetch_deps.py <url> [<url> ...] [选项]
+    python3 tools/deps/fetch_deps.py <url> [<url> ...] [选项]
 
     # 默认放到当前工作目录的 lib/<name> 下
-    python3 tools/fetch_deps.py https://github.com/FreeRTOS/FreeRTOS-Kernel.git
+    python3 tools/deps/fetch_deps.py https://github.com/FreeRTOS/FreeRTOS-Kernel.git
 
     # 指定位置（Linux 可写 ~/deps、/opt/deps；Windows 可写 D:/deps）
-    python3 tools/fetch_deps.py https://github.com/... --dest ~/deps
+    python3 tools/deps/fetch_deps.py https://github.com/... --dest ~/deps
 
     # 指定分支 / 标签 / commit
-    python3 tools/fetch_deps.py https://github.com/... --ref v1.2.3
-    python3 tools/fetch_deps.py https://github.com/.../archive.git#v1.2.3
+    python3 tools/deps/fetch_deps.py https://github.com/... --ref v1.2.3
+    python3 tools/deps/fetch_deps.py https://github.com/.../archive.git#v1.2.3
 
 选项：
     --dest DIR   源码根目录；默认 <当前目录>/lib

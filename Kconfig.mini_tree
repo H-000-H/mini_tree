@@ -1,6 +1,6 @@
 # mini_tree Kconfig — 公共配置树 (ESP / 非 ESP 共用)
 # 本文件不包含 mainmenu; 由根 Kconfig (非 ESP) 或 Kconfig.projbuild (ESP-IDF) source 进去。
-# 编辑 .config 或运行 tools/menuconfig.py
+# 编辑 .config 或运行 tools/kconfig/menuconfig.py
 
 menu "mini_tree Configuration"
 

@@ -65,7 +65,7 @@ CMake：`mini_tree_register` 的 `DTS` / `DTSI`；厂商头搜索：`VENDOR_INC_
 ## 2. dtc-lite 流水线
 
 ```bash
-python3 tools/dtc-lite.py <board.dts> <out_dir> \
+python3 tools/dts/dtc-lite.py <board.dts> <out_dir> \
   vfs/spi vfs/uart … drivers/w25qxx … \
   -I <vendor_include_dir> … -D <NAME[=VALUE]> …
 ```
@@ -124,7 +124,7 @@ dtc-lite 把它们收进静态表；**运行期不再 `strcmp` 匹配驱动名**
 
 - `MINI_MAGIC_REGISTER(NAME)`：组内号从 0 向上自动分配；
 - `MINI_MAGIC_REGISTER(NAME, GROUP)`：显式指定组内号（占魔数低字节）；
-- 宏展开为 `MINI_IOTCAL_MAGIC_<NAME>`；真实数值在 CMake configure 期由 `tools/gen_magic_defs.py` 按注册点文件路径（ASCII 折叠，占高位）+ 组内号（低字节）生成，冲突自动消解，并以 `-DMINI_IOTCAL_MAGIC_<NAME>=<value>` 注入，不需要生成头文件；
+- 宏展开为 `MINI_IOTCAL_MAGIC_<NAME>`；真实数值在 CMake configure 期由 `tools/gen/gen_magic_defs.py` 按注册点文件路径（ASCII 折叠，占高位）+ 组内号（低字节）生成，冲突自动消解，并以 `-DMINI_IOTCAL_MAGIC_<NAME>=<value>` 注入，不需要生成头文件；
 - 外部工程在 `add_subdirectory(mini_tree)` **之前**用同一个函数注册设备树与扫描目录：
 
 ```cmake

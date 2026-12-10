@@ -27,7 +27,7 @@
 | 术语 | 含义 | 主要落点 |
 | :--- | :--- | :--- |
 | **DTS / DTSI** | Linux 风格设备树源文件 | 平台 `board/dts`、`board/dtsi`；中间件默认占位 `board/dts/board.dts` |
-| **dtc-lite** | 编译期设备树编译器 | `tools/dtc-lite.py`、`tools/dtc_lite/` |
+| **dtc-lite** | 编译期设备树编译器 | `tools/dts/dtc-lite.py`、`tools/dts/dtc_lite/` |
 | **dt-bindings** | 仅 `#define` 的共享常量 | `board/dt-bindings/` |
 | **DRIVER_REGISTER** | 驱动注册宏 → 静态 probe/remove 符号 | `board/include/driver.h` |
 | **probe 表** | dtc-lite 生成的函数指针表 | `board_probe.c` / `board_devtable.*` |

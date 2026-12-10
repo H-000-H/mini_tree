@@ -67,7 +67,7 @@ set(MINI_TREE_OS_SOURCE "${_os_source}")
 # Resolve default values (and select() results) before any Kconfig switch is read.
 execute_process(
     COMMAND "${CMAKE_COMMAND}" -E make_directory "${MINI_TREE_KCONFIG_GEN_DIR}"
-    COMMAND "${Python3_EXECUTABLE}" "${MINI_TREE_ROOT}/tools/genconfig.py"
+    COMMAND "${Python3_EXECUTABLE}" "${MINI_TREE_ROOT}/tools/kconfig/genconfig.py"
             "${MINI_TREE_ROOT}/Kconfig.non_esp" "${MINI_TREE_KCONFIG_GEN_DIR}"
             --config "${KCONFIG_DOT}" --os "${MINI_TREE_OS_GENCONFIG}"
     WORKING_DIRECTORY "${MINI_TREE_ROOT}"

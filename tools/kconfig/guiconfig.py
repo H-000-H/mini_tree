@@ -5,7 +5,7 @@
 -----------------------
 - `menuconfig.py` 是**文本 TUI**，依赖标准库 `curses`；Windows 上需额外安装
 用法:
-  py -3 tools/guiconfig.py
+  py -3 tools/kconfig/guiconfig.py
 
 保存路径同样由 KCONFIG_CONFIG 决定，默认写到仓库根的 .config。
 """
@@ -16,12 +16,12 @@ import os
 import sys
 from pathlib import Path
 
-import _vendor_loader  # tools/ 下的共享加载器 (sys.path[0] 指向 tools/)
+import _vendor_loader  # tools/kconfig 下的共享加载器 (sys.path[0] 指向脚本目录)
 
 
-KCONFIG_DIR: Path = Path(__file__).resolve().parent.parent  # mini_tree 根
+KCONFIG_DIR: Path = Path(__file__).resolve().parent.parent.parent  # mini_tree 根
 KCONFIG_PATH: Path = KCONFIG_DIR / "Kconfig.non_esp"
-KCONFIG_TOOLS_DIR: Path = Path(__file__).resolve().parent  # tools/
+KCONFIG_TOOLS_DIR: Path = Path(__file__).resolve().parent  # tools/kconfig/
 
 
 def main() -> int:
@@ -30,7 +30,7 @@ def main() -> int:
     try:
         from kconfiglib import Kconfig
     except ImportError:
-        print("[guiconfig] 错误: 未找到 kconfiglib (tools/_vendor 缺失?)")
+        print("[guiconfig] 错误: 未找到 kconfiglib (tools/kconfig/_vendor 缺失?)")
         return 1
 
     if not KCONFIG_PATH.exists():

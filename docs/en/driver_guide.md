@@ -65,7 +65,7 @@ Product drivers and ESP wiring: see [getting_started.md](getting_started.md) §4
 ## 2. dtc-lite Pipeline
 
 ```bash
-python3 tools/dtc-lite.py <board.dts> <out_dir> \
+python3 tools/dts/dtc-lite.py <board.dts> <out_dir> \
   vfs/spi vfs/uart … drivers/w25qxx … \
   -I <vendor_include_dir> … -D <NAME[=VALUE]> …
 ```
@@ -124,7 +124,7 @@ Module headers declare their ioctl command base with a registration macro instea
 
 - `MINI_MAGIC_REGISTER(NAME)` — group number auto-assigned from 0 upward.
 - `MINI_MAGIC_REGISTER(NAME, GROUP)` — explicit group number (low byte of the magic).
-- The macro expands to `MINI_IOTCAL_MAGIC_<NAME>`; the real value is generated at CMake configure time by `tools/gen_magic_defs.py` from the registration site's file path (ASCII fold, high bits) plus the group number (low byte). Conflicts are resolved automatically; the result is injected as `-DMINI_IOTCAL_MAGIC_<NAME>=<value>`, so no generated header is needed.
+- The macro expands to `MINI_IOTCAL_MAGIC_<NAME>`; the real value is generated at CMake configure time by `tools/gen/gen_magic_defs.py` from the registration site's file path (ASCII fold, high bits) plus the group number (low byte). Conflicts are resolved automatically; the result is injected as `-DMINI_IOTCAL_MAGIC_<NAME>=<value>`, so no generated header is needed.
 - External projects register their device tree and scan roots **before** `add_subdirectory(mini_tree)` with the same function:
 
 ```cmake

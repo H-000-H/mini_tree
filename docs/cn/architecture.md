@@ -164,9 +164,9 @@ device_read/write/ioctl
 
 | 输入 | 工具 | 输出目录（典型） |
 | :--- | :--- | :--- |
-| `Kconfig` + `.config` | `tools/genconfig.py` | `generated/kconfig/mini_tree/config.h` |
-| `DTS` + `DTSI` + `VENDOR_INC_*`（注册参数） | `tools/dtc-lite.py` | `generated/board/mini_tree/*` |
-| 根 `compile_flags.txt` | `tools/gen_compile_db.py` | `compile_commands.json`（含 `.h/.hpp` 头文件条目） |
+| `Kconfig` + `.config` | `tools/kconfig/genconfig.py` | `generated/kconfig/mini_tree/config.h` |
+| `DTS` + `DTSI` + `VENDOR_INC_*`（注册参数） | `tools/dts/dtc-lite.py` | `generated/board/mini_tree/*` |
+| 根 `compile_flags.txt` | `tools/gen/gen_compile_db.py` | `compile_commands.json`（含 `.h/.hpp` 头文件条目） |
 
 Kconfig 菜单：Platform、Multi-core/AMP、OS 后端、Spinlock、System Log、System Runtime（`SYSTEM` 总开关）、Components（USB）、Command Dispatcher（`sys_cmd`）、Bootloader/OTA、Board Features（WDT 等）、Runtime Capacity（`EVENT_BUS` 总开关 + 容量）、Compiler、Build。
 

@@ -81,7 +81,7 @@ target_link_libraries(your_firmware PUBLIC mini_tree)
 | `DTS` | 是 | 板级入口 `.dts`；可传多个，第一个生效，其余作为依赖 |
 | `DTSI` | 否 | dtsi 文件或目录；缺省从 `DTS` 推导 `board/dtsi` 或同目录 |
 | `BINDINGS_DIR` | 否 | `dt-bindings/` 根；缺省推导 `board/dt-bindings`，再退回 mini-tree 自带 |
-| `LIB <name> <path-or-url>` | 否 | 可重复。本地目录直接使用；git URL 由 `tools/fetch_deps.py` 在配置期拉取，`<url>#<ref>` 可指定分支 / 标签 / commit |
+| `LIB <name> <path-or-url>` | 否 | 可重复。本地目录直接使用；git URL 由 `tools/deps/fetch_deps.py` 在配置期拉取，`<url>#<ref>` 可指定分支 / 标签 / commit |
 | `DRIVERS` | 否 | vfs + 产品驱动统一扫描目录（同一套 `DRIVER_REGISTER`） |
 | `DRIVER_FILES` | 否 | 直接指定要扫描的源/头文件 |
 | `VENDOR_INC_DIRS` | 否 | dtc-lite 的厂商头 `-I` |

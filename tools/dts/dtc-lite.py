@@ -2,7 +2,7 @@
 """dtc-lite.py — MCU 编译期 DeviceTree 编译器启动脚本 (纯 Python 标准库, 零第三方依赖).
 
 用法:
-  python3 tools/dtc-lite.py <board.dts> <output_dir> [driver_dirs...] [-I <dir>] [-D <macro>]
+  python3 tools/dts/dtc-lite.py <board.dts> <output_dir> [driver_dirs...] [-I <dir>] [-D <macro>]
 """
 
 from __future__ import annotations

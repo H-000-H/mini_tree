@@ -32,7 +32,7 @@
 | CMake ≥ 3.16 | Build the static library | Ninja / Make either works |
 | Python 3 | genconfig, dtc-lite, gen_magic_defs, gen_compile_db | — |
 | ~~`lark`~~ | ~~dtc-lite parsing~~ | **Removed**: dtc-lite now uses a hand-written recursive-descent parser and only needs the Python stdlib |
-| Built-in kconfiglib (`tools/_vendor/`) | menuconfig / guiconfig | Bundled in the repo, **no install needed**; both UIs in [tools_guide.md](../tools_guide.md) |
+| Built-in kconfiglib (`tools/kconfig/_vendor/`) | menuconfig / guiconfig | Bundled in the repo, **no install needed**; both UIs in [tools_guide.md](../tools_guide.md) |
 | clang-format ≥ 15 / clang-tidy (optional) | Code style and naming checks | see [coding_style.md](coding_style.md) |
 | Platform toolchain + SDK | Real hardware | **Only** linked into the platform project, never into middleware public headers |
 | Pure C core | Zero third-party C++ template deps | The `mini-tree` body is pure C; upper-layer or standalone C++ submodules (such as `lib/sys_cmd`) use native `std::` only without ETL or dynamic containers. |
@@ -62,7 +62,7 @@ Kconfig entry points come in two sets by build backend, both sourcing the same s
 | File | Path | Role | Used by |
 | :--- | :--- | :--- | :--- |
 | `Kconfig.mini_tree` | repo root | shared config tree (`menu "mini_tree Configuration" ... endmenu`), no `mainmenu` | sourced by both entry points |
-| `Kconfig.non_esp` | repo root | non-ESP entry: `mainmenu` + `source "Kconfig.mini_tree"` (renamed to avoid IDF component-scan auto-discovery, which would double-source it alongside `Kconfig.projbuild`) | `tools/genconfig.py` / `menuconfig.py` / non-ESP `CMakeLists.txt` |
+| `Kconfig.non_esp` | repo root | non-ESP entry: `mainmenu` + `source "Kconfig.mini_tree"` (renamed to avoid IDF component-scan auto-discovery, which would double-source it alongside `Kconfig.projbuild`) | `tools/kconfig/genconfig.py` / `menuconfig.py` / non-ESP `CMakeLists.txt` |
 | `Kconfig.projbuild` | repo root | ESP-IDF entry: `orsource "Kconfig.mini_tree"` (relative to this file), injected into the top-level Kconfig tree by IDF confgen | ESP-IDF (`idf.py menuconfig` / `idf.py reconfigure`) |
 
 Under the ESP path, `idf.py menuconfig` shows a "mini_tree Configuration" submenu at the top level; all `OS_*` / `SYSTEM_*` / `EVENT_BUS` switches are evaluated by IDF's `depends on` / `default` / `range` and written into `sdkconfig.h` — no manual `.config` editing needed.
@@ -71,7 +71,7 @@ Under the ESP path, `idf.py menuconfig` shows a "mini_tree Configuration" submen
 
 ```bash
 cd path/to/mini_tree
-python3 tools/genconfig.py Kconfig build/generated/kconfig/mini_tree --config .config
+python3 tools/kconfig/genconfig.py Kconfig build/generated/kconfig/mini_tree --config .config
 ```
 
 The root `CMakeLists.txt` runs the same logic during the configure stage (the ESP path skips genconfig and lets IDF's `sdkconfig.h` inject `CONFIG_*` instead).
@@ -231,7 +231,7 @@ Phase meanings are in [architecture.md §3](architecture.md#3-startup-sequence-t
 1. Open the **mini_tree repository root** in your editor (not just a subfolder).
 2. Make sure the root `compile_flags.txt` exists, and **delete** any `compile_flags.txt` inside subdirectories.
 3. Magic numbers are injected as `-DMINI_IOTCAL_MAGIC_*` at configure time; regenerate `compile_commands.json` after configuring so clangd sees them.
-4. If you need `compile_commands.json`, generate it by running `python3 tools/gen_compile_db.py` at the mini_tree root (covers `.c/.cpp` sources and `.h/.hpp` header entries; a parent-project configure will not clobber it).
+4. If you need `compile_commands.json`, generate it by running `python3 tools/gen/gen_compile_db.py` at the mini_tree root (covers `.c/.cpp` sources and `.h/.hpp` header entries; a parent-project configure will not clobber it).
 5. Command palette: `Clangd: Restart language server`.
 
 Without a real build, placeholder headers in `ide/stubs/` (e.g. `config.h`, `board_nodes.h`) remove the red squiggles. Brick strategy: [ecosystem.md](ecosystem.md).

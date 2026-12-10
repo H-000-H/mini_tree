@@ -85,9 +85,9 @@ Also: `hal/amp`, `hal/system`, `hal/paths.cmake`.
 
 | Path | Description |
 | :--- | :--- |
-| `tools/dtc-lite.py` · `tools/dtc_lite/` | device tree compiler package |
-| `tools/genconfig.py` | Kconfig → `config.h` |
-| `tools/gen_magic_defs.py` | scan `MINI_MAGIC_REGISTER` → `-DMINI_IOTCAL_MAGIC_*` |
+| `tools/dts/dtc-lite.py` · `tools/dts/dtc_lite/` | device tree compiler package |
+| `tools/kconfig/genconfig.py` | Kconfig → `config.h` |
+| `tools/gen/gen_magic_defs.py` | scan `MINI_MAGIC_REGISTER` → `-DMINI_IOTCAL_MAGIC_*` |
 | `ide/stubs/` | generated-header stubs for clangd |
 | `drivers/<chip>/` | **39** product drivers (`include/` + `src/`, `DRIVER_REGISTER` + dtc-lite compile-time probe); e.g. `w25qxx`, `st7789`, `ssd1306`…; no legacy `drivers/flash` |
 | `vfs/can/vfs-can.{c,h}` | CAN VFS (`can_hook` call sites; declarations & weak impls in `hal/can/hal_can.{h,c}`) |
