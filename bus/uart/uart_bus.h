@@ -2,7 +2,6 @@
  * @file uart_bus.h
  * @author H-000-H
  * @brief UART 总线 bus 层: host/client 池 + 串行 I/O
- * @note  隔离: 未定义 UART_BUS_IMPL 时 poison 禁止外部调 hal_uart_*
  * @copyright SPDX-License-Identifier: Apache-2.0
  */
 
@@ -103,14 +102,6 @@ mt_err_t uart_bus_transfer(struct device *pdev, const uint8_t *tx, uint8_t *rx, 
 
 #ifdef __cplusplus
 }
-#endif
-
-#ifndef UART_BUS_IMPL
-/* 禁止 bus 层外部直接调用 HAL 函数 — 强制走 uart_bus API。
- * 允许 config 类型 (hal_uart_config, hal_uart_pin_cfg) 供 VFS 层填充 DTSI 值。 */
-#pragma GCC poison hal_uart_dev_init hal_uart_dev_hw_open hal_uart_dev_hw_close
-#pragma GCC poison hal_uart_write hal_uart_read
-#pragma GCC poison hal_uart_write_dma hal_uart_dma_abort
 #endif
 
 #endif /* UART_BUS_H */

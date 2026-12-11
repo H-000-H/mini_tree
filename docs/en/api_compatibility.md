@@ -33,10 +33,10 @@
 | `-64 .. -511` | subsystem (32 codes per slot, 14 slots) | 0 net / 1 fs / 2 ota / 3 log / 4 system / 5 driver / 6..13 reserved |
 
 - Magnitude cap `MINI_ERR_MAX` (`511`) — `0` plus 511 error codes = 512 slots; `ERR_PTR` encodes as `ERR_SECTION_BASE + magnitude`, which still fits the address range reserved by `error_symbols.ld`, so the linker script is unchanged.
-- Private codes come from `MINI_ERR_SUBSYS(base, idx)` (`base` = `MINI_ERR_SUBSYS_*_BASE`, `idx` 0..31; a larger index spills into the next slot) or from `MINI_ERR_BUILD(mag)` directly; `MINI_ERR_SECTOR_OF()` / `MINI_ERR_IS_SUBSYS()` / `MINI_ERR_IS_DRIVER()` classify them and `MINI_ERR_SUBSYS_SLOT_OF()` returns the slot number.
-- Driver/board no longer owns a dedicated range: it is slot 5 (`-224 .. -255`) of the subsystem sector, which `MINI_ERR_IS_DRIVER()` detects; it stays mutually exclusive with `MINI_ERR_IS_SUBSYS()`.
-- `MINI_ERR_TO_STR()` yields log-friendly strings (`core/src/status.c`; dropped entirely by the linker when unreferenced).
-- **Type name `mt_err_t`**: functions that return an error code declare their return type as `mt_err_t`, while **parameter types stay `int`** (in C++ enum → int is implicit but int → enum needs an explicit cast, so parameters are not turned into enums). `MINI_ERR_SECTOR_OF()` returns `mt_err_sector_t`.
+- Private codes come from `MINI_ERR_SUBSYS(base, idx)` (`base` = `MINI_ERR_SUBSYS_*_BASE`, `idx` 0..31; a larger index spills into the next slot) or from `MINI_ERR_BUILD(mag)` directly; `mini_err_sector_of()` / `mini_err_is_subsys()` / `mini_err_is_driver()` classify them and `mini_err_subsys_slot_of()` returns the slot number.
+- Driver/board no longer owns a dedicated range: it is slot 5 (`-224 .. -255`) of the subsystem sector, which `mini_err_is_driver()` detects; it stays mutually exclusive with `mini_err_is_subsys()`.
+- `mini_err_to_str()` yields log-friendly strings (`core/src/status.c`; dropped entirely by the linker when unreferenced).
+- **Type name `mt_err_t`**: functions that return an error code declare their return type as `mt_err_t`, while **parameter types stay `int`** (in C++ enum → int is implicit but int → enum needs an explicit cast, so parameters are not turned into enums). `mini_err_sector_of()` returns `mt_err_sector_t`.
 - **Deliberate `int` exceptions** (not pure error-code returns; changing them would break callback compatibility): `file_operations.write` / `.read` use the mixed "bytes transferred or negative error" contract; `interrupt_top_half_t` (VIRQ top half) returns the `MINI_IRQ_ENTRY_BOTTOM/NOBOTTOM` flag; bus host ops `.role` returns MASTER/SLAVE; and `NET_*` / `BUFF_*` / `MINI_LOG_ERR_*` plus third-party contracts such as coreMQTT/lwIP callbacks.
 
 **Namespaces are never mixed; translate explicitly at each boundary:**
@@ -71,7 +71,7 @@
 | Item | Notes |
 | :--- | :--- |
 | `#include` vendor HAL typedef in a public header | forbidden |
-| business calling `hal_*` (no bus IMPL) | deliberately poisoned |
+| business calling `hal_*` | unsupported (no compile-time gate, review only) |
 | ARMCC v5 toolchain | unsupported |
 | cross-major ABI stability | source integration + Git pinning |
 

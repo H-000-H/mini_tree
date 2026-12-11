@@ -5,8 +5,6 @@
  * @copyright SPDX-License-Identifier: Apache-2.0
  */
 
-#define VFS_TIM_IMPL /* 激活豁免权限，允许本文件调用被毒死的 HAL 慢路径 API */
-#define TIM_VFS_IMPL
 #include "vfs-tim.h"
 
 #include "board_define_tim.h"
@@ -1011,7 +1009,7 @@ static mt_err_t vfs_tim_probe(struct device *pdev)
 		return MINI_ERR_NOMEM;
 
 	priv = &tim_priv_pool[pool_idx];
-	MINI_MEM_SET(priv, 0, sizeof(*priv));
+	mini_mem_set(priv, 0, sizeof(*priv));
 	priv->pool_idx = pool_idx;
 
 	if (vfs_tim_priv_parse_dts(pdev, &priv->cfg) != MINI_OK) {
@@ -1096,7 +1094,7 @@ static mt_err_t vfs_tim_remove(struct device *pdev)
 	MINI_IGNORE_RESULT(hal_tim_close(&priv->tim));
 	MINI_IGNORE_RESULT(hal_tim_device_deinit(&priv->tim));
 
-	MINI_MEM_SET(priv, 0, sizeof(*priv));
+	mini_mem_set(priv, 0, sizeof(*priv));
 	MINI_IGNORE_RESULT(mini_slot_release(&tim_priv_pool_ctrl, pool_idx));
 
 	dev_lc_remove_finish(lc);

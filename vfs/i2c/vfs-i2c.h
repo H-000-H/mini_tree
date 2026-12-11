@@ -65,12 +65,4 @@ struct i2c_trans_result_arg {
 }
 #endif
 
-#ifndef I2C_VFS_IMPL
-#pragma GCC poison i2c_bus_host_init i2c_bus_host_deinit i2c_bus_host_role
-#pragma GCC poison i2c_bus_client_register i2c_bus_client_unregister
-#pragma GCC poison i2c_bus_open i2c_bus_close i2c_bus_transfer i2c_bus_write i2c_bus_read
-#pragma GCC poison i2c_bus_slave_sync i2c_bus_slave_queue_tx i2c_bus_slave_get_trans_result
-#pragma GCC poison I2C_BUS_ROLE_MASTER I2C_BUS_ROLE_SLAVE
-#endif
-
 #endif /* I2C_VFS_H */

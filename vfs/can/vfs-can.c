@@ -5,7 +5,6 @@
  * @copyright SPDX-License-Identifier: Apache-2.0
  */
 
-#define CAN_VFS_IMPL
 #include "vfs-can.h"
 
 #include "board_define_can.h"
@@ -86,7 +85,7 @@ static mt_err_t vfs_can_priv_parse_dts(struct device *pdev, struct hal_can_bus_c
 	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "tx-fifo-prio", &tx_fifo_prio));
 	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "tt-mode", &tt_mode));
 
-	MINI_MEM_SET(cfg, 0, sizeof(*cfg));
+	mini_mem_set(cfg, 0, sizeof(*cfg));
 	cfg->can	     = (uintptr_t)can_base;
 	cfg->can_clk_periph  = (uint32_t)can_clk;
 	cfg->irqn	     = (int32_t)irqn;
@@ -144,7 +143,7 @@ static mt_err_t vfs_can_priv_probe(struct device *pdev)
 		return MINI_ERR_NOMEM;
 
 	priv = &can_priv_pool[pool_idx];
-	MINI_MEM_SET(priv, 0, sizeof(*priv));
+	mini_mem_set(priv, 0, sizeof(*priv));
 	priv->pool_idx = pool_idx;
 
 	ret = vfs_can_priv_parse_dts(pdev, &priv->cfg);
@@ -204,7 +203,7 @@ static mt_err_t vfs_can_priv_remove(struct device *pdev)
 		return ret;
 	}
 
-	MINI_MEM_SET(priv, 0, sizeof(*priv));
+	mini_mem_set(priv, 0, sizeof(*priv));
 	MINI_IGNORE_RESULT(mini_slot_release(&can_priv_pool_ctrl, pool_idx));
 	dev_lc_remove_finish(lc);
 	return MINI_OK;
@@ -524,7 +523,7 @@ static mt_err_t can_vfs_probe(struct device *pdev)
 		return MINI_ERR_NOMEM;
 
 	priv = &client_pool[pool_idx];
-	MINI_MEM_SET(priv, 0, sizeof(*priv));
+	mini_mem_set(priv, 0, sizeof(*priv));
 	priv->pool_idx = pool_idx;
 
 	ret = can_bus_client_register(pdev, &bus_cli);
@@ -575,7 +574,7 @@ static mt_err_t can_vfs_remove(struct device *pdev)
 	}
 
 	can_bus_client_unregister(priv->bus_cli);
-	MINI_MEM_SET(priv, 0, sizeof(*priv));
+	mini_mem_set(priv, 0, sizeof(*priv));
 	MINI_IGNORE_RESULT(mini_slot_release(&client_pool_ctrl, pool_idx));
 	dev_lc_remove_finish(lc);
 	return MINI_OK;

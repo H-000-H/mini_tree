@@ -45,7 +45,7 @@ Layer topology (top-down calls; horizontal bands are base capabilities):
 └────────────────────────────┬────────────────────────────────┘
                              │
 ┌────────────────────────────▼────────────────────────────────┐
-│ bus/     host/client 池 · 引用计数 · 对上层 poison hal_*     │
+│ bus/     host/client 池 · 引用计数 · 封装 hal_* 供上层调用  │
 └────────────────────────────┬────────────────────────────────┘
                              │
 ┌────────────────────────────▼────────────────────────────────┐
@@ -65,8 +65,8 @@ Horizontal: core · interrupt · system · time_slice · vfs/can · net · ui ·
 | Boundary | Allowed | Forbidden |
 | :--- | :--- | :--- |
 | App → board | `device_*`, business ioctl | `hal_*`, vendor headers |
-| vfs → bus | `*_bus_*` | direct `hal_*` (header poison) |
-| bus → hal | call HAL; `.c` may define `*_BUS_IMPL` | leaking vendor types into public headers |
+| vfs → bus | `*_bus_*` | direct `hal_*` (convention) |
+| bus → hal | call HAL | leaking vendor types into public headers |
 | HAL headers | `uintptr_t` / integer macro fields | typedefs like `SPI_HandleTypeDef` |
 
 ### 1.2 Hardware Pass-Through
@@ -192,8 +192,7 @@ Key `mini_tree_register` arguments: `DTS`, `DTSI`, `LIB`, `VENDOR_INC_DIRS`, `VE
 | `safe_state` + `hal_platform_safety` / `hal_amp` | enter safe state, disable outputs |
 | `board_safety_register_shutdown` | shutdown callbacks are registered only during probe |
 | IWDG (Kconfig) | framework boot-time watchdog |
-| `compiler_compat_poison` | restrict malloc/printf/bare mem* |
-| `COMPAT_*` memory API | replacements for the poisoned libc symbols |
+| `COMPAT_*` memory API | replacements for bare libc `mem*` calls |
 
 ---
 

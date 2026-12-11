@@ -22,8 +22,6 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "compiler_compat_poison.h"
-
 #ifndef DTC_GEN_COUNT_MT_SSD1306
 #define DTC_GEN_COUNT_MT_SSD1306 1
 #endif
@@ -275,7 +273,7 @@ static mt_err_t ssd1306_cmd_draw_area(struct ssd1306_device *dev, void *arg, siz
 			size_t chunk_len = SSD1306_WIDTH - off;
 			if (chunk_len > 64U)
 				chunk_len = 64U;
-			MINI_IGNORE_RESULT(MINI_MEM_COPY(
+			MINI_IGNORE_RESULT(mini_mem_copy(
 				&chunk[1], &darg->data[page * SSD1306_WIDTH + off], chunk_len));
 			if (ssd1306_i2c_wr(dev, chunk, chunk_len + 1U, timeout_ms) != MINI_OK)
 				return MINI_ERR_IO;
@@ -373,7 +371,7 @@ static mt_err_t ssd1306_probe(struct device *pdev)
 	if (pool_idx < 0)
 		return MINI_ERR_NOMEM;
 	dev = &ssd1306_pool[pool_idx];
-	MINI_MEM_SET(dev, 0, sizeof(*dev));
+	mini_mem_set(dev, 0, sizeof(*dev));
 	dev->i2c_dev = device_get_parent(pdev);
 	if (!dev->i2c_dev) {
 		ret = MINI_ERR_NODEV;
@@ -390,7 +388,7 @@ static mt_err_t ssd1306_probe(struct device *pdev)
 	return MINI_OK;
 err:
 	pdev->ops = NULL;
-	MINI_MEM_SET(dev, 0, sizeof(*dev));
+	mini_mem_set(dev, 0, sizeof(*dev));
 	MINI_IGNORE_RESULT(mini_slot_release(&ssd1306_pool_ctrl, pool_idx));
 	return ret;
 }
@@ -419,7 +417,7 @@ static mt_err_t ssd1306_remove(struct device *pdev)
 		return MINI_ERR_IO;
 	}
 	ssd1306_hw_destroy(dev);
-	MINI_MEM_SET(dev, 0, sizeof(*dev));
+	mini_mem_set(dev, 0, sizeof(*dev));
 	MINI_IGNORE_RESULT(mini_slot_release(&ssd1306_pool_ctrl, idx));
 	dev_lc_remove_finish(lc);
 	return MINI_OK;

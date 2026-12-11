@@ -15,10 +15,7 @@
 #include "vfs-adc.h"
 #include "vfs-can.h"
 #include "vfs-dac.h"
-/* 本 TU 同时直投 HAL GPIO 并经 VFS 访问，豁免分层 poison 检查 */
-#define VFS_GPIO_IMPL
 #include "vfs-gpio.h"
-#undef VFS_GPIO_IMPL
 #include "vfs-iwdg.h"
 #include "vfs-rtc.h"
 #include "vfs-spi.h"

@@ -42,7 +42,7 @@
 | `hal_*.h`（业务里） | 破坏分层；应走 device/vfs |
 | `FreeRTOS.h` / `rtthread.h`（业务里） | **推荐**直接使用内核原生 API（非强制）；`mini_backend.h` 仅作为仓内代码的便利封装，业务层可不依赖 |
 | 厂商寄存器头 | 不可移植 |
-| 随意 `malloc` / `printf` / `memset` | 可能被 `compiler_compat_poison` 毒杀；用 `COMPAT_MEM_*` / 池 |
+| 随意 `malloc` / `printf` / `memset` | 破坏时延与可移植性；用静态池 / `mini_mem_*` |
 
 ---
 

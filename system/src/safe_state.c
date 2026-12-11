@@ -17,8 +17,6 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "compiler_compat_poison.h"
-
 /* 进入标志与用户钩子: enter_safe_state 可能在异常上下文执行, 保持无锁访问 */
 static volatile bool		 safe_state_entered_flag = false;
 static volatile safe_state_enter_hook_t enter_hook	  = NULL;

@@ -10,9 +10,6 @@
 
 #if defined(CONFIG_OS_BARE)
 
-#define ALLOW_HEAP_ALLOC /* 内存三函数默认转发 libc 堆 (开关开启时转发 mini-os 堆), 需豁免 poison \
-			    层 */
-
 #include "buffer.h"
 #include "compiler_compat.h"
 #include "hal_amp.h"
@@ -27,8 +24,6 @@
 #include "err.h"    /* MINI_OS_OK */
 #include "memory.h" /* mini-os 内存模块 (mini_malloc/calloc/free 的转发目标) */
 #endif
-
-#include "compiler_compat_poison.h"
 
 /* -------------------------------------------------------------------------- */
 /* AMP (CPU_CORES > 1) 编译期守卫                                              */
@@ -234,7 +229,7 @@ void mini_mutex_destroy(mini_mutex_t *mtx)
 /*      CONFIG_OS_BARE_MINI_OS_MEM 时转发 mini-os 内存模块, 堆区来自           */
 /*      __mini_os_heap_start/__mini_os_heap_end)                               */
 /* -------------------------------------------------------------------------- */
-/* 本文件是全仓禁止动态分配 (compiler_compat_poison.h) 的少数豁免点之一。 */
+/* 本文件是全仓唯一直接转发 libc 堆分配的层, 其余代码走静态池 / mini_mem_*。 */
 /* 开关开启时堆本身在可嵌套关中断临界区内, ISR 内并发调用安全; 但惰性接管 */
 /* (mini_os_heap_ensure_init) 不是 ISR 安全的, 首次分配须在启动/线程上下文完成。 */
 
@@ -409,7 +404,7 @@ mini_queue_t *mini_queue_create(size_t queue_len, size_t item_size)
 
 	/* 底层 fifo_spsc 的 size 必须是 2 的幂 */
 	if ((queue_len & (queue_len - 1)) != 0)
-		MINI_TRAP();
+		mini_trap();
 
 	/* item_size 必须是 fifo_data_type 的整数倍, 否则无法按块直接读写 */
 	if (item_size % sizeof(fifo_data_type) != 0)
@@ -418,7 +413,7 @@ mini_queue_t *mini_queue_create(size_t queue_len, size_t item_size)
 	size_t elements_per_item = item_size / sizeof(fifo_data_type);
 	size_t total_elements	 = queue_len * elements_per_item;
 	if ((total_elements & (total_elements - 1)) != 0)
-		MINI_TRAP();
+		mini_trap();
 
 	if (total_elements > MINI_BARE_QUEUE_ELEM_COUNT)
 		return NULL;

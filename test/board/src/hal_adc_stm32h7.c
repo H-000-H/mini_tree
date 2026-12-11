@@ -37,11 +37,6 @@
 
 #define ADC_SPIN_PER_MS 20000u
 
-static inline volatile uint32_t *adc_reg(uintptr_t base, uint32_t off)
-{
-	return (volatile uint32_t *)(base + off);
-}
-
 static uint32_t adc_spin_budget(uint32_t timeout_ms)
 {
 	return (timeout_ms == 0u) ? 0u : (timeout_ms * ADC_SPIN_PER_MS);
@@ -61,7 +56,7 @@ static void adc_set_sample_time(uintptr_t adc, uint32_t channel, uint32_t cycles
 	off   = (channel < 10u) ? ADC_SMPR2 : ADC_SMPR1;
 	shift = idx * 3u;
 
-	*adc_reg(adc, off) = (*adc_reg(adc, off) & ~(7u << shift)) | ((cycles & 7u) << shift);
+	mini_reg_field_set(adc + off, 7u << shift, shift, cycles & 7u);
 }
 
 /* 规则组序列：SQR1 放前 4 个通道，L 字段是"长度减一" */
@@ -75,7 +70,7 @@ static void adc_set_sequence(uintptr_t adc, const hal_adc_channel_config *ch, ui
 
 	sqr1 |= ((count > 0u) ? (count - 1u) : 0u) & 0xFu;
 
-	*adc_reg(adc, ADC_SQR1) = sqr1;
+	*mini_reg_at(adc, ADC_SQR1) = sqr1;
 }
 
 static mt_err_t adc_wait_isr(uintptr_t adc, uint32_t mask, uint32_t timeout_ms)
@@ -83,7 +78,7 @@ static mt_err_t adc_wait_isr(uintptr_t adc, uint32_t mask, uint32_t timeout_ms)
 	uint32_t budget = adc_spin_budget(timeout_ms);
 	uint32_t guard	= 0u;
 
-	while ((*adc_reg(adc, ADC_ISR) & mask) == 0u) {
+	while ((*mini_reg_at(adc, ADC_ISR) & mask) == 0u) {
 		if (++guard > budget)
 			return MINI_ERR_TIMEOUT;
 	}
@@ -128,7 +123,7 @@ mt_err_t hal_adc_init(hal_adc_device *pdev)
 {
 	hal_adc_host_config *host;
 	uintptr_t	     adc;
-	uint32_t	     cfgr;
+	uint32_t	     cfgr_set;
 
 	if (!pdev || !pdev->host || !pdev->host->adc_handle)
 		return MINI_ERR_INVAL;
@@ -138,22 +133,19 @@ mt_err_t hal_adc_init(hal_adc_device *pdev)
 
 	/* 时钟由 DTS 的 adc_clk_bus 指向使能寄存器，非 0 才写 */
 	if (host->config.adc_clk_bus)
-		*(volatile uint32_t *)(uintptr_t)host->config.adc_clk_bus |= 1u;
+		mini_reg_set_bits((uintptr_t)host->config.adc_clk_bus, 1u);
 
 	/* 退出深度掉电；模拟部分上电由 ADEN 序列隐式完成 */
-	*adc_reg(adc, ADC_CR) &= ~CR_DEEPPWD;
+	mini_reg_clr_bits(adc + ADC_CR, CR_DEEPPWD);
 
 	/* 分辨率/对齐/连续转换直接来自配置 */
-	cfgr = *adc_reg(adc, ADC_CFGR);
-	cfgr &= ~(CFGR_RES_MASK | CFGR_ALIGN | CFGR_CONT);
-	cfgr |= ((uint32_t)host->config.resolution & 7u) << 2;
-
+	cfgr_set = ((uint32_t)host->config.resolution & 7u) << 2;
 	if (host->config.align)
-		cfgr |= CFGR_ALIGN;
+		cfgr_set |= CFGR_ALIGN;
 	if (host->config.continuous_mode)
-		cfgr |= CFGR_CONT;
+		cfgr_set |= CFGR_CONT;
 
-	*adc_reg(adc, ADC_CFGR) = cfgr;
+	mini_reg_modify32(adc + ADC_CFGR, CFGR_RES_MASK | CFGR_ALIGN | CFGR_CONT, cfgr_set);
 
 	/* 通道序列与采样时间 */
 	for (uint32_t i = 0; i < host->channel_count; i++)
@@ -164,7 +156,7 @@ mt_err_t hal_adc_init(hal_adc_device *pdev)
 
 	/* 使能并等就绪。ADRDY 不是所有实现都会置起，超时不算失败，
 	 * 后面 ADSTART 走不通才是真问题 */
-	*adc_reg(adc, ADC_CR) |= CR_ADEN;
+	mini_reg_set_bits(adc + ADC_CR, CR_ADEN);
 	MINI_IGNORE_RESULT(adc_wait_isr(adc, ISR_ADRDY, 10u));
 
 	return MINI_OK;
@@ -175,7 +167,7 @@ mt_err_t hal_adc_start(hal_adc_device *pdev)
 	if (!pdev || !pdev->host || !pdev->host->adc_handle)
 		return MINI_ERR_INVAL;
 
-	*adc_reg(pdev->host->adc_handle, ADC_CR) |= CR_ADSTART;
+	mini_reg_set_bits(pdev->host->adc_handle + ADC_CR, CR_ADSTART);
 	return MINI_OK;
 }
 
@@ -187,11 +179,11 @@ mt_err_t hal_adc_stop(hal_adc_device *pdev)
 		return MINI_ERR_INVAL;
 
 	adc = pdev->host->adc_handle;
-	*adc_reg(adc, ADC_CR) |= CR_ADSTP;
+	mini_reg_set_bits(adc + ADC_CR, CR_ADSTP);
 
 	/* 等转换真正停下来再返回，避免下一次 ADSTART 被忽略 */
 	for (uint32_t guard = 0; guard < adc_spin_budget(5u); guard++) {
-		if ((*adc_reg(adc, ADC_CR) & CR_ADSTP) == 0u)
+		if ((*mini_reg_at(adc, ADC_CR) & CR_ADSTP) == 0u)
 			break;
 	}
 	return MINI_OK;
@@ -205,10 +197,10 @@ mt_err_t hal_adc_deinit_all_adcx(hal_adc_device *pdev)
 		return MINI_ERR_INVAL;
 
 	adc = pdev->host->adc_handle;
-	*adc_reg(adc, ADC_CR) &= ~CR_ADEN;
+	mini_reg_clr_bits(adc + ADC_CR, CR_ADEN);
 
 	for (uint32_t guard = 0; guard < adc_spin_budget(5u); guard++) {
-		if ((*adc_reg(adc, ADC_CR) & CR_ADEN) == 0u)
+		if ((*mini_reg_at(adc, ADC_CR) & CR_ADEN) == 0u)
 			break;
 	}
 	return MINI_OK;
@@ -251,7 +243,7 @@ mt_err_t hal_adc_poll_for_conversion(hal_adc_device *pdev, uint32_t *out_status)
 	/* 等转换结束；超时也把当前状态回传出去，方便上层判断 */
 	*out_status = 0u;
 	for (uint32_t guard = 0; guard < adc_spin_budget(10u); guard++) {
-		if ((*adc_reg(adc, ADC_ISR) & ISR_DONE_MASK) != 0u) {
+		if ((*mini_reg_at(adc, ADC_ISR) & ISR_DONE_MASK) != 0u) {
 			*out_status = 1u;
 			return MINI_OK;
 		}
@@ -272,13 +264,13 @@ mt_err_t hal_adc_read_value(hal_adc_device *pdev, uint32_t channel_num, uint16_t
 	adc = pdev->host->adc_handle;
 
 	/* 单通道直读：临时把序列改成"只有这一个通道" */
-	*adc_reg(adc, ADC_SQR1) = (pdev->host->channels[channel_num].channel_id & 0x1Fu) << 6;
-	*adc_reg(adc, ADC_CR) |= CR_ADSTART;
+	*mini_reg_at(adc, ADC_SQR1) = (pdev->host->channels[channel_num].channel_id & 0x1Fu) << 6;
+	mini_reg_set_bits(adc + ADC_CR, CR_ADSTART);
 
 	err = adc_wait_isr(adc, ISR_DONE_MASK, 10u);
 
 	if (err == MINI_OK)
-		*out_val = (uint16_t)(*adc_reg(adc, ADC_DR) & 0xFFFFu);
+		*out_val = (uint16_t)(*mini_reg_at(adc, ADC_DR) & 0xFFFFu);
 
 	/* 读回原来的序列，不影响后续扫描 */
 	adc_set_sequence(adc, pdev->host->channels, pdev->host->channel_count);

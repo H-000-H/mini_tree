@@ -25,17 +25,12 @@
 #define IWDG_SR_BUSY 0x7u /* PVU | RVU | WVU */
 #define IWDG_WAIT_GUARD 0x10000u
 
-static inline volatile uint32_t *iwdg_reg(uint32_t off)
-{
-	return (volatile uint32_t *)(IWDG_BASE + off);
-}
-
 /* 等 PR/RLR 更新完成；模型不实现 SR 时读回恒 0，循环立即通过 */
 static mt_err_t iwdg_wait_idle(void)
 {
 	uint32_t guard = IWDG_WAIT_GUARD;
 
-	while ((*iwdg_reg(IWDG_SR) & IWDG_SR_BUSY) != 0u) {
+	while ((*mini_reg_at(IWDG_BASE, IWDG_SR) & IWDG_SR_BUSY) != 0u) {
 		if (--guard == 0u)
 			return MINI_ERR_TIMEOUT;
 	}
@@ -80,15 +75,15 @@ static mt_err_t iwdg_apply(uint32_t pr, uint32_t rlr)
 {
 	mt_err_t ret;
 
-	*iwdg_reg(IWDG_KR)  = IWDG_KEY_WRITE;
-	*iwdg_reg(IWDG_PR)  = pr & 0x7u;
-	*iwdg_reg(IWDG_RLR) = rlr & IWDG_RLR_MAX;
+	*mini_reg_at(IWDG_BASE, IWDG_KR)  = IWDG_KEY_WRITE;
+	*mini_reg_at(IWDG_BASE, IWDG_PR)  = pr & 0x7u;
+	*mini_reg_at(IWDG_BASE, IWDG_RLR) = rlr & IWDG_RLR_MAX;
 
 	ret = iwdg_wait_idle();
 	if (ret != MINI_OK)
 		return ret;
 
-	*iwdg_reg(IWDG_KR) = IWDG_KEY_RELOAD;
+	*mini_reg_at(IWDG_BASE, IWDG_KR) = IWDG_KEY_RELOAD;
 
 	return MINI_OK;
 }
@@ -102,7 +97,7 @@ mt_err_t hal_iwdg_init(struct hal_iwdg_dev *pdev, const struct hal_iwdg_config *
 
 	/* 调用方可能直接传 &pdev->cfg，必须先取出来再清对象 */
 	local = *cfg;
-	MINI_MEM_SET(pdev, 0, sizeof(*pdev));
+	mini_mem_set(pdev, 0, sizeof(*pdev));
 	pdev->cfg		= local;
 	pdev->normal_timeout_ms = local.timeout_ms;
 
@@ -129,7 +124,7 @@ mt_err_t hal_iwdg_start(struct hal_iwdg_dev *pdev)
 	if (ret != MINI_OK)
 		return ret;
 
-	*iwdg_reg(IWDG_KR) = IWDG_KEY_START;
+	*mini_reg_at(IWDG_BASE, IWDG_KR) = IWDG_KEY_START;
 	pdev->active	   = 1;
 
 	return MINI_OK;
@@ -140,7 +135,7 @@ mt_err_t hal_iwdg_feed(struct hal_iwdg_dev *pdev)
 	if (!pdev || !pdev->active)
 		return MINI_ERR_NODEV;
 
-	*iwdg_reg(IWDG_KR) = IWDG_KEY_RELOAD;
+	*mini_reg_at(IWDG_BASE, IWDG_KR) = IWDG_KEY_RELOAD;
 
 	return MINI_OK;
 }

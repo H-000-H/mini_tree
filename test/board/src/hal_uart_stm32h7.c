@@ -45,11 +45,6 @@
 #define GPIO_OSPEEDR 0x08u
 #define GPIO_AFR0 0x20u
 
-static inline volatile uint32_t *uart_reg(uintptr_t base, uint32_t off)
-{
-	return (volatile uint32_t *)(base + off);
-}
-
 static inline uint32_t gpio_pin_index(uint32_t pin)
 {
 	uint32_t idx = 0;
@@ -64,11 +59,9 @@ static inline uint32_t gpio_pin_index(uint32_t pin)
 /* 把某个引脚切成复用模式并写 AF 号：UART 的 TX/RX 都走这条路 */
 static void uart_pin_config(const struct hal_uart_pin_cfg *pin)
 {
-	uint32_t	   idx;
-	uint32_t	   off;
-	uint32_t	   shift;
-	volatile uint32_t *moder;
-	volatile uint32_t *afr;
+	uint32_t idx;
+	uint32_t off;
+	uint32_t shift;
 
 	if (!pin->port || !pin->pin)
 		return;
@@ -77,17 +70,13 @@ static void uart_pin_config(const struct hal_uart_pin_cfg *pin)
 	off   = GPIO_AFR0 + ((idx / 8u) * 4u);
 	shift = (idx % 8u) * 4u;
 
-	moder  = uart_reg(pin->port, GPIO_MODER);
-	*moder = (*moder & ~(3u << (idx * 2u))) | (2u << (idx * 2u)); /* 复用模式 */
-
-	afr  = uart_reg(pin->port, off);
-	*afr = (*afr & ~(0xFu << shift)) | ((pin->af & 0xFu) << shift);
+	/* 复用模式 */
+	mini_reg_field_set(pin->port + GPIO_MODER, 3u << (idx * 2u), idx * 2u, 2u);
+	mini_reg_field_set(pin->port + off, 0xFu << shift, shift, pin->af & 0xFu);
 
 	/* 复用输出固定推挽，速度按配置位写 */
-	*uart_reg(pin->port, GPIO_OTYPER) &= ~pin->pin;
-	*uart_reg(pin->port, GPIO_OSPEEDR) =
-		(*uart_reg(pin->port, GPIO_OSPEEDR) & ~(3u << (idx * 2u))) |
-		((pin->speed & 3u) << (idx * 2u));
+	mini_reg_clr_bits(pin->port + GPIO_OTYPER, pin->pin);
+	mini_reg_field_set(pin->port + GPIO_OSPEEDR, 3u << (idx * 2u), idx * 2u, pin->speed & 3u);
 }
 
 /* 波特率：OVER8=0 时 BRR = fCK / baud，整数部分在高 12 位、小数在低 4 位 */
@@ -140,13 +129,13 @@ mt_err_t hal_uart_dev_hw_open(struct hal_uart_bus_host *host)
 	uart_pin_config(&cfg->tx);
 	uart_pin_config(&cfg->rx);
 
-	*uart_reg(host->uart, USART_BRR) = uart_baud_div(cfg->baud_rate);
+	*mini_reg_at(host->uart, USART_BRR) = uart_baud_div(cfg->baud_rate);
 
 	/* 停止位：0/1 都按 1 位，2 按 2 位（其余位宽在 H7 上非法） */
-	*uart_reg(host->uart, USART_CR2) = (cfg->stop_bits == 2u) ? CR2_STOP_2BIT : 0u;
+	*mini_reg_at(host->uart, USART_CR2) = (cfg->stop_bits == 2u) ? CR2_STOP_2BIT : 0u;
 
 	/* 硬件流控与过采样保持复位值，本平台只做常规 8N1 */
-	*uart_reg(host->uart, USART_CR3) = 0u;
+	*mini_reg_at(host->uart, USART_CR3) = 0u;
 
 	cr1 = CR1_UE;
 	if ((cfg->direction == 2u) || (cfg->hw_control == 0u)) /* 默认收发都开 */
@@ -157,10 +146,10 @@ mt_err_t hal_uart_dev_hw_open(struct hal_uart_bus_host *host)
 	if ((cfg->it_enable != 0u) && (cfg->irqn >= 0)) {
 		cr1 |= CR1_RXNEIE;
 		/* NVIC 使能排在最后，避免中断先于硬件配置就绪到来 */
-		*(volatile uint32_t *)0xE000E100u = (1u << (uint32_t)cfg->irqn);
+		mini_reg_write32(0xE000E100u, (1u << (uint32_t)cfg->irqn));
 	}
 
-	*uart_reg(host->uart, USART_CR1) = cr1;
+	*mini_reg_at(host->uart, USART_CR1) = cr1;
 
 	host->hw_inited = true;
 	return MINI_OK;
@@ -171,7 +160,7 @@ mt_err_t hal_uart_dev_hw_close(struct hal_uart_bus_host *host)
 	if (!host || !host->uart)
 		return MINI_ERR_INVAL;
 
-	*uart_reg(host->uart, USART_CR1) = 0u; /* 清 UE 让外设回到复位态 */
+	*mini_reg_at(host->uart, USART_CR1) = 0u; /* 清 UE 让外设回到复位态 */
 	host->hw_inited			 = false;
 	return MINI_OK;
 }
@@ -197,22 +186,22 @@ mt_err_t hal_uart_write(struct hal_uart_dev *pdev, const uint8_t *data, size_t l
 	for (size_t i = 0; i < len; i++) {
 		uint32_t guard = 0u;
 
-		while ((*uart_reg(host->uart, USART_ISR) & ISR_TXE) == 0u) {
+		while ((*mini_reg_at(host->uart, USART_ISR) & ISR_TXE) == 0u) {
 			if (++guard > budget)
 				return MINI_ERR_TIMEOUT;
 		}
-		*uart_reg(host->uart, USART_TDR) = data[i];
+		*mini_reg_at(host->uart, USART_TDR) = data[i];
 	}
 
 	/* 等最后一字节移出移位寄存器，保证调用返回时线路上已经发完 */
 	{
 		uint32_t guard = 0u;
 
-		while ((*uart_reg(host->uart, USART_ISR) & ISR_TC) == 0u) {
+		while ((*mini_reg_at(host->uart, USART_ISR) & ISR_TC) == 0u) {
 			if (++guard > budget)
 				return MINI_ERR_TIMEOUT;
 		}
-		*uart_reg(host->uart, USART_ICR) = ICR_TCCF;
+		*mini_reg_at(host->uart, USART_ICR) = ICR_TCCF;
 	}
 
 	return MINI_OK;
@@ -238,11 +227,11 @@ mt_err_t hal_uart_read(struct hal_uart_dev *pdev, uint8_t *data, size_t len, uin
 		if (fifo_uni_read_block(&host->rx_fifo, &data[i], 1u, NULL) == 0)
 			continue;
 
-		while ((*uart_reg(host->uart, USART_ISR) & ISR_RXNE) == 0u) {
+		while ((*mini_reg_at(host->uart, USART_ISR) & ISR_RXNE) == 0u) {
 			if (++guard > budget)
 				return MINI_ERR_TIMEOUT;
 		}
-		data[i] = (uint8_t)(*uart_reg(host->uart, USART_RDR) & 0xFFu);
+		data[i] = (uint8_t)(*mini_reg_at(host->uart, USART_RDR) & 0xFFu);
 	}
 
 	return MINI_OK;

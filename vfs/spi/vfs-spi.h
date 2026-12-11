@@ -86,14 +86,4 @@ struct spi_trans_result_arg {
 }
 #endif
 
-#ifndef SPI_VFS_IMPL
-/* 禁止 VFS 层外部直接调用 spi_bus — 上层经 device_write/read/ioctl */
-#pragma GCC poison spi_bus_host_init spi_bus_host_deinit spi_bus_host_role
-#pragma GCC poison spi_bus_client_register spi_bus_client_unregister
-#pragma GCC poison spi_bus_open spi_bus_close spi_bus_transfer
-#pragma GCC poison spi_bus_slave_sync spi_bus_slave_queue_tx spi_bus_slave_get_trans_result
-#pragma GCC poison spi_bus_transfer_async spi_bus_transfer_poll
-#pragma GCC poison SPI_BUS_ROLE_MASTER SPI_BUS_ROLE_SLAVE
-#endif
-
 #endif /* SPI_VFS_H */

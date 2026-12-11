@@ -45,7 +45,7 @@
 └────────────────────────────┬────────────────────────────────┘
                              │
 ┌────────────────────────────▼────────────────────────────────┐
-│ bus/     host/client 池 · 引用计数 · 对上层 poison hal_*     │
+│ bus/     host/client 池 · 引用计数 · 封装 hal_* 供上层调用  │
 └────────────────────────────┬────────────────────────────────┘
                              │
 ┌────────────────────────────▼────────────────────────────────┐
@@ -65,8 +65,8 @@
 | 边界 | 允许 | 禁止 |
 | :--- | :--- | :--- |
 | App → board | `device_*`、业务 ioctl | `hal_*`、厂商头 |
-| vfs → bus | `*_bus_*` | 直接 `hal_*`（头文件 poison） |
-| bus → hal | 调用 HAL；`.c` 可定义 `*_BUS_IMPL` | 把厂商类型泄漏到公共头 |
+| vfs → bus | `*_bus_*` | 直接 `hal_*`（接口约定） |
+| bus → hal | 调用 HAL | 把厂商类型泄漏到公共头 |
 | HAL 头 | `uintptr_t` / 整型宏字段 | `SPI_HandleTypeDef` 等 typedef |
 
 ### 1.2 硬件直投
@@ -192,8 +192,7 @@ Kconfig 菜单：Platform、Multi-core/AMP、OS 后端、Spinlock、System Log�
 | `safe_state` + `hal_platform_safety` / `hal_amp` | 进入安全态、关输出 |
 | `board_safety_register_shutdown` | 仅 probe 阶段注册停机回调 |
 | IWDG（Kconfig） | 框架启动期看门狗 |
-| `compiler_compat_poison` | 限制 malloc/printf/裸 mem* |
-| `COMPAT_*` 内存 API | 替代被 poison 的 libc 符号 |
+| `COMPAT_*` 内存 API | 替代裸 libc `mem*` 调用 |
 
 ---
 

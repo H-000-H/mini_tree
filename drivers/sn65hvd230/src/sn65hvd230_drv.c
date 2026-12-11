@@ -21,8 +21,6 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "compiler_compat_poison.h"
-
 #ifndef DTC_GEN_COUNT_MT_SN65HVD230
 #define DTC_GEN_COUNT_MT_SN65HVD230 1
 #endif
@@ -241,7 +239,7 @@ static mt_err_t sn65hvd230_probe(struct device *pdev)
 	if (pool_idx < 0)
 		return MINI_ERR_NOMEM;
 	dev = &sn65hvd230_pool[pool_idx];
-	MINI_MEM_SET(dev, 0, sizeof(*dev));
+	mini_mem_set(dev, 0, sizeof(*dev));
 	dev->gdev = device_get_phandle_dev(pdev, "stb-gpio");
 	if (IS_ERR(dev->gdev)) {
 		ret = (int)PTR_ERR(dev->gdev);
@@ -258,7 +256,7 @@ static mt_err_t sn65hvd230_probe(struct device *pdev)
 	return MINI_OK;
 err:
 	pdev->ops = NULL;
-	MINI_MEM_SET(dev, 0, sizeof(*dev));
+	mini_mem_set(dev, 0, sizeof(*dev));
 	MINI_IGNORE_RESULT(mini_slot_release(&sn65hvd230_pool_ctrl, pool_idx));
 	return ret;
 }
@@ -287,7 +285,7 @@ static mt_err_t sn65hvd230_remove(struct device *pdev)
 		return MINI_ERR_IO;
 	}
 	sn65hvd230_hw_destroy(dev);
-	MINI_MEM_SET(dev, 0, sizeof(*dev));
+	mini_mem_set(dev, 0, sizeof(*dev));
 	MINI_IGNORE_RESULT(mini_slot_release(&sn65hvd230_pool_ctrl, idx));
 	dev_lc_remove_finish(lc);
 	return MINI_OK;

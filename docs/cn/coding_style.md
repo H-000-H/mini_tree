@@ -30,9 +30,9 @@
 ## 头文件
 
 - 每个 `.c` 一个 `.h`（纯内部模块除外），一律 `#pragma once`
-- 包含顺序：自己的 `.h` → 系统/库 → 项目内；`compiler_compat_poison.h` **固定最后**
+- 包含顺序：自己的 `.h` → 系统/库 → 项目内
 - 禁止裸 `.c` 互 `include`
-- 危险 API（malloc / printf / strcpy / memcpy …）由 poison 默认禁用，需 `ALLOW_HEAP_ALLOC` / `ALLOW_STDIO_OUTPUT` 豁免，完整列表见 `core/include/compiler_compat_poison.h`
+- 堆分配仅限内核层与 `mini-os`；驱动/业务用静态池，`mem*` 走 `compiler_compat.h` 的 `mini_mem_*`（裸 `malloc` / `printf` 由代码评审拦截）
 
 ## 日志
 

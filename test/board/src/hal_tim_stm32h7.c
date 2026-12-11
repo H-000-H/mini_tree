@@ -36,11 +36,6 @@
 #define HAL_TIM_CLK_HZ 250000000u
 #endif
 
-static inline volatile uint32_t *tim_reg(uintptr_t base, uint32_t off)
-{
-	return (volatile uint32_t *)(base + off);
-}
-
 /* 通道号从 0 开始，对应 CCR1..CCR4 与 CCER 的 4 位一组 */
 static uint32_t tim_ccr_off(uint32_t channel)
 {
@@ -61,13 +56,8 @@ static void tim_set_pwm_mode(uintptr_t base, uint32_t channel)
 {
 	const uint32_t reg_off = (channel < 2u) ? TIM_CCMR1 : TIM_CCMR2;
 	const uint32_t shift   = ((channel % 2u) == 0u) ? 0u : 8u;
-	uint32_t       val     = *tim_reg(base, reg_off);
-
-	val &= ~(0xFFu << shift);
 	/* OCxM = 110 (PWM 模式 1) 且 OCxPE = 1 (预装载使能) */
-	val |= ((0x6u << 4) | (1u << 3)) << shift;
-
-	*tim_reg(base, reg_off) = val;
+	mini_reg_modify32(base + reg_off, 0xFFu << shift, ((0x6u << 4) | (1u << 3)) << shift);
 }
 
 mt_err_t hal_tim_device_init(hal_tim_device *pdev, hal_tim_platform_unique_config *unique,
@@ -113,7 +103,7 @@ static void tim_clock_enable(const hal_tim_host_config *host)
 
 	/* clk_periph 传的是 RCC 基址，APB1LENR 在 +0xE0 */
 	reg_off = 0xE0u;
-	*(volatile uint32_t *)(host->clk_periph + reg_off) |= (1u << bit);
+	mini_reg_set_bits(host->clk_periph + reg_off, (1u << bit));
 }
 
 mt_err_t hal_tim_open(hal_tim_device *pdev)
@@ -126,11 +116,11 @@ mt_err_t hal_tim_open(hal_tim_device *pdev)
 	tim_clock_enable(pdev->host);
 	base = pdev->host->tim_handle;
 
-	*tim_reg(base, TIM_PSC) = pdev->host->base.prescaler;
-	*tim_reg(base, TIM_ARR) =
+	*mini_reg_at(base, TIM_PSC) = pdev->host->base.prescaler;
+	*mini_reg_at(base, TIM_ARR) =
 		pdev->host->base.autoreload ? pdev->host->base.autoreload : 0xFFFFu;
-	*tim_reg(base, TIM_CR1) |= CR1_ARPE;
-	*tim_reg(base, TIM_EGR) = EGR_UG; /* 立刻把 PSC/ARR 载入影子寄存器 */
+	mini_reg_set_bits(base + TIM_CR1, CR1_ARPE);
+	*mini_reg_at(base, TIM_EGR) = EGR_UG; /* 立刻把 PSC/ARR 载入影子寄存器 */
 
 	return MINI_OK;
 }
@@ -140,7 +130,7 @@ mt_err_t hal_tim_close(hal_tim_device *pdev)
 	if (!pdev || !pdev->host || !pdev->host->tim_handle)
 		return MINI_ERR_INVAL;
 
-	*tim_reg(pdev->host->tim_handle, TIM_CR1) &= ~CR1_CEN;
+	mini_reg_clr_bits(pdev->host->tim_handle + TIM_CR1, CR1_CEN);
 
 	return MINI_OK;
 }
@@ -171,10 +161,10 @@ mt_err_t hal_tim_pwm_update(hal_tim_device *pdev, uint32_t channel, uint32_t fre
 
 	tim_set_pwm_mode(base, channel);
 
-	*tim_reg(base, TIM_ARR)		     = arr;
-	*tim_reg(base, tim_ccr_off(channel)) = ccr;
-	*tim_reg(base, TIM_CCER) |= tim_ccer_bit(channel);
-	*tim_reg(base, TIM_CR1) |= CR1_CEN;
+	*mini_reg_at(base, TIM_ARR)		     = arr;
+	*mini_reg_at(base, tim_ccr_off(channel)) = ccr;
+	mini_reg_set_bits(base + TIM_CCER, tim_ccer_bit(channel));
+	mini_reg_set_bits(base + TIM_CR1, CR1_CEN);
 
 	return MINI_OK;
 }
@@ -184,7 +174,7 @@ mt_err_t hal_tim_interrupt_config(hal_tim_device *pdev, uint32_t interrupt_confi
 	if (!pdev || !pdev->host || !pdev->host->tim_handle)
 		return MINI_ERR_INVAL;
 
-	*tim_reg(pdev->host->tim_handle, TIM_DIER) = interrupt_config;
+	*mini_reg_at(pdev->host->tim_handle, TIM_DIER) = interrupt_config;
 
 	return MINI_OK;
 }
@@ -194,7 +184,7 @@ mt_err_t hal_tim_get_counter(const hal_tim_device *pdev, uint32_t *value)
 	if (!pdev || !pdev->host || !pdev->host->tim_handle || !value)
 		return MINI_ERR_INVAL;
 
-	*value = *tim_reg(pdev->host->tim_handle, TIM_CNT);
+	*value = *mini_reg_at(pdev->host->tim_handle, TIM_CNT);
 
 	return MINI_OK;
 }
@@ -204,7 +194,7 @@ mt_err_t hal_tim_set_counter(hal_tim_device *pdev, uint32_t value)
 	if (!pdev || !pdev->host || !pdev->host->tim_handle)
 		return MINI_ERR_INVAL;
 
-	*tim_reg(pdev->host->tim_handle, TIM_CNT) = value;
+	*mini_reg_at(pdev->host->tim_handle, TIM_CNT) = value;
 
 	return MINI_OK;
 }
@@ -214,7 +204,7 @@ mt_err_t hal_tim_set_autoreload(hal_tim_device *pdev, uint32_t value)
 	if (!pdev || !pdev->host || !pdev->host->tim_handle)
 		return MINI_ERR_INVAL;
 
-	*tim_reg(pdev->host->tim_handle, TIM_ARR) = value;
+	*mini_reg_at(pdev->host->tim_handle, TIM_ARR) = value;
 
 	return MINI_OK;
 }
@@ -224,7 +214,7 @@ mt_err_t hal_tim_get_autoreload(const hal_tim_device *pdev, uint32_t *value)
 	if (!pdev || !pdev->host || !pdev->host->tim_handle || !value)
 		return MINI_ERR_INVAL;
 
-	*value = *tim_reg(pdev->host->tim_handle, TIM_ARR);
+	*value = *mini_reg_at(pdev->host->tim_handle, TIM_ARR);
 
 	return MINI_OK;
 }
@@ -234,7 +224,7 @@ mt_err_t hal_tim_get_capture_value(const hal_tim_device *pdev, uint32_t channel,
 	if (!pdev || !pdev->host || !pdev->host->tim_handle || !value || (channel > 3u))
 		return MINI_ERR_INVAL;
 
-	*value = *tim_reg(pdev->host->tim_handle, tim_ccr_off(channel));
+	*value = *mini_reg_at(pdev->host->tim_handle, tim_ccr_off(channel));
 
 	return MINI_OK;
 }

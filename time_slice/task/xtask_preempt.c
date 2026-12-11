@@ -139,7 +139,7 @@ static struct x_preempt_task *ready_highest_locked(void)
 
 	if (preempt_priv.group_bitmap == 0U)
 		return NULL;
-	group_index = 31U - MINI_CLZ(preempt_priv.group_bitmap);
+	group_index = 31U - mini_clz(preempt_priv.group_bitmap);
 	head	    = &preempt_priv.ready_head[group_index];
 	if (list_empty(head))
 		return NULL;

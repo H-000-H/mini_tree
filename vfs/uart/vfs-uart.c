@@ -8,7 +8,6 @@
  * @copyright SPDX-License-Identifier: Apache-2.0
  */
 
-#define UART_VFS_IMPL
 #include "vfs-uart.h"
 
 #include "board_define_uart.h"
@@ -99,7 +98,7 @@ static mt_err_t vfs_uart_priv_parse_dts(struct device *pdev, struct hal_uart_con
 		MINI_IGNORE_RESULT(device_get_prop_int(pdev, "irqn", &irqn));
 		MINI_IGNORE_RESULT(device_get_prop_int(pdev, "irq-priority", &irq_priority));
 		MINI_IGNORE_RESULT(device_get_prop_int(pdev, "it-enable", &it_enable));
-		MINI_MEM_SET(cfg, 0, sizeof(*cfg));
+		mini_mem_set(cfg, 0, sizeof(*cfg));
 		cfg->irqn	  = (int32_t)irqn;
 		cfg->irq_priority = (uint32_t)irq_priority;
 		cfg->it_enable	  = (uint32_t)it_enable;
@@ -184,7 +183,7 @@ static mt_err_t vfs_uart_priv_probe(struct device *pdev)
 		return MINI_ERR_NOMEM;
 
 	priv = &uart_priv_pool[pool_idx];
-	MINI_MEM_SET(priv, 0, sizeof(*priv));
+	mini_mem_set(priv, 0, sizeof(*priv));
 	priv->pool_idx = pool_idx;
 
 	if (vfs_uart_priv_parse_dts(pdev, &priv->cfg) != MINI_OK) {
@@ -253,7 +252,7 @@ static mt_err_t vfs_uart_priv_remove(struct device *pdev)
 		return ret;
 	}
 
-	MINI_MEM_SET(priv, 0, sizeof(*priv));
+	mini_mem_set(priv, 0, sizeof(*priv));
 	MINI_IGNORE_RESULT(mini_slot_release(&uart_priv_pool_ctrl, pool_idx));
 
 	dev_lc_remove_finish(lc);
@@ -501,7 +500,7 @@ mt_err_t uart_vfs_probe(struct device *pdev)
 		return MINI_ERR_NOMEM;
 
 	priv = &uart_vfs_pool[pool_idx];
-	MINI_MEM_SET(priv, 0, sizeof(*priv));
+	mini_mem_set(priv, 0, sizeof(*priv));
 	priv->pool_idx = pool_idx;
 
 	/* UART 无 per-client 配置, client_register 无需 cfg */
@@ -553,7 +552,7 @@ mt_err_t uart_vfs_remove(struct device *pdev)
 	}
 
 	uart_bus_client_unregister(pdev);
-	MINI_MEM_SET(priv, 0, sizeof(*priv));
+	mini_mem_set(priv, 0, sizeof(*priv));
 	MINI_IGNORE_RESULT(mini_slot_release(&uart_vfs_pool_ctrl, pool_idx));
 
 	dev_lc_remove_finish(lc);

@@ -106,10 +106,4 @@ mt_err_t hal_usb_resolve_xfer_mode(const struct hal_usb_bus_host *host,
 }
 #endif
 
-#ifndef HAL_USB_IMPL
-#pragma GCC poison hal_usb_bus_host_init hal_usb_bus_host_deinit
-#pragma GCC poison hal_usb_irq_enable hal_usb_irq_disable
-#pragma GCC poison hal_usb_resolve_xfer_mode
-#endif
-
 #endif /* HAL_USB_H */

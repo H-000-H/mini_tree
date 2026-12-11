@@ -5,9 +5,6 @@
  * @copyright SPDX-License-Identifier: Apache-2.0
  */
 
-#define VFS_ADC_IMPL /* 激活豁免权限，允许本文件调用被毒死的 HAL 慢路径 API */
-#define ADC_VFS_IMPL
-
 /* 生成宏头置前: DTC_GEN_* 先于 hal_adc.h 可见; 板级配置见 board_define_adc.h */
 #include "vfs-adc.h"
 
@@ -463,7 +460,7 @@ static mt_err_t vfs_adc_probe(struct device *pdev)
 		return MINI_ERR_NOMEM;
 
 	priv = &adc_priv_pool[pool_idx];
-	MINI_MEM_SET(priv, 0, sizeof(*priv));
+	mini_mem_set(priv, 0, sizeof(*priv));
 	priv->pool_idx	   = pool_idx;
 	priv->dma_pool_idx = -1;
 
@@ -481,7 +478,7 @@ static mt_err_t vfs_adc_probe(struct device *pdev)
 			ret = MINI_ERR_NOMEM;
 			goto err_pool;
 		}
-		MINI_MEM_SET(&adc_dma_pool[dma_idx], 0, sizeof(adc_dma_pool[dma_idx]));
+		mini_mem_set(&adc_dma_pool[dma_idx], 0, sizeof(adc_dma_pool[dma_idx]));
 		priv->dma_pool_idx    = dma_idx;
 		priv->cfg.private_cfg = &adc_dma_pool[dma_idx];
 	}
@@ -561,7 +558,7 @@ static mt_err_t vfs_adc_remove(struct device *pdev)
 		priv->dma_pool_idx    = -1;
 	}
 
-	MINI_MEM_SET(priv, 0, sizeof(*priv));
+	mini_mem_set(priv, 0, sizeof(*priv));
 	MINI_IGNORE_RESULT(mini_slot_release(&adc_priv_pool_ctrl, pool_idx));
 
 	dev_lc_remove_finish(lc);

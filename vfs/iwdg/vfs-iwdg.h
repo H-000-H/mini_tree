@@ -33,8 +33,4 @@ struct iwdg_timeout_arg {
 #ifdef __cplusplus
 }
 #endif
-#ifndef IWDG_VFS_IMPL
-#pragma GCC poison hal_iwdg_init hal_iwdg_start hal_iwdg_feed
-#pragma GCC poison hal_iwdg_set_timeout_ms hal_iwdg_set_long_timeout hal_iwdg_restore_timeout
-#endif
 #endif

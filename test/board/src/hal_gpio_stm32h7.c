@@ -28,11 +28,6 @@
 #define GPIO_MODE_AF 2u
 #define GPIO_MODE_ANALOG 3u
 
-static inline volatile uint32_t *gpio_reg(uintptr_t base, uint32_t off)
-{
-	return (volatile uint32_t *)(base + off);
-}
-
 /* 位掩码里唯一那一位的位置，2 位宽字段要用 */
 static inline uint32_t gpio_pin_index(uint32_t pin)
 {
@@ -45,11 +40,11 @@ static inline uint32_t gpio_pin_index(uint32_t pin)
 	return idx;
 }
 
-static inline void gpio_write_field2(volatile uint32_t *r, uint32_t idx, uint32_t val)
+static inline void gpio_write_field2(uintptr_t addr, uint32_t idx, uint32_t val)
 {
 	uint32_t shift = idx * 2u;
 
-	*r = (*r & ~(3u << shift)) | ((val & 3u) << shift);
+	mini_reg_field_set(addr, 3u << shift, shift, val & 3u);
 }
 
 static inline uint32_t gpio_read_field2(uint32_t r, uint32_t idx)
@@ -66,7 +61,7 @@ static inline uint32_t gpio_port_clock_bit(uintptr_t port)
 static inline void gpio_port_clock_on(const hal_gpio_dev_t *pdev)
 {
 	if (pdev->clk_bus)
-		*gpio_reg(pdev->clk_bus, 0u) |= (1u << gpio_port_clock_bit(pdev->port));
+		mini_reg_set_bits(pdev->clk_bus, 1u << gpio_port_clock_bit(pdev->port));
 }
 
 /*============================================================================*/
@@ -79,7 +74,7 @@ mt_err_t hal_gpio_fast_set_level(hal_gpio_dev_t *pdev, int level)
 		return MINI_ERR_INVAL;
 
 	/* BSRR 一次写完成置位/清零，不需要读改写 */
-	*gpio_reg(pdev->port, GPIO_BSRR) = (level != 0) ? pdev->pin : (pdev->pin << 16);
+	*mini_reg_at(pdev->port, GPIO_BSRR) = (level != 0) ? pdev->pin : (pdev->pin << 16);
 	return MINI_OK;
 }
 
@@ -88,7 +83,7 @@ mt_err_t hal_gpio_fast_get_level(hal_gpio_dev_t *pdev, int *level_out)
 	if (!pdev || !level_out)
 		return MINI_ERR_INVAL;
 
-	*level_out = (*gpio_reg(pdev->port, GPIO_IDR) & pdev->pin) ? 1 : 0;
+	*level_out = (*mini_reg_at(pdev->port, GPIO_IDR) & pdev->pin) ? 1 : 0;
 	return MINI_OK;
 }
 
@@ -98,10 +93,10 @@ mt_err_t hal_gpio_fast_toggle(hal_gpio_dev_t *pdev)
 		return MINI_ERR_INVAL;
 
 	/* 输出状态看 ODR：IDR 是引脚实际电平，开漏被外部拉低时会不一致 */
-	if (*gpio_reg(pdev->port, GPIO_ODR) & pdev->pin)
-		*gpio_reg(pdev->port, GPIO_BSRR) = (pdev->pin << 16);
+	if (*mini_reg_at(pdev->port, GPIO_ODR) & pdev->pin)
+		*mini_reg_at(pdev->port, GPIO_BSRR) = (pdev->pin << 16);
 	else
-		*gpio_reg(pdev->port, GPIO_BSRR) = pdev->pin;
+		*mini_reg_at(pdev->port, GPIO_BSRR) = pdev->pin;
 
 	return MINI_OK;
 }
@@ -120,22 +115,21 @@ mt_err_t hal_gpio_init(hal_gpio_dev_t *pdev)
 	gpio_port_clock_on(pdev);
 	idx = gpio_pin_index(pdev->pin);
 
-	gpio_write_field2(gpio_reg(pdev->port, GPIO_MODER), idx, pdev->cfg.mode);
-	gpio_write_field2(gpio_reg(pdev->port, GPIO_OSPEEDR), idx, pdev->cfg.speed);
-	gpio_write_field2(gpio_reg(pdev->port, GPIO_PUPDR), idx, pdev->cfg.pull);
+	gpio_write_field2(pdev->port + GPIO_MODER, idx, pdev->cfg.mode);
+	gpio_write_field2(pdev->port + GPIO_OSPEEDR, idx, pdev->cfg.speed);
+	gpio_write_field2(pdev->port + GPIO_PUPDR, idx, pdev->cfg.pull);
 
 	if (pdev->cfg.output_type)
-		*gpio_reg(pdev->port, GPIO_OTYPER) |= pdev->pin;
+		mini_reg_set_bits(pdev->port + GPIO_OTYPER, pdev->pin);
 	else
-		*gpio_reg(pdev->port, GPIO_OTYPER) &= ~pdev->pin;
+		mini_reg_clr_bits(pdev->port + GPIO_OTYPER, pdev->pin);
 
 	/* 只有复用模式才写 AFR，普通 IO 不碰 */
 	if (pdev->cfg.mode == GPIO_MODE_AF) {
 		uint32_t off   = GPIO_AFR0 + ((idx / 8u) * 4u);
 		uint32_t shift = (idx % 8u) * 4u;
 
-		*gpio_reg(pdev->port, off) = (*gpio_reg(pdev->port, off) & ~(0xFu << shift)) |
-					     ((pdev->cfg.af & 0xFu) << shift);
+		mini_reg_field_set(pdev->port + off, 0xFu << shift, shift, pdev->cfg.af & 0xFu);
 	}
 
 	pdev->is_used = true;
@@ -152,9 +146,9 @@ mt_err_t hal_gpio_deinit(hal_gpio_dev_t *pdev)
 	idx = gpio_pin_index(pdev->pin);
 
 	/* 默认回模拟态：最省电且不会驱动外部，cfg 可覆盖 */
-	gpio_write_field2(gpio_reg(pdev->port, GPIO_MODER), idx,
+	gpio_write_field2(pdev->port + GPIO_MODER, idx,
 			  pdev->cfg.deinit_mode ? pdev->cfg.deinit_mode : GPIO_MODE_ANALOG);
-	gpio_write_field2(gpio_reg(pdev->port, GPIO_PUPDR), idx, pdev->cfg.deinit_pull);
+	gpio_write_field2(pdev->port + GPIO_PUPDR, idx, pdev->cfg.deinit_pull);
 
 	pdev->is_used = false;
 	return MINI_OK;
@@ -166,7 +160,7 @@ mt_err_t hal_gpio_set_mode(hal_gpio_dev_t *pdev, uint32_t mode)
 		return MINI_ERR_INVAL;
 
 	pdev->cfg.mode = mode;
-	gpio_write_field2(gpio_reg(pdev->port, GPIO_MODER), gpio_pin_index(pdev->pin), mode);
+	gpio_write_field2(pdev->port + GPIO_MODER, gpio_pin_index(pdev->pin), mode);
 	return MINI_OK;
 }
 
@@ -175,7 +169,7 @@ mt_err_t hal_gpio_get_mode(hal_gpio_dev_t *pdev, uint32_t *mode)
 	if (!pdev || !mode)
 		return MINI_ERR_INVAL;
 
-	*mode = gpio_read_field2(*gpio_reg(pdev->port, GPIO_MODER), gpio_pin_index(pdev->pin));
+	*mode = gpio_read_field2(*mini_reg_at(pdev->port, GPIO_MODER), gpio_pin_index(pdev->pin));
 	return MINI_OK;
 }
 
@@ -185,7 +179,7 @@ mt_err_t hal_gpio_set_pull(hal_gpio_dev_t *pdev, uint32_t pull)
 		return MINI_ERR_INVAL;
 
 	pdev->cfg.pull = pull;
-	gpio_write_field2(gpio_reg(pdev->port, GPIO_PUPDR), gpio_pin_index(pdev->pin), pull);
+	gpio_write_field2(pdev->port + GPIO_PUPDR, gpio_pin_index(pdev->pin), pull);
 	return MINI_OK;
 }
 
@@ -194,7 +188,7 @@ mt_err_t hal_gpio_get_pull(hal_gpio_dev_t *pdev, uint32_t *pull)
 	if (!pdev || !pull)
 		return MINI_ERR_INVAL;
 
-	*pull = gpio_read_field2(*gpio_reg(pdev->port, GPIO_PUPDR), gpio_pin_index(pdev->pin));
+	*pull = gpio_read_field2(*mini_reg_at(pdev->port, GPIO_PUPDR), gpio_pin_index(pdev->pin));
 	return MINI_OK;
 }
 
@@ -204,7 +198,7 @@ mt_err_t hal_gpio_set_speed(hal_gpio_dev_t *pdev, uint32_t speed)
 		return MINI_ERR_INVAL;
 
 	pdev->cfg.speed = speed;
-	gpio_write_field2(gpio_reg(pdev->port, GPIO_OSPEEDR), gpio_pin_index(pdev->pin), speed);
+	gpio_write_field2(pdev->port + GPIO_OSPEEDR, gpio_pin_index(pdev->pin), speed);
 	return MINI_OK;
 }
 
@@ -213,7 +207,7 @@ mt_err_t hal_gpio_get_speed(hal_gpio_dev_t *pdev, uint32_t *speed)
 	if (!pdev || !speed)
 		return MINI_ERR_INVAL;
 
-	*speed = gpio_read_field2(*gpio_reg(pdev->port, GPIO_OSPEEDR), gpio_pin_index(pdev->pin));
+	*speed = gpio_read_field2(*mini_reg_at(pdev->port, GPIO_OSPEEDR), gpio_pin_index(pdev->pin));
 	return MINI_OK;
 }
 
@@ -224,9 +218,9 @@ mt_err_t hal_gpio_set_output_type(hal_gpio_dev_t *pdev, uint32_t output_type)
 
 	pdev->cfg.output_type = output_type;
 	if (output_type)
-		*gpio_reg(pdev->port, GPIO_OTYPER) |= pdev->pin;
+		mini_reg_set_bits(pdev->port + GPIO_OTYPER, pdev->pin);
 	else
-		*gpio_reg(pdev->port, GPIO_OTYPER) &= ~pdev->pin;
+		mini_reg_clr_bits(pdev->port + GPIO_OTYPER, pdev->pin);
 
 	return MINI_OK;
 }
@@ -236,7 +230,7 @@ mt_err_t hal_gpio_get_output_type(hal_gpio_dev_t *pdev, uint32_t *output_type)
 	if (!pdev || !output_type)
 		return MINI_ERR_INVAL;
 
-	*output_type = (*gpio_reg(pdev->port, GPIO_OTYPER) & pdev->pin) ? 1u : 0u;
+	*output_type = (*mini_reg_at(pdev->port, GPIO_OTYPER) & pdev->pin) ? 1u : 0u;
 	return MINI_OK;
 }
 
@@ -254,8 +248,7 @@ mt_err_t hal_gpio_set_af(hal_gpio_dev_t *pdev, uint32_t af)
 	shift = (idx % 8u) * 4u;
 
 	pdev->cfg.af = af;
-	*gpio_reg(pdev->port, off) =
-		(*gpio_reg(pdev->port, off) & ~(0xFu << shift)) | ((af & 0xFu) << shift);
+	mini_reg_field_set(pdev->port + off, 0xFu << shift, shift, af & 0xFu);
 	return MINI_OK;
 }
 
@@ -267,7 +260,7 @@ mt_err_t hal_gpio_get_af(hal_gpio_dev_t *pdev, uint32_t *af)
 		return MINI_ERR_INVAL;
 
 	idx = gpio_pin_index(pdev->pin);
-	*af = (*gpio_reg(pdev->port, GPIO_AFR0 + ((idx / 8u) * 4u)) >> ((idx % 8u) * 4u)) & 0xFu;
+	*af = (*mini_reg_at(pdev->port, GPIO_AFR0 + ((idx / 8u) * 4u)) >> ((idx % 8u) * 4u)) & 0xFu;
 	return MINI_OK;
 }
 

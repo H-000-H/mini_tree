@@ -180,7 +180,7 @@
 /**
  * @brief 触发 CPU 陷阱, 用于不可恢复错误
  */
-MINI_STATIC_INLINE MINI_NO_RETURN void MINI_TRAP(void)
+MINI_STATIC_INLINE MINI_NO_RETURN void mini_trap(void)
 {
 	__builtin_trap();
 }
@@ -191,7 +191,7 @@ MINI_STATIC_INLINE MINI_NO_RETURN void MINI_TRAP(void)
  * @return 末尾零位个数; x 为 0 时返回 32
  */
 #if defined(__CORTEX_M0) || defined(__CORTEX_M0PLUS)
-MINI_STATIC_INLINE uint32_t MINI_CTZ(uint32_t x) /*二分查找*/
+MINI_STATIC_INLINE uint32_t mini_ctz(uint32_t x) /*二分查找*/
 {
 	if (x == 0)
 		return 32; // 0无定义，自定义返回32做异常标记
@@ -206,7 +206,7 @@ MINI_STATIC_INLINE uint32_t MINI_CTZ(uint32_t x) /*二分查找*/
 	return count;
 }
 #else
-MINI_STATIC_INLINE uint32_t MINI_CTZ(uint32_t x)
+MINI_STATIC_INLINE uint32_t mini_ctz(uint32_t x)
 {
 	if (x == 0U)
 		return 32U;
@@ -220,7 +220,7 @@ MINI_STATIC_INLINE uint32_t MINI_CTZ(uint32_t x)
  */
 
 #if defined(__CORTEX_M0) || defined(__CORTEX_M0PLUS)
-MINI_STATIC_INLINE MINI_CONST_FUNC uint32_t MINI_CLZ(uint32_t x)
+MINI_STATIC_INLINE MINI_CONST_FUNC uint32_t mini_clz(uint32_t x)
 {
 	uint32_t count = 31;
 	if (x == 0)
@@ -236,7 +236,7 @@ MINI_STATIC_INLINE MINI_CONST_FUNC uint32_t MINI_CLZ(uint32_t x)
 	return count;
 }
 #else
-MINI_STATIC_INLINE MINI_CONST_FUNC uint32_t MINI_CLZ(uint32_t x)
+MINI_STATIC_INLINE MINI_CONST_FUNC uint32_t mini_clz(uint32_t x)
 {
 	if (x == 0U)
 		return 32U;
@@ -248,7 +248,7 @@ MINI_STATIC_INLINE MINI_CONST_FUNC uint32_t MINI_CLZ(uint32_t x)
  * @param[in] x 32 位无符号整数
  * @return 置位个数
  */
-MINI_STATIC_INLINE MINI_CONST_FUNC uint32_t MINI_POPCOUNT(uint32_t x)
+MINI_STATIC_INLINE MINI_CONST_FUNC uint32_t mini_popcount(uint32_t x)
 {
 	return (uint32_t)__builtin_popcount(x);
 }
@@ -258,7 +258,7 @@ MINI_STATIC_INLINE MINI_CONST_FUNC uint32_t MINI_POPCOUNT(uint32_t x)
  * @param[in] x 32 位无符号整数
  * @return 最低置位位号 (1-based); x 为 0 时返回 0
  */
-MINI_STATIC_INLINE MINI_CONST_FUNC uint32_t MINI_FFS(uint32_t x)
+MINI_STATIC_INLINE MINI_CONST_FUNC uint32_t mini_ffs(uint32_t x)
 {
 	return (uint32_t)__builtin_ffs(x);
 }
@@ -350,7 +350,7 @@ MINI_STATIC_INLINE MINI_CONST_FUNC uint32_t MINI_FFS(uint32_t x)
 /* -------------------------------------------------------------------------- */
 
 /**
- * @brief format 属性, 用 __printf__ 避免 poison printf 后属性标识符报错
+ * @brief format 属性, 用 __printf__ 保证跨编译器属性标识符一致
  * @param[in] fmt_arg   格式化字符串参数序号 (从 1 起)
  * @param[in] first_var 第一个可变参数序号
  */
@@ -383,7 +383,7 @@ MINI_STATIC_INLINE MINI_CONST_FUNC uint32_t MINI_FFS(uint32_t x)
  * @return 反推得到的外层指针
  */
 template <typename Type, typename Member>
-MINI_STATIC_INLINE Type *MINI_CONTAINER_OF_IMPL(Member *ptr, size_t offset)
+MINI_STATIC_INLINE Type *mini_container_of_impl(Member *ptr, size_t offset)
 {
 	return reinterpret_cast<Type *>(reinterpret_cast<char *>(ptr) - offset);
 }
@@ -395,14 +395,14 @@ MINI_STATIC_INLINE Type *MINI_CONTAINER_OF_IMPL(Member *ptr, size_t offset)
  * @return 反推得到的外层常量指针
  */
 template <typename Type, typename Member>
-MINI_STATIC_INLINE const Type *MINI_CONTAINER_OF_IMPL(const Member *ptr, size_t offset)
+MINI_STATIC_INLINE const Type *mini_container_of_impl(const Member *ptr, size_t offset)
 {
 	return reinterpret_cast<const Type *>(reinterpret_cast<const char *>(ptr) - offset);
 }
 
 #undef container_of
 #define container_of(ptr, type, member)                                 \
-	MINI_CONTAINER_OF_IMPL<type, MINI_TYPEOF(((type *)0)->member)>( \
+	mini_container_of_impl<type, MINI_TYPEOF(((type *)0)->member)>( \
 		(ptr), (size_t)offsetof(type, member))
 
 #elif MINI_GNU_EXT_OK
@@ -523,7 +523,7 @@ MINI_STATIC_INLINE void auto_free_ptr(void *ptr)
  * @param[in] size 内存大小
  * @return MINI_OK 成功, MINI_ERR_INVAL 参数无效
  */
-MINI_STATIC_INLINE mt_err_t MINI_MEM_SET(void *dest, int src, size_t size)
+MINI_STATIC_INLINE mt_err_t mini_mem_set(void *dest, int src, size_t size)
 {
 	if (dest == NULL)
 		return MINI_ERR_INVAL;
@@ -544,7 +544,7 @@ MINI_STATIC_INLINE mt_err_t MINI_MEM_SET(void *dest, int src, size_t size)
  * @param[in] size 内存大小
  * @return MINI_OK 成功, MINI_ERR_INVAL 参数无效
  */
-MINI_STATIC_INLINE mt_err_t MINI_MEM_COPY(void *dest, const void *src, size_t size)
+MINI_STATIC_INLINE mt_err_t mini_mem_copy(void *dest, const void *src, size_t size)
 {
 	if (dest == NULL || src == NULL)
 		return MINI_ERR_INVAL;
@@ -565,7 +565,7 @@ MINI_STATIC_INLINE mt_err_t MINI_MEM_COPY(void *dest, const void *src, size_t si
  * @param[in] size 内存大小
  * @return MINI_OK 成功, MINI_ERR_INVAL 参数无效
  */
-MINI_STATIC_INLINE mt_err_t MINI_MEM_MOVE(void *dest, const void *src, size_t size)
+MINI_STATIC_INLINE mt_err_t mini_mem_move(void *dest, const void *src, size_t size)
 {
 	if (dest == NULL || src == NULL)
 		return MINI_ERR_INVAL;
@@ -593,14 +593,26 @@ MINI_STATIC_INLINE mt_err_t MINI_MEM_MOVE(void *dest, const void *src, size_t si
  * @{
  */
 
+/**
+ * @brief 按基地址 + 偏移取 32 位寄存器指针
+ * @param[in] base 外设基地址
+ * @param[in] off  寄存器偏移 (字节)
+ * @return 指向该寄存器的 volatile 指针
+ * @note 只做地址计算, 不发起访问; 适合位域读改写等需要指针的场景.
+ */
+MINI_STATIC_INLINE volatile uint32_t *mini_reg_at(uintptr_t base, uint32_t off)
+{
+	return (volatile uint32_t *)(base + off);
+}
+
 /** @brief 读 32 位寄存器 */
-MINI_STATIC_INLINE uint32_t MINI_REG_READ32(uintptr_t addr)
+MINI_STATIC_INLINE uint32_t mini_reg_read32(uintptr_t addr)
 {
 	return *(volatile uint32_t *)addr;
 }
 
 /** @brief 写 32 位寄存器 */
-MINI_STATIC_INLINE void MINI_REG_WRITE32(uintptr_t addr, uint32_t val)
+MINI_STATIC_INLINE void mini_reg_write32(uintptr_t addr, uint32_t val)
 {
 	*(volatile uint32_t *)addr = val;
 }
@@ -608,9 +620,9 @@ MINI_STATIC_INLINE void MINI_REG_WRITE32(uintptr_t addr, uint32_t val)
 /**
  * @brief 读 64 位寄存器
  * @note 在 32 位 MCU 上 64 位访问由两次 32 位总线事务组成, 非原子;
- *       如需原子读请用两个 MINI_REG_READ32 并在临界区内组合.
+ *       如需原子读请用两个 mini_reg_read32 并在临界区内组合.
  */
-MINI_STATIC_INLINE uint64_t MINI_REG_READ64(uintptr_t addr)
+MINI_STATIC_INLINE uint64_t mini_reg_read64(uintptr_t addr)
 {
 	return *(volatile uint64_t *)addr;
 }
@@ -618,33 +630,33 @@ MINI_STATIC_INLINE uint64_t MINI_REG_READ64(uintptr_t addr)
 /**
  * @brief 写 64 位寄存器
  * @note 在 32 位 MCU 上 64 位访问由两次 32 位总线事务组成, 非原子;
- *       如需原子写请用两个 MINI_REG_WRITE32 并在临界区内组合.
+ *       如需原子写请用两个 mini_reg_write32 并在临界区内组合.
  */
-MINI_STATIC_INLINE void MINI_REG_WRITE64(uintptr_t addr, uint64_t val)
+MINI_STATIC_INLINE void mini_reg_write64(uintptr_t addr, uint64_t val)
 {
 	*(volatile uint64_t *)addr = val;
 }
 
 /** @brief 读 16 位寄存器 */
-MINI_STATIC_INLINE uint16_t MINI_REG_READ16(uintptr_t addr)
+MINI_STATIC_INLINE uint16_t mini_reg_read16(uintptr_t addr)
 {
 	return *(volatile uint16_t *)addr;
 }
 
 /** @brief 写 16 位寄存器 */
-MINI_STATIC_INLINE void MINI_REG_WRITE16(uintptr_t addr, uint16_t val)
+MINI_STATIC_INLINE void mini_reg_write16(uintptr_t addr, uint16_t val)
 {
 	*(volatile uint16_t *)addr = val;
 }
 
 /** @brief 读 8 位寄存器 */
-MINI_STATIC_INLINE uint8_t MINI_REG_READ8(uintptr_t addr)
+MINI_STATIC_INLINE uint8_t mini_reg_read8(uintptr_t addr)
 {
 	return *(volatile uint8_t *)addr;
 }
 
 /** @brief 写 8 位寄存器 */
-MINI_STATIC_INLINE void MINI_REG_WRITE8(uintptr_t addr, uint8_t val)
+MINI_STATIC_INLINE void mini_reg_write8(uintptr_t addr, uint8_t val)
 {
 	*(volatile uint8_t *)addr = val;
 }
@@ -657,11 +669,11 @@ MINI_STATIC_INLINE void MINI_REG_WRITE8(uintptr_t addr, uint8_t val)
  * @note 同一地址并发 RMW 需要调用方保护临界区 (关中断 / spinlock);
  *       需要原子 RMW 时改用 MINI_ATOMIC_*.
  */
-MINI_STATIC_INLINE void MINI_REG_MODIFY32(uintptr_t addr, uint32_t clear_mask, uint32_t set_mask)
+MINI_STATIC_INLINE void mini_reg_modify32(uintptr_t addr, uint32_t clear_mask, uint32_t set_mask)
 {
-	uint32_t reg_value = MINI_REG_READ32(addr);
+	uint32_t reg_value = mini_reg_read32(addr);
 	reg_value	   = (reg_value & ~clear_mask) | set_mask;
-	MINI_REG_WRITE32(addr, reg_value);
+	mini_reg_write32(addr, reg_value);
 }
 
 /* -------------------------------------------------------------------------- */
@@ -699,9 +711,9 @@ MINI_STATIC_INLINE void MINI_REG_MODIFY32(uintptr_t addr, uint32_t clear_mask, u
  * @param[in] mask 置位掩码 (1 = 置位, 等价 reg |= mask)
  * @note 等价于 `reg |= mask`; 并发 RMW 需调用方保护临界区
  */
-MINI_STATIC_INLINE void MINI_REG_SET_BITS(uintptr_t addr, uint32_t mask)
+MINI_STATIC_INLINE void mini_reg_set_bits(uintptr_t addr, uint32_t mask)
 {
-	MINI_REG_MODIFY32(addr, 0U, mask);
+	mini_reg_modify32(addr, 0U, mask);
 }
 
 /**
@@ -710,9 +722,9 @@ MINI_STATIC_INLINE void MINI_REG_SET_BITS(uintptr_t addr, uint32_t mask)
  * @param[in] mask 清位掩码 (1 = 清零, 等价 reg &= ~mask)
  * @note 等价于 `reg &= ~mask`; 并发 RMW 需调用方保护临界区
  */
-MINI_STATIC_INLINE void MINI_REG_CLR_BITS(uintptr_t addr, uint32_t mask)
+MINI_STATIC_INLINE void mini_reg_clr_bits(uintptr_t addr, uint32_t mask)
 {
-	MINI_REG_MODIFY32(addr, mask, 0U);
+	mini_reg_modify32(addr, mask, 0U);
 }
 
 /**
@@ -721,11 +733,11 @@ MINI_STATIC_INLINE void MINI_REG_CLR_BITS(uintptr_t addr, uint32_t mask)
  * @param[in] mask 翻转掩码 (1 = 取反, 等价 reg ^= mask)
  * @note 等价于 `reg ^= mask`; 并发 RMW 需调用方保护临界区
  */
-MINI_STATIC_INLINE void MINI_REG_TOGGLE_BITS(uintptr_t addr, uint32_t mask)
+MINI_STATIC_INLINE void mini_reg_toggle_bits(uintptr_t addr, uint32_t mask)
 {
-	uint32_t reg_value = MINI_REG_READ32(addr);
+	uint32_t reg_value = mini_reg_read32(addr);
 	reg_value ^= mask;
-	MINI_REG_WRITE32(addr, reg_value);
+	mini_reg_write32(addr, reg_value);
 }
 
 /**
@@ -733,9 +745,9 @@ MINI_STATIC_INLINE void MINI_REG_TOGGLE_BITS(uintptr_t addr, uint32_t mask)
  * @param[in] addr 寄存器地址
  * @param[in] n    位序号 (0..31)
  */
-MINI_STATIC_INLINE void MINI_REG_SET_BIT(uintptr_t addr, uint32_t n)
+MINI_STATIC_INLINE void mini_reg_set_bit(uintptr_t addr, uint32_t n)
 {
-	MINI_REG_SET_BITS(addr, MINI_BIT(n));
+	mini_reg_set_bits(addr, MINI_BIT(n));
 }
 
 /**
@@ -743,9 +755,9 @@ MINI_STATIC_INLINE void MINI_REG_SET_BIT(uintptr_t addr, uint32_t n)
  * @param[in] addr 寄存器地址
  * @param[in] n    位序号 (0..31)
  */
-MINI_STATIC_INLINE void MINI_REG_CLR_BIT(uintptr_t addr, uint32_t n)
+MINI_STATIC_INLINE void mini_reg_clr_bit(uintptr_t addr, uint32_t n)
 {
-	MINI_REG_CLR_BITS(addr, MINI_BIT(n));
+	mini_reg_clr_bits(addr, MINI_BIT(n));
 }
 
 /**
@@ -753,9 +765,9 @@ MINI_STATIC_INLINE void MINI_REG_CLR_BIT(uintptr_t addr, uint32_t n)
  * @param[in] addr 寄存器地址
  * @param[in] n    位序号 (0..31)
  */
-MINI_STATIC_INLINE void MINI_REG_TOGGLE_BIT(uintptr_t addr, uint32_t n)
+MINI_STATIC_INLINE void mini_reg_toggle_bit(uintptr_t addr, uint32_t n)
 {
-	MINI_REG_TOGGLE_BITS(addr, MINI_BIT(n));
+	mini_reg_toggle_bits(addr, MINI_BIT(n));
 }
 
 /**
@@ -764,9 +776,9 @@ MINI_STATIC_INLINE void MINI_REG_TOGGLE_BIT(uintptr_t addr, uint32_t n)
  * @param[in] mask 要提取的位掩码
  * @return reg & mask
  */
-MINI_STATIC_INLINE uint32_t MINI_REG_GET_BITS(uintptr_t addr, uint32_t mask)
+MINI_STATIC_INLINE uint32_t mini_reg_get_bits(uintptr_t addr, uint32_t mask)
 {
-	return MINI_REG_READ32(addr) & mask;
+	return mini_reg_read32(addr) & mask;
 }
 
 /**
@@ -776,9 +788,9 @@ MINI_STATIC_INLINE uint32_t MINI_REG_GET_BITS(uintptr_t addr, uint32_t mask)
  * @param[in] shift 字段低位偏移 (如 8)
  * @return (reg & mask) >> shift
  */
-MINI_STATIC_INLINE uint32_t MINI_REG_FIELD_GET(uintptr_t addr, uint32_t mask, uint32_t shift)
+MINI_STATIC_INLINE uint32_t mini_reg_field_get(uintptr_t addr, uint32_t mask, uint32_t shift)
 {
-	return (MINI_REG_READ32(addr) & mask) >> shift;
+	return (mini_reg_read32(addr) & mask) >> shift;
 }
 
 /**
@@ -789,10 +801,10 @@ MINI_STATIC_INLINE uint32_t MINI_REG_FIELD_GET(uintptr_t addr, uint32_t mask, ui
  * @param[in] val   字段新值 (未预移位, 函数内自动左移)
  * @note 等价于 reg = (reg & ~mask) | ((val << shift) & mask); 并发 RMW 需临界区
  */
-MINI_STATIC_INLINE void MINI_REG_FIELD_SET(uintptr_t addr, uint32_t mask, uint32_t shift,
+MINI_STATIC_INLINE void mini_reg_field_set(uintptr_t addr, uint32_t mask, uint32_t shift,
 					   uint32_t val)
 {
-	MINI_REG_MODIFY32(addr, mask, (val << shift) & mask);
+	mini_reg_modify32(addr, mask, (val << shift) & mask);
 }
 
 /** @} */

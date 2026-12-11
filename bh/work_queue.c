@@ -67,6 +67,7 @@ static bool wq_bitmap_set_cas(MINI_ATOMIC_UINT *bmp, uint32_t bit)
 	}
 }
 
+
 static void wq_bitmap_clear_cas(MINI_ATOMIC_UINT *bmp, uint32_t bit)
 {
 	uint32_t old = MINI_ATOMIC_LOAD(bmp, MINI_RELAXED);
@@ -141,7 +142,7 @@ static bh_work_queue_node_t *wq_pop_highest_fifo(void)
 		if (bmp == 0U)
 			return NULL;
 
-		prio = 31U - MINI_CLZ(bmp);
+		prio = 31U - mini_clz(bmp);
 		bit  = 1U << prio;
 
 		/* 先清位再收割 ic_head[prio]:

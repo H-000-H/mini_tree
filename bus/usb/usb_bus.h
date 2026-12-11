@@ -2,7 +2,6 @@
  * @file usb_bus.h
  * @author H-000-H
  * @brief USB 总线 bus 层: host/client 池 + CDC/ECM/HID 分类 I/O
- * @note  隔离: 未定义 USB_BUS_IMPL 时 poison 禁止外部调本层符号
  * @copyright SPDX-License-Identifier: Apache-2.0
  */
 
@@ -151,14 +150,6 @@ int usb_bus_hid_write(struct device *pdev, const void *report, size_t len, uint3
 
 #ifdef __cplusplus
 }
-#endif
-
-#ifndef USB_BUS_IMPL
-#pragma GCC poison usb_bus_host_init usb_bus_host_deinit
-#pragma GCC poison usb_bus_client_register usb_bus_client_unregister
-#pragma GCC poison usb_bus_open usb_bus_close usb_bus_task usb_bus_resolve_xfer_mode
-#pragma GCC poison usb_bus_cdc_write usb_bus_cdc_read
-#pragma GCC poison usb_bus_ecm_write usb_bus_ecm_read usb_bus_hid_write
 #endif
 
 #endif /* USB_BUS_H */

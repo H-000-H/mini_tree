@@ -33,7 +33,7 @@
 | **probe 表** | dtc-lite 生成的函数指针表 | `board_probe.c` / `board_devtable.*` |
 | **HAL weak** | 中间件空实现，平台强符号覆盖 | `hal/*/*.c` |
 | **硬件直投** | DTSI 宏值进入配置结构体，HAL 零翻译 | HAL 头字段注释 |
-| **Bus poison** | 未定义 `*_BUS_IMPL` 时禁止调 `hal_*` | `bus/*/*_bus.h` |
+| **Bus 分层** | 业务只经 `device_*` / VFS 访问总线，不直调 `hal_*` | `bus/*/*_bus.h` |
 | **VFS（本仓库）** | 设备 `file_operations` 层，**不是** Linux 内核 VFS | `vfs/*` |
 | **统一接口** | 极薄后端接口（`mini_backend.h`：IPC + 任务族，编译期分发），仅面向仓内代码（board/vfs/bus/core/system/net）；应用业务层建议直接使用各内核原生 API，非强制 | `core/include/mini_backend.h` |
 | **VIRQ** | 虚拟中断号 + 上/下半部 | `interrupt/` |

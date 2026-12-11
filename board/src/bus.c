@@ -145,7 +145,7 @@ void bus_controller_unbind(struct device *pdev)
 		return;
 
 	ctlr_used_clear(id);
-	MINI_MEM_SET(&controllers[id], 0, sizeof(controllers[id]));
+	mini_mem_set(&controllers[id], 0, sizeof(controllers[id]));
 }
 
 /* -------------------------------------------------------------------------- */

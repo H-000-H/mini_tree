@@ -1,7 +1,7 @@
 /**
  * @file status.c
  * @author H-000-H
- * @brief MINI_ERR_TO_STR 错误码字符串表
+ * @brief mini_err_to_str 错误码字符串表
  * @note  纯诊断字符串表, 无副作用/无动态分配; 未被引用时由链接器整体丢弃
  * @copyright SPDX-License-Identifier: Apache-2.0
  */
@@ -16,7 +16,7 @@ _Static_assert(MINI_LOG_ERR_PARAM == MINI_ERR_SUBSYS(MINI_ERR_SUBSYS_LOG_BASE, 0
 _Static_assert(MINI_LOG_ERR_FLASH_READ == MINI_ERR_SUBSYS(MINI_ERR_SUBSYS_LOG_BASE, 6),
 	       "MINI_LOG_ERR_FLASH_READ drifted from the log slot base");
 
-const char *MINI_ERR_TO_STR(int err)
+const char *mini_err_to_str(int err)
 {
 	switch (err) {
 	case MINI_OK:

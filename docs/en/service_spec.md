@@ -42,7 +42,7 @@
 | `hal_*.h` (in business code) | breaks layering; go through device/vfs |
 | `FreeRTOS.h` / `rtthread.h` (in business code) | **recommended** to use native kernel APIs directly (not forced); `mini_backend.h` is only an optional convenience for in-tree code |
 | Vendor register headers | not portable |
-| ad-hoc `malloc` / `printf` / `memset` | may be poisoned; use `COMPAT_MEM_*` / pools |
+| ad-hoc `malloc` / `printf` / `memset` | hurts latency and portability; use static pools / `mini_mem_*` |
 
 ---
 

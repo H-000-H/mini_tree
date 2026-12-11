@@ -18,8 +18,6 @@
 #include "mini_backend.h"
 #include "system_log.h"
 
-#include "compiler_compat_poison.h"
-
 /* 未调用 event_bus_init() 前 bus.inited 为 false (零初始化),
  * C++ 全局构造函数若在 main() 前偷跑调用 post 会直接返回 MINI_ERR_AGAIN。 */
 

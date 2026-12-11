@@ -11,8 +11,6 @@
 
 #if defined(CONFIG_OS_FREERTOS)
 
-#define ALLOW_HEAP_ALLOC
-
 #include "board_config.h"
 #include "compiler_compat.h"
 #include "config.h"
@@ -32,8 +30,6 @@
 #include "task.h"
 #endif
 #include <stdlib.h>
-
-#include "compiler_compat_poison.h"
 
 /* -------------------------------------------------------------------------- */
 /* 公共换算                                                                    */

@@ -33,10 +33,10 @@
 | `-64 .. -511` | 子体系（每片 32 码，共 14 片） | 0 net / 1 fs / 2 ota / 3 log / 4 system / 5 driver（驱动·板级）/ 6..13 预留 |
 
 - 幅度上限 `MINI_ERR_MAX`（`511`）——`0` 成功 + 511 个错误码 = 512 个码位；`ERR_PTR` 用 `ERR_SECTION_BASE + 幅度` 编码，仍落在 `error_symbols.ld` 保留的那段地址内，链接脚本无需改动。
-- 私有码用 `MINI_ERR_SUBSYS(base, idx)` 构造（`base` 取 `MINI_ERR_SUBSYS_*_BASE`，`idx` 0..31，越片即侵占下一片），或 `MINI_ERR_BUILD(mag)` 直接按幅度构造；`MINI_ERR_SECTOR_OF()` / `MINI_ERR_IS_SUBSYS()` / `MINI_ERR_IS_DRIVER()` 判归属，`MINI_ERR_SUBSYS_SLOT_OF()` 取片号。
-- 驱动/板级不再独占一段：它是子体系段的第 5 片（`-224 .. -255`），`MINI_ERR_IS_DRIVER()` 判该片，与 `MINI_ERR_IS_SUBSYS()` 互斥。
-- `MINI_ERR_TO_STR()` 提供日志用字符串（`core/src/status.c`，未被引用时由链接器整体丢弃）。
-- **类型名 `mt_err_t`**：返回错误码的函数，其返回类型写 `mt_err_t`；**参数类型保持 `int`**（C++ 侧 enum → int 隐式可行，int → enum 需显式转换，故不把参数改成枚举）。`MINI_ERR_SECTOR_OF()` 返回 `mt_err_sector_t`。
+- 私有码用 `MINI_ERR_SUBSYS(base, idx)` 构造（`base` 取 `MINI_ERR_SUBSYS_*_BASE`，`idx` 0..31，越片即侵占下一片），或 `MINI_ERR_BUILD(mag)` 直接按幅度构造；`mini_err_sector_of()` / `mini_err_is_subsys()` / `mini_err_is_driver()` 判归属，`mini_err_subsys_slot_of()` 取片号。
+- 驱动/板级不再独占一段：它是子体系段的第 5 片（`-224 .. -255`），`mini_err_is_driver()` 判该片，与 `mini_err_is_subsys()` 互斥。
+- `mini_err_to_str()` 提供日志用字符串（`core/src/status.c`，未被引用时由链接器整体丢弃）。
+- **类型名 `mt_err_t`**：返回错误码的函数，其返回类型写 `mt_err_t`；**参数类型保持 `int`**（C++ 侧 enum → int 隐式可行，int → enum 需显式转换，故不把参数改成枚举）。`mini_err_sector_of()` 返回 `mt_err_sector_t`。
 - **保持 `int` 的例外**（不是纯错误码返回，改类型会造成回调不兼容）：`file_operations.write` / `.read` 是"已传输字节数或负数错误码"的混合契约；`interrupt_top_half_t`（VIRQ 上半部）返回 `MINI_IRQ_ENTRY_BOTTOM/NOBOTTOM` 标志；`bus` host ops 的 `.role` 返回 MASTER/SLAVE；`NET_*` / `BUFF_*` / `MINI_LOG_ERR_*` 与 coreMQTT/lwIP 回调等第三方契约。
 
 **命名空间互不混用，跨边界必须显式翻译：**
@@ -71,7 +71,7 @@
 | 项 | 说明 |
 | :--- | :--- |
 | 在公共头 `#include` 厂商 HAL typedef | 禁止 |
-| 业务直接调用 `hal_*`（无 bus IMPL） | 刻意 poison |
+| 业务直接调用 `hal_*` | 不支持的用法（无编译期拦截，靠评审） |
 | ARMCC v5 工具链 | 不支持 |
 | 保证跨 major 的 ABI 稳定性 | 以源码集成 + Git 锁定为准 |
 

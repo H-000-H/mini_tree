@@ -25,7 +25,4 @@ extern "C" {
 #ifdef __cplusplus
 }
 #endif
-#ifndef WWDG_VFS_IMPL
-#pragma GCC poison hal_wwdg_init hal_wwdg_start hal_wwdg_feed
-#endif
 #endif

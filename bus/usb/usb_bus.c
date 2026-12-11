@@ -8,8 +8,6 @@
  * @copyright SPDX-License-Identifier: Apache-2.0
  */
 
-#define USB_BUS_IMPL
-#define HAL_USB_IMPL
 #include "usb_bus.h"
 
 #include "board_devtable.h"
@@ -117,7 +115,7 @@ static mt_err_t usb_host_init_impl(struct device *pdev, const void *cfg)
 		return MINI_ERR_NOMEM;
 
 	host = &usb_hosts[idx];
-	MINI_MEM_SET(host, 0, sizeof(*host));
+	mini_mem_set(host, 0, sizeof(*host));
 	host->pdev   = pdev;
 	host->rhport = (uint8_t)host_cfg->rhport;
 	MINI_ATOMIC_RUNTIME_INIT(&host->ref_count, 0);
@@ -147,7 +145,7 @@ static mt_err_t usb_host_init_impl(struct device *pdev, const void *cfg)
 	return MINI_OK;
 
 fail_pool:
-	MINI_MEM_SET(host, 0, sizeof(*host));
+	mini_mem_set(host, 0, sizeof(*host));
 	MINI_IGNORE_RESULT(mini_slot_release(&usb_host_pool_ctrl, idx));
 	return ret;
 }
@@ -181,7 +179,7 @@ static mt_err_t usb_host_deinit_impl(struct device *pdev)
 		irq_host = NULL;
 	ret = hal_usb_bus_host_deinit(&host->hal_host);
 	if (ret == MINI_OK) {
-		MINI_MEM_SET(host, 0, sizeof(*host));
+		mini_mem_set(host, 0, sizeof(*host));
 		MINI_IGNORE_RESULT(mini_slot_release(&usb_host_pool_ctrl, idx));
 	}
 	return ret;
@@ -240,7 +238,7 @@ static mt_err_t usb_client_register_impl(struct device *pdev, const void *cfg, v
 		return MINI_OK;
 	}
 
-	MINI_MEM_SET(client, 0, sizeof(*client));
+	mini_mem_set(client, 0, sizeof(*client));
 	client->pdev = pdev;
 	client->host = host;
 	client->cls  = *pcls;
@@ -273,7 +271,7 @@ static void usb_client_unregister_impl(struct device *pdev)
 	host = client->host;
 	if (host)
 		(void)MINI_ATOMIC_FETCH_SUB(&host->ref_count, 1, MINI_SEQ_CST);
-	MINI_MEM_SET(client, 0, sizeof(*client));
+	mini_mem_set(client, 0, sizeof(*client));
 }
 
 void usb_bus_client_unregister(struct device *pdev)

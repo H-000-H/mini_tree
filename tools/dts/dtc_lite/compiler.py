@@ -115,7 +115,7 @@ class DTSCompiler:
             return None
         try:
             mtime = header_path.stat().st_mtime
-        except OSError:
+        except OSError:                                    
             return None
         if self._cpp_cache_dir is None:
             cache_dir = self.out_dir / '.dtc_cache'

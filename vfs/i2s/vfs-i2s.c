@@ -5,7 +5,6 @@
  * @copyright SPDX-License-Identifier: Apache-2.0
  */
 
-#define I2S_VFS_IMPL
 #include "vfs-i2s.h"
 
 #include "board_define_i2s.h"
@@ -72,7 +71,7 @@ static mt_err_t parse_dma_tuple(struct device *pdev, const char *prop, struct ha
 	int dma_arr[14];
 	int result;
 
-	MINI_MEM_SET(d, 0, sizeof(*d));
+	mini_mem_set(d, 0, sizeof(*d));
 	result = device_get_prop_int_array(pdev, prop, dma_arr, 14);
 	if (result < 6)
 		return MINI_OK;
@@ -111,7 +110,7 @@ static mt_err_t parse_one_pin(struct device *pdev, const char *port_k, const cha
 {
 	int value;
 
-	MINI_MEM_SET(out, 0, sizeof(*out));
+	mini_mem_set(out, 0, sizeof(*out));
 	if (device_get_prop_int(pdev, port_k, &value) != MINI_OK)
 		return MINI_OK;
 
@@ -140,7 +139,7 @@ static mt_err_t parse_host(struct device *pdev, struct hal_i2s_bus_config *cfg, 
 	int irq_priority = 0;
 	int it_enable	 = 0;
 
-	MINI_MEM_SET(cfg, 0, sizeof(*cfg));
+	mini_mem_set(cfg, 0, sizeof(*cfg));
 	cfg->bus_role = role;
 	cfg->irqn     = -1;
 	cfg->irqn_rx  = -1;
@@ -186,7 +185,7 @@ static mt_err_t parse_client(struct device *pdev, struct hal_i2s_device_config *
 {
 	int value;
 
-	MINI_MEM_SET(cfg, 0, sizeof(*cfg));
+	mini_mem_set(cfg, 0, sizeof(*cfg));
 	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "i2s-mode", &value));
 	cfg->mode = (uint32_t)value;
 	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "i2s-standard", &value));
@@ -223,7 +222,7 @@ static mt_err_t host_probe(struct device *pdev, uint32_t role)
 		return MINI_ERR_NOMEM;
 
 	priv = &host_pool[idx];
-	MINI_MEM_SET(priv, 0, sizeof(*priv));
+	mini_mem_set(priv, 0, sizeof(*priv));
 	priv->pool_idx = idx;
 
 	ret = parse_host(pdev, &priv->cfg, role);
@@ -741,7 +740,7 @@ static mt_err_t client_probe(struct device *pdev)
 		return MINI_ERR_NOMEM;
 
 	priv = &client_pool[idx];
-	MINI_MEM_SET(priv, 0, sizeof(*priv));
+	mini_mem_set(priv, 0, sizeof(*priv));
 	priv->pool_idx	= idx;
 	priv->xfer_mode = I2S_XFER_AUTO;
 

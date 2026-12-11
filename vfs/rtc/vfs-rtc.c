@@ -5,7 +5,6 @@
  * @copyright SPDX-License-Identifier: Apache-2.0
  */
 
-#define RTC_VFS_IMPL
 #include "vfs-rtc.h"
 
 #include "board_define_rtc.h"
@@ -281,7 +280,7 @@ static const struct file_operations rtc_fops = {
 static mt_err_t vfs_rtc_parse_dts(struct device *pdev, struct hal_rtc_config *cfg)
 {
 	int value = 0;
-	MINI_MEM_SET(cfg, 0, sizeof(*cfg));
+	mini_mem_set(cfg, 0, sizeof(*cfg));
 	if (device_get_prop_int(pdev, "hw-instance", &value) != MINI_OK)
 		return MINI_ERR_INVAL;
 	cfg->rtc = (uintptr_t)value;
@@ -319,7 +318,7 @@ static mt_err_t vfs_rtc_probe(struct device *pdev)
 	if (idx < 0)
 		return MINI_ERR_NOMEM;
 	priv = &pool[idx];
-	MINI_MEM_SET(priv, 0, sizeof(*priv));
+	mini_mem_set(priv, 0, sizeof(*priv));
 	priv->pool_idx = idx;
 	ret	       = vfs_rtc_parse_dts(pdev, &priv->rtc.cfg);
 	if (ret != MINI_OK)
@@ -370,7 +369,7 @@ static mt_err_t vfs_rtc_remove(struct device *pdev)
 		return MINI_ERR_IO;
 	}
 	MINI_IGNORE_RESULT(hal_rtc_deinit(&priv->rtc));
-	MINI_MEM_SET(priv, 0, sizeof(*priv));
+	mini_mem_set(priv, 0, sizeof(*priv));
 	MINI_IGNORE_RESULT(mini_slot_release(&pool_ctrl, idx));
 	dev_lc_remove_finish(lc);
 	return MINI_OK;

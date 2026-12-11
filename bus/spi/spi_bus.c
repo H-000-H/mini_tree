@@ -8,7 +8,6 @@
  * @copyright SPDX-License-Identifier: Apache-2.0
  */
 
-#define SPI_BUS_IMPL
 #include "spi_bus.h"
 
 #include "board_config.h"
@@ -138,7 +137,7 @@ static mt_err_t spi_host_init_impl(struct device *pdev, const void *cfg)
 		return MINI_ERR_NOMEM;
 
 	host = &spi_hosts[idx];
-	MINI_MEM_SET(host, 0, sizeof(*host));
+	mini_mem_set(host, 0, sizeof(*host));
 	host->pdev = pdev;
 	MINI_ATOMIC_RUNTIME_INIT(&host->ref_count, 0);
 
@@ -146,7 +145,7 @@ static mt_err_t spi_host_init_impl(struct device *pdev, const void *cfg)
 	 * max_transfer_sz 的 ceiling clamp 由 HAL 层负责 (见 hal_spi_bus_host_init)。 */
 	ret = hal_spi_bus_host_init(&host->hal_host, idx, host_cfg);
 	if (ret != MINI_OK) {
-		MINI_MEM_SET(host, 0, sizeof(*host));
+		mini_mem_set(host, 0, sizeof(*host));
 		MINI_IGNORE_RESULT(mini_slot_release(&spi_host_pool_ctrl, idx));
 		return ret;
 	}
@@ -154,7 +153,7 @@ static mt_err_t spi_host_init_impl(struct device *pdev, const void *cfg)
 	ret = bus_controller_bind_full(pdev, BUS_TYPE_SPI, &spi_controller_ops, host);
 	if (ret != MINI_OK) {
 		MINI_IGNORE_RESULT(hal_spi_bus_host_deinit(&host->hal_host));
-		MINI_MEM_SET(host, 0, sizeof(*host));
+		mini_mem_set(host, 0, sizeof(*host));
 		MINI_IGNORE_RESULT(mini_slot_release(&spi_host_pool_ctrl, idx));
 		return ret;
 	}
@@ -202,7 +201,7 @@ static mt_err_t spi_host_deinit_impl(struct device *pdev)
 	ret = hal_spi_bus_host_deinit(&host->hal_host);
 
 	if (ret == MINI_OK) {
-		MINI_MEM_SET(host, 0, sizeof(*host));
+		mini_mem_set(host, 0, sizeof(*host));
 		MINI_IGNORE_RESULT(mini_slot_release(&spi_host_pool_ctrl, idx));
 	}
 	return ret;
@@ -294,7 +293,7 @@ static mt_err_t spi_client_register_impl(struct device *pdev, const void *cfg, v
 		return MINI_OK;
 	}
 
-	MINI_MEM_SET(client, 0, sizeof(*client));
+	mini_mem_set(client, 0, sizeof(*client));
 	client->pdev = pdev;
 	client->host = host;
 	client->cfg  = *client_cfg;
@@ -334,7 +333,7 @@ static void spi_client_unregister_impl(struct device *pdev)
 	if (host)
 		(void)MINI_ATOMIC_FETCH_SUB(&host->ref_count, 1, MINI_SEQ_CST);
 
-	MINI_MEM_SET(client, 0, sizeof(*client));
+	mini_mem_set(client, 0, sizeof(*client));
 }
 
 void spi_bus_client_unregister(struct device *pdev)

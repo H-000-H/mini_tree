@@ -24,8 +24,6 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "compiler_compat_poison.h"
-
 #ifndef DTC_GEN_COUNT_MT_ST7789
 #define DTC_GEN_COUNT_MT_ST7789 1
 #endif
@@ -766,7 +764,7 @@ mt_err_t st7789_probe_common(struct device *pdev, int require_nocs)
 		return MINI_ERR_NOMEM;
 
 	lcd = &st7789_pool[pool_idx];
-	MINI_MEM_SET(lcd, 0, sizeof(*lcd));
+	mini_mem_set(lcd, 0, sizeof(*lcd));
 
 	lcd->spi_dev = device_get_parent(pdev);
 	if (!lcd->spi_dev) {
@@ -822,7 +820,7 @@ mt_err_t st7789_probe_common(struct device *pdev, int require_nocs)
 
 err_pool:
 	pdev->ops = NULL;
-	MINI_MEM_SET(lcd, 0, sizeof(*lcd));
+	mini_mem_set(lcd, 0, sizeof(*lcd));
 	MINI_IGNORE_RESULT(mini_slot_release(&st7789_pool_ctrl, pool_idx));
 	return ret;
 }
@@ -860,7 +858,7 @@ mt_err_t st7789_remove_common(struct device *pdev)
 	if (lcd->bl_tim.obj)
 		MINI_IGNORE_RESULT(st7789_apply_backlight(lcd, 0U));
 
-	MINI_MEM_SET(lcd, 0, sizeof(*lcd));
+	mini_mem_set(lcd, 0, sizeof(*lcd));
 	MINI_IGNORE_RESULT(mini_slot_release(&st7789_pool_ctrl, pool_idx));
 	dev_lc_remove_finish(lc);
 	return MINI_OK;

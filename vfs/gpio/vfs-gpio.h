@@ -77,20 +77,4 @@ MINI_STATIC_INLINE mt_err_t vfs_gpio_toggle(struct vfs_gpio_arg *vfs_arg)
 }
 #endif
 
-/*@=========================================================================================================================*
- * 分层隔离安全锁:
- * - vfs-gpio.c 定义 VFS_GPIO_IMPL, 可自由调用各个基础配置 API
- * - 其他任何包含本头文件的普通驱动/应用文件，如果尝试绕过 VFS 直接调用以下函数，编译时直接报错阻止
- * - 唯独保留 hal_gpio_fast_*，允许内联快路径高频直透
- *-------------------------------------------------------------------------- */
-#ifndef VFS_GPIO_IMPL
-#pragma GCC poison hal_gpio_init hal_gpio_deinit
-#pragma GCC poison hal_gpio_set_mode hal_gpio_get_mode
-#pragma GCC poison hal_gpio_set_pull hal_gpio_get_pull
-#pragma GCC poison hal_gpio_set_speed hal_gpio_get_speed
-#pragma GCC poison hal_gpio_set_output_type hal_gpio_get_output_type
-#pragma GCC poison hal_gpio_set_af hal_gpio_get_af hal_gpio_set_af_mode
-#pragma GCC poison hal_gpio_irq_enable hal_gpio_irq_disable
-#endif
-
 #endif /* VFS_GPIO_H */

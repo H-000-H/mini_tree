@@ -68,7 +68,6 @@
 | :--- | :--- |
 | `core/include/status.h` | `MINI_ERR_*`、`ERR_PTR` |
 | `core/include/compiler_compat.h` | 可移植属性与 mem API |
-| `core/include/compiler_compat_poison.h` | poison 层 |
 | `core/include/event_bus.h` | 事件总线 |
 | `core/include/system_log.h` | 日志 |
 | `core/src/*.c` | 上述实现 |

@@ -1,6 +1,6 @@
 /**
  * @file app-thread.cc
- * @brief 测试任务组装实现 (对齐应用工程写法: RTOS 创建任务后交由调度器运行, 裸机主上下文直接推进)
+ * @brief 测试任务组装实现
  * @copyright SPDX-License-Identifier: Apache-2.0
  */
 

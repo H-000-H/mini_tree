@@ -43,7 +43,6 @@
 | ID | Task | Link |
 | :--- | :--- | :--- |
 | T10 | docs bilingual split | — |
-| T11 | wire up `compiler_compat_poison.h` | — |
 
 ---
 

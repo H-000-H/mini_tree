@@ -24,8 +24,6 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "compiler_compat_poison.h"
-
 #ifndef DTC_GEN_COUNT_MT_BUZZER
 #define DTC_GEN_COUNT_MT_BUZZER 1
 #endif
@@ -253,7 +251,7 @@ static mt_err_t buzzer_probe(struct device *pdev)
 	if (pool_idx < 0)
 		return MINI_ERR_NOMEM;
 	dev = &buzzer_pool[pool_idx];
-	MINI_MEM_SET(dev, 0, sizeof(*dev));
+	mini_mem_set(dev, 0, sizeof(*dev));
 	dev->tim_dev  = device_get_phandle_dev(pdev, "pwm");
 	dev->gpio_dev = device_get_phandle_dev(pdev, "beep-gpio");
 	dev->use_tim  = !IS_ERR(dev->tim_dev);
@@ -276,7 +274,7 @@ static mt_err_t buzzer_probe(struct device *pdev)
 	return MINI_OK;
 err:
 	pdev->ops = NULL;
-	MINI_MEM_SET(dev, 0, sizeof(*dev));
+	mini_mem_set(dev, 0, sizeof(*dev));
 	MINI_IGNORE_RESULT(mini_slot_release(&buzzer_pool_ctrl, pool_idx));
 	return ret;
 }
@@ -305,7 +303,7 @@ static mt_err_t buzzer_remove(struct device *pdev)
 		return MINI_ERR_IO;
 	}
 	buzzer_hw_destroy(dev);
-	MINI_MEM_SET(dev, 0, sizeof(*dev));
+	mini_mem_set(dev, 0, sizeof(*dev));
 	MINI_IGNORE_RESULT(mini_slot_release(&buzzer_pool_ctrl, idx));
 	dev_lc_remove_finish(lc);
 	return MINI_OK;

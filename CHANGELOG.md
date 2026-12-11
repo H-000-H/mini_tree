@@ -1,5 +1,11 @@
 ## [Unreleased] / 未发布
 
+### 移除 GCC poison 机制 / Remove GCC poison
+
+- **删除 libc 毒化层**：移除 `core/include/compiler_compat_poison.h`（`malloc` / `printf` / `str*` / `mem*` 及 C++ `new`/`delete`/异常），同步清掉 47 处 include、`ALLOW_HEAP_ALLOC` / `ALLOW_STDIO_OUTPUT` 豁免与 `test/host/run.sh` 的对应宏。
+- **删除分层毒化守卫**：vfs / bus / hal 头文件中的 `#pragma GCC poison` 块（`*_VFS_IMPL` / `*_BUS_IMPL` / `HAL_USB_IMPL`）与实现文件的豁免宏一并移除；`.clang-format` 的 poison 头排序分类去掉。
+- **分层改由接口约定 + 代码评审保证**：上层经 device/VFS 访问硬件、业务不裸用 libc 堆与 stdio 的约束保留在 `docs/{cn,en}` 与 `CONTRIBUTING.md`。
+
 ### 构建体系重构：外部库注册 + 最小默认配置 / Build refactor
 
 - **统一注册**：`mini_tree_register(LIB <name> <本地路径>)` 同时覆盖 OS 与第三方库；自动 `add_subdirectory` + 查找 target。只接受本地路径，不再联网拉取。

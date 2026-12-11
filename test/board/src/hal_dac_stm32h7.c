@@ -25,11 +25,6 @@
 static uint32_t s_shadow[2];
 static uint8_t	s_running[2];
 
-static inline volatile uint32_t *dac_reg(uintptr_t base, uint32_t off)
-{
-	return (volatile uint32_t *)(base + off);
-}
-
 static uint32_t dac_channel_index(const hal_dac_device *pdev)
 {
 	return (pdev->host->config.channel == 2u) ? 1u : 0u;
@@ -58,7 +53,7 @@ mt_err_t hal_dac_init(hal_dac_device *pdev)
 	s_shadow[ch]  = 0u;
 	s_running[ch] = 1u;
 
-	*dac_reg(pdev->host->dac_handle, DAC_CR) |= (ch == 0u) ? CR_EN1 : CR_EN2;
+	mini_reg_set_bits(pdev->host->dac_handle + DAC_CR, (ch == 0u) ? CR_EN1 : CR_EN2);
 
 	return MINI_OK;
 }
@@ -73,7 +68,7 @@ mt_err_t hal_dac_close(hal_dac_device *pdev)
 	ch	      = dac_channel_index(pdev);
 	s_running[ch] = 0u;
 
-	*dac_reg(pdev->host->dac_handle, DAC_CR) &= ~((ch == 0u) ? CR_EN1 : CR_EN2);
+	mini_reg_clr_bits(pdev->host->dac_handle + DAC_CR, (ch == 0u) ? CR_EN1 : CR_EN2);
 
 	return MINI_OK;
 }
@@ -92,7 +87,7 @@ mt_err_t hal_dac_set_value(hal_dac_device *pdev, uint32_t value)
 
 	s_shadow[ch] = value;
 
-	*dac_reg(pdev->host->dac_handle, reg_off) = value;
+	*mini_reg_at(pdev->host->dac_handle, reg_off) = value;
 
 	return MINI_OK;
 }
@@ -118,8 +113,8 @@ mt_err_t hal_dac_start(hal_dac_device *pdev)
 	s_running[ch] = 1u;
 
 	/* 软件触发一次转换，输出影子值 */
-	*dac_reg(pdev->host->dac_handle, DAC_SWTRGR) = (ch == 0u) ? SWTRGR_SWTRIG1 : SWTRGR_SWTRIG2;
-	*dac_reg(pdev->host->dac_handle, (ch == 0u) ? DAC_DOR1 : DAC_DOR2) = s_shadow[ch];
+	*mini_reg_at(pdev->host->dac_handle, DAC_SWTRGR) = (ch == 0u) ? SWTRGR_SWTRIG1 : SWTRGR_SWTRIG2;
+	*mini_reg_at(pdev->host->dac_handle, (ch == 0u) ? DAC_DOR1 : DAC_DOR2) = s_shadow[ch];
 
 	return MINI_OK;
 }

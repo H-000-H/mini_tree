@@ -5,7 +5,6 @@
  * @copyright SPDX-License-Identifier: Apache-2.0
  */
 
-#define VFS_GPIO_IMPL /* 激活豁免权限，允许本文件调用被毒死的 HAL 慢路径 API */
 #include "vfs-gpio.h"
 
 #include "board_config.h"
@@ -282,7 +281,7 @@ static mt_err_t vfs_gpio_probe(struct device *pdev)
 	}
 
 	priv = &gpio_priv_pool[pool_idx];
-	MINI_MEM_SET(priv, 0, sizeof(*priv));
+	mini_mem_set(priv, 0, sizeof(*priv));
 	priv->pool_idx = pool_idx;
 
 	if (device_get_prop_int(pdev, "gpio-port", &port_val) != MINI_OK ||
@@ -336,7 +335,7 @@ err_unbind:
 	pdev->ops = NULL;
 	dev_lc_reset(device_lc(pdev));
 err_pool:
-	MINI_MEM_SET(priv, 0, sizeof(*priv));
+	mini_mem_set(priv, 0, sizeof(*priv));
 	MINI_IGNORE_RESULT(mini_slot_release(&gpio_priv_pool_ctrl, pool_idx));
 	return ret;
 }
@@ -371,7 +370,7 @@ static mt_err_t vfs_gpio_remove(struct device *pdev)
 		return MINI_ERR_IO;
 	}
 
-	MINI_MEM_SET(priv, 0, sizeof(*priv));
+	mini_mem_set(priv, 0, sizeof(*priv));
 	MINI_IGNORE_RESULT(mini_slot_release(&gpio_priv_pool_ctrl, pool_idx));
 	dev_lc_remove_finish(lc);
 	return MINI_OK;

@@ -2,7 +2,6 @@
  * @file i2c_bus.h
  * @author H-000-H
  * @brief I2C 总线 bus 层: host/client 池 + 同步传输 (poll/DMA)
- * @note  隔离: 未定义 I2C_BUS_IMPL 时 poison 禁止外部调 hal_i2c_*
  * @copyright SPDX-License-Identifier: Apache-2.0
  */
 
@@ -147,17 +146,6 @@ mt_err_t i2c_bus_slave_get_trans_result(struct device *pdev, uint8_t *rx_data, s
 
 #ifdef __cplusplus
 }
-#endif
-
-#ifndef I2C_BUS_IMPL
-/* 禁止 bus 层外部直接调用 HAL 函数 — 强制走 i2c_bus API。
- * 允许 config 类型 (hal_i2c_bus_config, hal_i2c_device_config, hal_i2c_pin_cfg 等)
- * 供 VFS 层填充 DTSI 值。 */
-#pragma GCC poison hal_i2c_bus_host_init hal_i2c_bus_host_deinit
-#pragma GCC poison hal_i2c_dev_init hal_i2c_dev_deinit
-#pragma GCC poison hal_i2c_dev_hw_open hal_i2c_dev_hw_close
-#pragma GCC poison hal_i2c_sync hal_i2c_write hal_i2c_read
-#pragma GCC poison hal_i2c_dma_write hal_i2c_dma_read hal_i2c_dma_write_then_read
 #endif
 
 #endif /* I2C_BUS_H */

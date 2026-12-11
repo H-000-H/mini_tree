@@ -5,7 +5,6 @@
  * @copyright SPDX-License-Identifier: Apache-2.0
  */
 
-#define DAC_VFS_IMPL /* 激活豁免权限，允许本文件调用被毒死的 HAL 慢路径 API */
 #include "vfs-dac.h"
 
 #include "board_config.h"
@@ -677,7 +676,7 @@ static mt_err_t vfs_dac_probe(struct device *pdev)
 		return MINI_ERR_NOMEM;
 
 	priv = &dac_priv_pool[pool_idx];
-	MINI_MEM_SET(priv, 0, sizeof(*priv));
+	mini_mem_set(priv, 0, sizeof(*priv));
 	priv->pool_idx = pool_idx;
 
 	if (vfs_dac_priv_parse_dts(pdev, &priv->cfg) != MINI_OK) {
@@ -735,7 +734,7 @@ err_deinit:
 	pdev->ops = NULL;
 	MINI_IGNORE_RESULT(hal_dac_close(&priv->dac));
 err_pool:
-	MINI_MEM_SET(priv, 0, sizeof(*priv));
+	mini_mem_set(priv, 0, sizeof(*priv));
 	MINI_IGNORE_RESULT(mini_slot_release(&dac_priv_pool_ctrl, pool_idx));
 	return ret;
 }
@@ -772,7 +771,7 @@ static mt_err_t vfs_dac_remove(struct device *pdev)
 	MINI_IGNORE_RESULT(hal_dac_force_stop(&priv->dac));
 	MINI_IGNORE_RESULT(hal_dac_close(&priv->dac));
 
-	MINI_MEM_SET(priv, 0, sizeof(*priv));
+	mini_mem_set(priv, 0, sizeof(*priv));
 	MINI_IGNORE_RESULT(mini_slot_release(&dac_priv_pool_ctrl, pool_idx));
 
 	dev_lc_remove_finish(lc);

@@ -13,8 +13,6 @@
 #include "mini_backend.h"
 #include "mini_time.h"
 
-#include "compiler_compat_poison.h"
-
 #define DEV_LC_LOCKED (-1)
 
 /**

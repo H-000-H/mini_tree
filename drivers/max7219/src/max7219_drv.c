@@ -22,8 +22,6 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "compiler_compat_poison.h"
-
 #ifndef DTC_GEN_COUNT_MT_MAX7219
 #define DTC_GEN_COUNT_MT_MAX7219 1
 #endif
@@ -316,7 +314,7 @@ static mt_err_t max7219_probe(struct device *pdev)
 	if (pool_idx < 0)
 		return MINI_ERR_NOMEM;
 	dev = &max7219_pool[pool_idx];
-	MINI_MEM_SET(dev, 0, sizeof(*dev));
+	mini_mem_set(dev, 0, sizeof(*dev));
 	dev->spi_dev = device_get_parent(pdev);
 	if (!dev->spi_dev) {
 		ret = MINI_ERR_NODEV;
@@ -333,7 +331,7 @@ static mt_err_t max7219_probe(struct device *pdev)
 	return MINI_OK;
 err:
 	pdev->ops = NULL;
-	MINI_MEM_SET(dev, 0, sizeof(*dev));
+	mini_mem_set(dev, 0, sizeof(*dev));
 	MINI_IGNORE_RESULT(mini_slot_release(&max7219_pool_ctrl, pool_idx));
 	return ret;
 }
@@ -362,7 +360,7 @@ static mt_err_t max7219_remove(struct device *pdev)
 		return MINI_ERR_IO;
 	}
 	max7219_hw_destroy(dev);
-	MINI_MEM_SET(dev, 0, sizeof(*dev));
+	mini_mem_set(dev, 0, sizeof(*dev));
 	MINI_IGNORE_RESULT(mini_slot_release(&max7219_pool_ctrl, idx));
 	dev_lc_remove_finish(lc);
 	return MINI_OK;

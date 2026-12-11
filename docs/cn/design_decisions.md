@@ -18,7 +18,7 @@
 | 1 | 中间件与厂商 SDK 解耦 | HAL 头中立 + weak `.c`；平台强符号 + DTS |
 | 2 | 硬件直投 | DTSI 宏进结构体，无 enum 映射层 |
 | 3 | 编译期 probe | `DRIVER_REGISTER` + dtc-lite 静态表 |
-| 4 | Bus 强制隔离 | `#pragma GCC poison` 防上层直调 HAL |
+| 4 | Bus 分层隔离 | 上层只经 device/vfs 访问，直调 HAL 靠代码评审拦截 |
 | 5 | OS 三栖 | FreeRTOS / RT-Thread / NULL，Kconfig 裁剪 |
 | 6 | 系统层单一 C 后端 | `system/` 纯 C（不再 C/C++ 二选一；C++ 命令模块已独立为 `lib/sys_cmd` 子模块，`CONFIG_SYS_CMD` 默认关闭） |
 | 7 | 统一错误码 | `status.h` 自持编号的 `MINI_OK` / `MINI_ERR_*`（0 成功 / 负数失败，分段可扩容，不依赖 errno） |
@@ -27,7 +27,6 @@
 
 ## 安全相关决策
 
-- `compiler_compat_poison`：限制堆、stdio、裸 `mem*`
 - `safe_state` + 可选 WDT（IWDG）
 - probe 期 `board_safety_register_shutdown`
 - `ERR_PTR` + `error_symbols.ld`

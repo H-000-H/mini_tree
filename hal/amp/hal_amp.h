@@ -67,7 +67,7 @@ MINI_STATIC_INLINE int hal_is_in_isr(void)
 #define HAL_ASSERT_NOT_ISR()           \
 	do {                           \
 		if (hal_is_in_isr()) { \
-			MINI_TRAP();   \
+			mini_trap();   \
 		}                      \
 	} while (0)
 #endif
@@ -86,7 +86,7 @@ MINI_STATIC_INLINE int hal_is_in_isr(void)
 MINI_STATIC_INLINE void hal_irq_enable(int irq_num)
 {
 	uint32_t reg = (uint32_t)(irq_num >> 5) << 2;
-	MINI_REG_WRITE32(HAL_NVIC_ISER_BASE + reg, MINI_BIT(irq_num & 0x1F));
+	mini_reg_write32(HAL_NVIC_ISER_BASE + reg, MINI_BIT(irq_num & 0x1F));
 }
 
 /**
@@ -96,7 +96,7 @@ MINI_STATIC_INLINE void hal_irq_enable(int irq_num)
 MINI_STATIC_INLINE void hal_irq_disable(int irq_num)
 {
 	uint32_t reg = (uint32_t)(irq_num >> 5) << 2;
-	MINI_REG_WRITE32(HAL_NVIC_ICER_BASE + reg, MINI_BIT(irq_num & 0x1F));
+	mini_reg_write32(HAL_NVIC_ICER_BASE + reg, MINI_BIT(irq_num & 0x1F));
 }
 
 /**
@@ -106,7 +106,7 @@ MINI_STATIC_INLINE void hal_irq_disable(int irq_num)
  */
 MINI_STATIC_INLINE void hal_irq_set_priority(int irq_num, int priority)
 {
-	MINI_REG_WRITE8(HAL_NVIC_IPR_BASE + (uint32_t)irq_num, (uint8_t)(priority & 0xFF));
+	mini_reg_write8(HAL_NVIC_IPR_BASE + (uint32_t)irq_num, (uint8_t)(priority & 0xFF));
 }
 
 /**
@@ -116,7 +116,7 @@ MINI_STATIC_INLINE void hal_irq_set_priority(int irq_num, int priority)
  */
 MINI_STATIC_INLINE int hal_irq_get_priority(int irq_num)
 {
-	return MINI_REG_READ8(HAL_NVIC_IPR_BASE + (uint32_t)irq_num);
+	return mini_reg_read8(HAL_NVIC_IPR_BASE + (uint32_t)irq_num);
 }
 /* -------------------------------------------------------------------------- */
 

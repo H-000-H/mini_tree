@@ -195,18 +195,4 @@ hal_tim_device *vfs_tim_get_hal_dev(struct device *pdev);
 }
 #endif
 
-/*@=========================================================================================================================*
- * 分层隔离安全锁:
- * - vfs-tim.c 定义 TIM_VFS_IMPL, 可自由调用所有 hal_tim_* API
- * - 其他文件: hal_tim_* 热路径函数 (pwm/counter/capture/encoder/hall/arr/prescaler)
- * 允许内联快路径直透
- * - 其他文件: hal_tim_* 生命周期/配置函数 (init/open/close/stop/start/interrupt) 编译报错阻止
- *-------------------------------------------------------------------------- */
-#ifndef TIM_VFS_IMPL
-#pragma GCC poison hal_tim_device_init hal_tim_device_deinit
-#pragma GCC poison hal_tim_open hal_tim_close
-#pragma GCC poison hal_tim_force_stop hal_tim_encoder_start hal_tim_hall_start
-#pragma GCC poison hal_tim_interrupt_config
-#endif
-
 #endif /* VFS_TIM_H */

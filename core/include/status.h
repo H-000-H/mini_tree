@@ -30,7 +30,7 @@ extern "C" {
  *       以兼容 C++ 侧 (enum -> int 隐式可行, int -> enum 需显式转换)
  */
 enum mt_err {
-	MINI_OK = 0, /**< 成功 */
+	MINI_OK = 0,    /**< 成功 */
 
 	/* ── 通用/栈层段 [-1..-27] ── */
 	MINI_ERR_INVAL	  = -1,	 /**< 无效参数 */
@@ -171,9 +171,9 @@ typedef enum mt_err_sector {
  * @param[in] err 错误码 (MINI_OK / MINI_ERR_*)
  * @return 所属段; 成功码或越界码返回 MINI_ERR_SECTOR_INVALID
  * @note 驱动片先判: 它位于子体系段内部, 单独归 MINI_ERR_SECTOR_DRIVER,
- *       故 MINI_ERR_IS_SUBSYS() 与 MINI_ERR_IS_DRIVER() 仍互斥。
+ *       故 mini_err_is_subsys() 与 mini_err_is_driver() 仍互斥。
  */
-MINI_STATIC_INLINE mt_err_sector_t MINI_ERR_SECTOR_OF(int err)
+MINI_STATIC_INLINE mt_err_sector_t mini_err_sector_of(int err)
 {
 	unsigned mag;
 
@@ -191,19 +191,19 @@ MINI_STATIC_INLINE mt_err_sector_t MINI_ERR_SECTOR_OF(int err)
 }
 
 /** @brief 是否为通用/栈层段错误码 */
-MINI_STATIC_INLINE bool MINI_ERR_IS_COMMON(int err)
+MINI_STATIC_INLINE bool mini_err_is_common(int err)
 {
-	return MINI_ERR_SECTOR_OF(err) == MINI_ERR_SECTOR_COMMON;
+	return mini_err_sector_of(err) == MINI_ERR_SECTOR_COMMON;
 }
-/** @brief 是否为子体系段私有错误码 (驱动片除外, 用 MINI_ERR_IS_DRIVER 判) */
-MINI_STATIC_INLINE bool MINI_ERR_IS_SUBSYS(int err)
+/** @brief 是否为子体系段私有错误码 (驱动片除外, 用 mini_err_is_driver 判) */
+MINI_STATIC_INLINE bool mini_err_is_subsys(int err)
 {
-	return MINI_ERR_SECTOR_OF(err) == MINI_ERR_SECTOR_SUBSYS;
+	return mini_err_sector_of(err) == MINI_ERR_SECTOR_SUBSYS;
 }
 /** @brief 是否为驱动/板级片私有错误码 */
-MINI_STATIC_INLINE bool MINI_ERR_IS_DRIVER(int err)
+MINI_STATIC_INLINE bool mini_err_is_driver(int err)
 {
-	return MINI_ERR_SECTOR_OF(err) == MINI_ERR_SECTOR_DRIVER;
+	return mini_err_sector_of(err) == MINI_ERR_SECTOR_DRIVER;
 }
 
 /**
@@ -212,7 +212,7 @@ MINI_STATIC_INLINE bool MINI_ERR_IS_DRIVER(int err)
  * @return 片号 0..13 (驱动片即 MINI_ERR_SUBSYS_DRIVER_SLOT); 非子体系段返回
  *         MINI_ERR_SUBSYS_SLOT_COUNT 作"无片"标记
  */
-MINI_STATIC_INLINE unsigned MINI_ERR_SUBSYS_SLOT_OF(int err)
+MINI_STATIC_INLINE unsigned mini_err_subsys_slot_of(int err)
 {
 	unsigned mag;
 
@@ -233,7 +233,7 @@ MINI_STATIC_INLINE unsigned MINI_ERR_SUBSYS_SLOT_OF(int err)
  * @note 无动态分配、无静态缓冲, 线程与 ISR 安全; 实现见 core/src/status.c,
  *       未被引用时由链接器整体丢弃, 不用字符串表的构建零开销。
  */
-const char *MINI_ERR_TO_STR(int err);
+const char *mini_err_to_str(int err);
 
 /* 指针的特殊处理 */
 extern const char ERR_SECTION_BASE;

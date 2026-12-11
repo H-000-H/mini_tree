@@ -5,7 +5,6 @@
  * @copyright SPDX-License-Identifier: Apache-2.0
  */
 
-#define IWDG_VFS_IMPL
 #include "vfs-iwdg.h"
 
 #include "compiler_compat.h"
@@ -164,7 +163,7 @@ static mt_err_t vfs_iwdg_probe(struct device *pdev)
 		return MINI_ERR_NOMEM;
 	if ((device_get_prop_int(pdev, "timeout-ms", &value) == MINI_OK) && (value > 0))
 		cfg.timeout_ms = (uint32_t)value;
-	MINI_MEM_SET(&iwdg_priv, 0, sizeof(iwdg_priv));
+	mini_mem_set(&iwdg_priv, 0, sizeof(iwdg_priv));
 	iwdg_priv.pool_idx = idx;
 	ret		   = hal_iwdg_init(&iwdg_priv.iwdg, &cfg);
 	if (ret != MINI_OK) {

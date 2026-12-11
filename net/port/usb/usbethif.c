@@ -17,7 +17,6 @@
 #include "status.h"
 #include "system_log.h"
 
-#define USB_ETHIF_IMPL
 #include "usbethif.h"
 
 static const char *const tag = "usb_ethif";
@@ -110,7 +109,7 @@ err_t usb_ethif_init(struct netif *netif)
 	netif->input	  = ethernet_input;
 	netif->mtu	  = USBETHIF_MTU;
 	netif->hwaddr_len = 6;
-	MINI_MEM_COPY(netif->hwaddr, mac, 6);
+	mini_mem_copy(netif->hwaddr, mac, 6);
 	netif->flags = NETIF_FLAG_BROADCAST | NETIF_FLAG_ETHARP | NETIF_FLAG_LINK_UP;
 	return ERR_OK;
 }
@@ -152,7 +151,7 @@ int usb_ethif_init_dev(const char *dev_name)
 		return -1;
 	}
 	usb_netif_used[idx] = 1;
-	MINI_MEM_SET(&usb_netif[idx], 0, sizeof(usb_netif[idx]));
+	mini_mem_set(&usb_netif[idx], 0, sizeof(usb_netif[idx]));
 
 	/* state 传 device, netif_add 会回调 usb_ethif_init 完成初始化 */
 	nif = netif_add(&usb_netif[idx], NULL, NULL, NULL, dev, usb_ethif_init, ethernet_input);

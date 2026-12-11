@@ -23,8 +23,6 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "compiler_compat_poison.h"
-
 #ifndef DTC_GEN_COUNT_MT_NRF24L01
 #define DTC_GEN_COUNT_MT_NRF24L01 1
 #endif
@@ -225,7 +223,7 @@ static mt_err_t nrf24l01_cmd_send(struct nrf24l01_device *dev, void *arg, size_t
 		return MINI_ERR_INVAL;
 	count = payload->len > NRF24L01_MAX_PAYLOAD ? NRF24L01_MAX_PAYLOAD : payload->len;
 	tx[0] = NRF24L01_OP_W_TX_PAYLOAD;
-	MINI_IGNORE_RESULT(MINI_MEM_COPY(&tx[1], payload->data, count));
+	MINI_IGNORE_RESULT(mini_mem_copy(&tx[1], payload->data, count));
 	return nrf24l01_spi_xfer(dev, tx, NULL, count + 1U, timeout_ms);
 }
 
@@ -286,7 +284,7 @@ static mt_err_t nrf24l01_probe(struct device *pdev)
 	if (pool_idx < 0)
 		return MINI_ERR_NOMEM;
 	dev = &nrf24l01_pool[pool_idx];
-	MINI_MEM_SET(dev, 0, sizeof(*dev));
+	mini_mem_set(dev, 0, sizeof(*dev));
 	dev->spi_dev = device_get_parent(pdev);
 	if (!dev->spi_dev) {
 		ret = MINI_ERR_NODEV;
@@ -303,7 +301,7 @@ static mt_err_t nrf24l01_probe(struct device *pdev)
 	return MINI_OK;
 err:
 	pdev->ops = NULL;
-	MINI_MEM_SET(dev, 0, sizeof(*dev));
+	mini_mem_set(dev, 0, sizeof(*dev));
 	MINI_IGNORE_RESULT(mini_slot_release(&nrf24l01_pool_ctrl, pool_idx));
 	return ret;
 }
@@ -332,7 +330,7 @@ static mt_err_t nrf24l01_remove(struct device *pdev)
 		return MINI_ERR_IO;
 	}
 	nrf24l01_hw_destroy(dev);
-	MINI_MEM_SET(dev, 0, sizeof(*dev));
+	mini_mem_set(dev, 0, sizeof(*dev));
 	MINI_IGNORE_RESULT(mini_slot_release(&nrf24l01_pool_ctrl, idx));
 	dev_lc_remove_finish(lc);
 	return MINI_OK;

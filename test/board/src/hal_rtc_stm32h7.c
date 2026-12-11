@@ -56,20 +56,15 @@
 
 #define RTC_WAIT_GUARD 0x100000u
 
-static inline volatile uint32_t *reg(uintptr_t base, uint32_t off)
-{
-	return (volatile uint32_t *)(base + off);
-}
-
 static void rtc_unlock(uint32_t base)
 {
-	*reg(base, RTC_WPR) = RTC_WPR_UNLOCK1;
-	*reg(base, RTC_WPR) = RTC_WPR_UNLOCK2;
+	*mini_reg_at(base, RTC_WPR) = RTC_WPR_UNLOCK1;
+	*mini_reg_at(base, RTC_WPR) = RTC_WPR_UNLOCK2;
 }
 
 static void rtc_lock(uint32_t base)
 {
-	*reg(base, RTC_WPR) = RTC_WPR_LOCK;
+	*mini_reg_at(base, RTC_WPR) = RTC_WPR_LOCK;
 }
 
 /* 等标志置位或清零；返回 TIMEOUT 表示模型/硬件没有响应 */
@@ -77,7 +72,7 @@ static mt_err_t rtc_wait(uint32_t base, uint32_t bit, int want_set)
 {
 	uint32_t guard = RTC_WAIT_GUARD;
 
-	while (((*reg(base, RTC_ISR) & bit) != 0u) != (want_set != 0)) {
+	while (((*mini_reg_at(base, RTC_ISR) & bit) != 0u) != (want_set != 0)) {
 		if (--guard == 0u)
 			return MINI_ERR_TIMEOUT;
 	}
@@ -89,18 +84,18 @@ static mt_err_t rtc_enter_init(uint32_t base)
 {
 	mt_err_t ret;
 
-	*reg(base, RTC_ISR) |= RTC_ISR_INIT;
+	mini_reg_set_bits(base + RTC_ISR, RTC_ISR_INIT);
 
 	ret = rtc_wait(base, RTC_ISR_INITF, 1);
 	if (ret != MINI_OK)
-		*reg(base, RTC_ISR) &= ~RTC_ISR_INIT;
+		mini_reg_clr_bits(base + RTC_ISR, RTC_ISR_INIT);
 
 	return ret;
 }
 
 static void rtc_exit_init(uint32_t base)
 {
-	*reg(base, RTC_ISR) &= ~RTC_ISR_INIT;
+	mini_reg_clr_bits(base + RTC_ISR, RTC_ISR_INIT);
 }
 
 /* 时间 -> TR/DR：寄存器里存的是 BCD 的十位/个位两段；年份只保留两位（20xx） */
@@ -150,11 +145,10 @@ static void rtc_unpack_time(uint32_t tr, uint32_t dr, uint32_t format_24h, struc
 /* 备份域 + BDCR 选源，失败不阻断（仿真模型可能不实现 BDCR） */
 static void rtc_clock_setup(const struct hal_rtc_config *cfg)
 {
-	uint32_t bdcr;
 	uint32_t sel = BDCR_RTCSEL_LSI;
 	uint32_t guard;
 
-	*reg(PWR_BASE, PWR_DBPCR) |= PWR_DBP;
+	mini_reg_set_bits(PWR_BASE + PWR_DBPCR, PWR_DBP);
 
 	if (cfg->clk_source == 1u) {
 		sel = BDCR_RTCSEL_LSE;
@@ -163,17 +157,15 @@ static void rtc_clock_setup(const struct hal_rtc_config *cfg)
 	} else {
 		sel   = BDCR_RTCSEL_LSI;
 		guard = RTC_WAIT_GUARD;
-		*reg(RCC_BASE, RCC_CSR) |= CSR_LSION;
-		while ((*reg(RCC_BASE, RCC_CSR) & CSR_LSIRDY) == 0u) {
+		mini_reg_set_bits(RCC_BASE + RCC_CSR, CSR_LSION);
+		while ((*mini_reg_at(RCC_BASE, RCC_CSR) & CSR_LSIRDY) == 0u) {
 			if (--guard == 0u)
 				break;
 		}
 	}
 
-	bdcr = *reg(RCC_BASE, RCC_BDCR);
-	bdcr &= ~BDCR_RTCSEL_MASK;
-	bdcr |= (sel << BDCR_RTCSEL_SHIFT) | BDCR_RTCEN;
-	*reg(RCC_BASE, RCC_BDCR) = bdcr;
+	mini_reg_modify32(RCC_BASE + RCC_BDCR, BDCR_RTCSEL_MASK,
+			  (sel << BDCR_RTCSEL_SHIFT) | BDCR_RTCEN);
 }
 
 mt_err_t hal_rtc_init(struct hal_rtc_dev *pdev, const struct hal_rtc_config *cfg)
@@ -185,7 +177,7 @@ mt_err_t hal_rtc_init(struct hal_rtc_dev *pdev, const struct hal_rtc_config *cfg
 
 	/* 调用方可能直接传 &pdev->cfg，必须先取出来再清对象 */
 	local = *cfg;
-	MINI_MEM_SET(pdev, 0, sizeof(*pdev));
+	mini_mem_set(pdev, 0, sizeof(*pdev));
 	pdev->cfg = local;
 
 	return MINI_OK;
@@ -199,7 +191,7 @@ mt_err_t hal_rtc_deinit(struct hal_rtc_dev *pdev)
 	while (pdev->hw_open > 0)
 		pdev->hw_open--;
 
-	MINI_MEM_SET(pdev, 0, sizeof(*pdev));
+	mini_mem_set(pdev, 0, sizeof(*pdev));
 
 	return MINI_OK;
 }
@@ -230,12 +222,12 @@ mt_err_t hal_rtc_open(struct hal_rtc_dev *pdev)
 
 	prer = ((pdev->cfg.async_prediv ? pdev->cfg.async_prediv : 127u) & 0x7Fu) << 16;
 	prer |= (pdev->cfg.sync_prediv ? pdev->cfg.sync_prediv : 255u) & 0x7FFFu;
-	*reg(base, RTC_PRER) = prer;
+	*mini_reg_at(base, RTC_PRER) = prer;
 
 	if (pdev->cfg.format_24h)
-		*reg(base, RTC_CR) &= ~RTC_CR_FMT;
+		mini_reg_clr_bits(base + RTC_CR, RTC_CR_FMT);
 	else
-		*reg(base, RTC_CR) |= RTC_CR_FMT;
+		mini_reg_set_bits(base + RTC_CR, RTC_CR_FMT);
 
 	rtc_exit_init(base);
 	rtc_lock(base);
@@ -278,8 +270,8 @@ mt_err_t hal_rtc_set_time(struct hal_rtc_dev *pdev, const struct hal_rtc_time *t
 	rtc_unlock(base);
 	ret = rtc_enter_init(base);
 	if (ret == MINI_OK) {
-		*reg(base, RTC_TR) = tr;
-		*reg(base, RTC_DR) = dr;
+		*mini_reg_at(base, RTC_TR) = tr;
+		*mini_reg_at(base, RTC_DR) = dr;
 		rtc_exit_init(base);
 	}
 	rtc_lock(base);
@@ -302,9 +294,9 @@ mt_err_t hal_rtc_get_time(struct hal_rtc_dev *pdev, struct hal_rtc_time *time)
 
 	/* 秒边界上 TR 与 DR 可能不同步，读到变化就重来 */
 	for (tries = 0; tries < 4; tries++) {
-		tr  = *reg(base, RTC_TR);
-		dr  = *reg(base, RTC_DR);
-		tr2 = *reg(base, RTC_TR);
+		tr  = *mini_reg_at(base, RTC_TR);
+		dr  = *mini_reg_at(base, RTC_DR);
+		tr2 = *mini_reg_at(base, RTC_TR);
 		if (tr == tr2)
 			break;
 	}
@@ -337,13 +329,13 @@ mt_err_t hal_rtc_set_alarm(struct hal_rtc_dev *pdev, const struct hal_rtc_time *
 	     (((alarm->second / 10u) & 0x7u) << 4) | ((alarm->second % 10u) & 0xFu);
 
 	rtc_unlock(base);
-	*reg(base, RTC_CR) &= ~RTC_CR_ALRAE;
-	*reg(base, RTC_ISR) = RTC_ISR_RC_W0 & ~RTC_ISR_ALRAF;
+	mini_reg_clr_bits(base + RTC_CR, RTC_CR_ALRAE);
+	*mini_reg_at(base, RTC_ISR) = RTC_ISR_RC_W0 & ~RTC_ISR_ALRAF;
 
 	ret = rtc_wait(base, RTC_ISR_ALRAWF, 1);
 	if (ret == MINI_OK) {
-		*reg(base, RTC_ALRMAR) = ar;
-		*reg(base, RTC_CR) |= RTC_CR_ALRAE | RTC_CR_ALRAIE;
+		*mini_reg_at(base, RTC_ALRMAR) = ar;
+		mini_reg_set_bits(base + RTC_CR, RTC_CR_ALRAE | RTC_CR_ALRAIE);
 	}
 	rtc_lock(base);
 
@@ -360,8 +352,8 @@ mt_err_t hal_rtc_cancel_alarm(struct hal_rtc_dev *pdev)
 	base = (uint32_t)pdev->cfg.rtc;
 
 	rtc_unlock(base);
-	*reg(base, RTC_CR) &= ~(RTC_CR_ALRAE | RTC_CR_ALRAIE);
-	*reg(base, RTC_ISR) = RTC_ISR_RC_W0 & ~RTC_ISR_ALRAF;
+	mini_reg_clr_bits(base + RTC_CR, RTC_CR_ALRAE | RTC_CR_ALRAIE);
+	*mini_reg_at(base, RTC_ISR) = RTC_ISR_RC_W0 & ~RTC_ISR_ALRAF;
 	rtc_lock(base);
 
 	pdev->alarm_cb	 = NULL;
@@ -373,7 +365,6 @@ mt_err_t hal_rtc_cancel_alarm(struct hal_rtc_dev *pdev)
 mt_err_t hal_rtc_set_wakeup_timer(struct hal_rtc_dev *pdev, uint32_t seconds)
 {
 	uint32_t base;
-	uint32_t cr;
 	mt_err_t ret;
 
 	if (!pdev || !pdev->hw_open || seconds == 0u || seconds > 0x10000u)
@@ -382,16 +373,14 @@ mt_err_t hal_rtc_set_wakeup_timer(struct hal_rtc_dev *pdev, uint32_t seconds)
 	base = (uint32_t)pdev->cfg.rtc;
 
 	rtc_unlock(base);
-	*reg(base, RTC_CR) &= ~RTC_CR_WUTE;
-	*reg(base, RTC_ISR) = RTC_ISR_RC_W0 & ~RTC_ISR_WUTF;
+	mini_reg_clr_bits(base + RTC_CR, RTC_CR_WUTE);
+	*mini_reg_at(base, RTC_ISR) = RTC_ISR_RC_W0 & ~RTC_ISR_WUTF;
 
 	ret = rtc_wait(base, RTC_ISR_WUTWF, 1);
 	if (ret == MINI_OK) {
-		*reg(base, RTC_WUTR) = seconds - 1u;
-		cr		     = *reg(base, RTC_CR);
-		cr &= ~RTC_CR_WUCKSEL;
-		cr |= RTC_CR_WUCKSEL_1HZ | RTC_CR_WUTE | RTC_CR_WUTIE;
-		*reg(base, RTC_CR) = cr;
+		*mini_reg_at(base, RTC_WUTR) = seconds - 1u;
+		mini_reg_modify32(base + RTC_CR, RTC_CR_WUCKSEL,
+				  RTC_CR_WUCKSEL_1HZ | RTC_CR_WUTE | RTC_CR_WUTIE);
 	}
 	rtc_lock(base);
 
@@ -408,8 +397,8 @@ mt_err_t hal_rtc_cancel_wakeup_timer(struct hal_rtc_dev *pdev)
 	base = (uint32_t)pdev->cfg.rtc;
 
 	rtc_unlock(base);
-	*reg(base, RTC_CR) &= ~(RTC_CR_WUTE | RTC_CR_WUTIE);
-	*reg(base, RTC_ISR) = RTC_ISR_RC_W0 & ~RTC_ISR_WUTF;
+	mini_reg_clr_bits(base + RTC_CR, RTC_CR_WUTE | RTC_CR_WUTIE);
+	*mini_reg_at(base, RTC_ISR) = RTC_ISR_RC_W0 & ~RTC_ISR_WUTF;
 	rtc_lock(base);
 
 	return MINI_OK;
@@ -417,8 +406,8 @@ mt_err_t hal_rtc_cancel_wakeup_timer(struct hal_rtc_dev *pdev)
 
 mt_err_t hal_rtc_force_stop(void)
 {
-	*reg(PWR_BASE, PWR_DBPCR) |= PWR_DBP;
-	*reg(RCC_BASE, RCC_BDCR) &= ~BDCR_RTCEN;
+	mini_reg_set_bits(PWR_BASE + PWR_DBPCR, PWR_DBP);
+	mini_reg_clr_bits(RCC_BASE + RCC_BDCR, BDCR_RTCEN);
 
 	return MINI_OK;
 }

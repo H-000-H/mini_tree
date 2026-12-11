@@ -50,11 +50,4 @@ struct can_rx_arg {
 }
 #endif
 
-#ifndef CAN_VFS_IMPL
-#pragma GCC poison can_bus_host_init can_bus_host_deinit
-#pragma GCC poison can_bus_client_register can_bus_client_unregister
-#pragma GCC poison can_bus_open can_bus_close
-#pragma GCC poison can_bus_transmit can_bus_receive can_bus_filter_config can_bus_get_state
-#endif
-
 #endif /* CAN_VFS_H */

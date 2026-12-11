@@ -31,9 +31,9 @@ Recommended at the `app` layer, mandatory below it.
 ## Headers
 
 - One `.h` per `.c` (except purely internal modules), always `#pragma once`
-- Include order: own `.h` → system/library → project; `compiler_compat_poison.h` **last, always**
+- Include order: own `.h` → system/library → project
 - No raw `.c`-to-`.c` includes
-- Dangerous APIs (malloc / printf / strcpy / memcpy …) are poisoned by default; opt out with `ALLOW_HEAP_ALLOC` / `ALLOW_STDIO_OUTPUT`. Full list in `core/include/compiler_compat_poison.h`
+- Heap allocation is limited to the kernel layers and `mini-os`; drivers/business use static pools and `mini_mem_*` from `compiler_compat.h` (bare `malloc` / `printf` are caught in review)
 
 ## Logging
 

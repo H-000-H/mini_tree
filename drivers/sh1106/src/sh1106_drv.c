@@ -22,8 +22,6 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "compiler_compat_poison.h"
-
 #ifndef DTC_GEN_COUNT_MT_SH1106
 #define DTC_GEN_COUNT_MT_SH1106 1
 #endif
@@ -284,7 +282,7 @@ static mt_err_t sh1106_cmd_draw_area(struct sh1106_device *dev, void *arg, size_
 			size_t count = SH1106_WIDTH - off;
 			if (count > 64U)
 				count = 64U;
-			MINI_IGNORE_RESULT(MINI_MEM_COPY(
+			MINI_IGNORE_RESULT(mini_mem_copy(
 				&chunk[1], &darg->data[page * SH1106_WIDTH + off], count));
 			if (sh1106_i2c_wr(dev, chunk, count + 1U, to_ms) != MINI_OK)
 				return MINI_ERR_IO;
@@ -382,7 +380,7 @@ static mt_err_t sh1106_probe(struct device *pdev)
 	if (pool_idx < 0)
 		return MINI_ERR_NOMEM;
 	dev = &sh1106_pool[pool_idx];
-	MINI_MEM_SET(dev, 0, sizeof(*dev));
+	mini_mem_set(dev, 0, sizeof(*dev));
 	dev->i2c_dev = device_get_parent(pdev);
 	if (!dev->i2c_dev) {
 		ret = MINI_ERR_NODEV;
@@ -399,7 +397,7 @@ static mt_err_t sh1106_probe(struct device *pdev)
 	return MINI_OK;
 err:
 	pdev->ops = NULL;
-	MINI_MEM_SET(dev, 0, sizeof(*dev));
+	mini_mem_set(dev, 0, sizeof(*dev));
 	MINI_IGNORE_RESULT(mini_slot_release(&sh1106_pool_ctrl, pool_idx));
 	return ret;
 }
@@ -428,7 +426,7 @@ static mt_err_t sh1106_remove(struct device *pdev)
 		return MINI_ERR_IO;
 	}
 	sh1106_hw_destroy(dev);
-	MINI_MEM_SET(dev, 0, sizeof(*dev));
+	mini_mem_set(dev, 0, sizeof(*dev));
 	MINI_IGNORE_RESULT(mini_slot_release(&sh1106_pool_ctrl, idx));
 	dev_lc_remove_finish(lc);
 	return MINI_OK;

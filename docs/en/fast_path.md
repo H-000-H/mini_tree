@@ -38,11 +38,11 @@ Cold paths (probe, deinit, error recovery, user-config ioctls) **may** do full c
 | Forbidden | Why |
 | :--- | :--- |
 | `printf` / `MT_LOG_INFO` spam | blocking, non-reentrant, stretches IRQ-off time |
-| `malloc` / new-delete | unbounded latency; possibly poisoned |
+| `malloc` / new-delete | unbounded latency |
 | Mutex or sleep | deadlock or illegal ISR call |
 | `strcmp`, device-tree walks, device lookup | latency jitter |
 | Unbounded HW polls | use timeouts or DMA/interrupts |
-| Calling HAL past the bus `poison` | breaks layering, hard to review |
+| Calling HAL past the bus | breaks layering, hard to review |
 
 `work_queue.h` also states: no printf / locking / long blocking inside ISRs.
 

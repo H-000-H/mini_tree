@@ -83,13 +83,4 @@ struct i2s_circ_buf_arg {
 }
 #endif
 
-#ifndef I2S_VFS_IMPL
-#pragma GCC poison i2s_bus_host_init i2s_bus_host_deinit i2s_bus_client_register
-#pragma GCC poison i2s_bus_open i2s_bus_close i2s_bus_transfer
-#pragma GCC poison i2s_bus_transfer_async i2s_bus_transfer_poll
-#pragma GCC poison i2s_bus_set_dma_irq_mode i2s_bus_get_dma_irq_mode
-#pragma GCC poison i2s_bus_dma_circ_start i2s_bus_dma_circ_stop
-#pragma GCC poison i2s_bus_dma_circ_write i2s_bus_dma_circ_read
-#endif
-
 #endif

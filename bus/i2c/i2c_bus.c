@@ -8,7 +8,6 @@
  * @copyright SPDX-License-Identifier: Apache-2.0
  */
 
-#define I2C_BUS_IMPL
 #include "i2c_bus.h"
 
 #include "board_config.h"
@@ -141,7 +140,7 @@ static mt_err_t i2c_host_init_impl(struct device *pdev, const void *cfg)
 
 	host = &i2c_hosts[idx];
 
-	MINI_MEM_SET(host, 0, sizeof(*host));
+	mini_mem_set(host, 0, sizeof(*host));
 
 	host->pdev = pdev;
 
@@ -149,7 +148,7 @@ static mt_err_t i2c_host_init_impl(struct device *pdev, const void *cfg)
 
 	ret = hal_i2c_bus_host_init(&host->hal_host, idx, host_cfg);
 	if (ret != MINI_OK) {
-		MINI_MEM_SET(host, 0, sizeof(*host));
+		mini_mem_set(host, 0, sizeof(*host));
 		MINI_IGNORE_RESULT(mini_slot_release(&i2c_host_pool_ctrl, idx));
 		return ret;
 	}
@@ -157,7 +156,7 @@ static mt_err_t i2c_host_init_impl(struct device *pdev, const void *cfg)
 	ret = bus_controller_bind_full(pdev, BUS_TYPE_I2C, &i2c_controller_ops, host);
 	if (ret != MINI_OK) {
 		MINI_IGNORE_RESULT(hal_i2c_bus_host_deinit(&host->hal_host));
-		MINI_MEM_SET(host, 0, sizeof(*host));
+		mini_mem_set(host, 0, sizeof(*host));
 		MINI_IGNORE_RESULT(mini_slot_release(&i2c_host_pool_ctrl, idx));
 		return ret;
 	}
@@ -199,7 +198,7 @@ static mt_err_t i2c_host_deinit_impl(struct device *pdev)
 
 	ret = hal_i2c_bus_host_deinit(&host->hal_host);
 	if (ret == MINI_OK) {
-		MINI_MEM_SET(host, 0, sizeof(*host));
+		mini_mem_set(host, 0, sizeof(*host));
 		MINI_IGNORE_RESULT(mini_slot_release(&i2c_host_pool_ctrl, idx));
 	}
 	return ret;
@@ -284,7 +283,7 @@ static mt_err_t i2c_client_register_impl(struct device *pdev, const void *cfg, v
 		return MINI_OK;
 	}
 
-	MINI_MEM_SET(client, 0, sizeof(*client));
+	mini_mem_set(client, 0, sizeof(*client));
 	client->pdev = pdev;
 	client->host = host;
 	client->cfg  = *client_cfg;
@@ -324,7 +323,7 @@ static void i2c_client_unregister_impl(struct device *pdev)
 	if (host)
 		(void)MINI_ATOMIC_FETCH_SUB(&host->ref_count, 1, MINI_SEQ_CST);
 
-	MINI_MEM_SET(client, 0, sizeof(*client));
+	mini_mem_set(client, 0, sizeof(*client));
 }
 
 void i2c_bus_client_unregister(struct device *pdev)

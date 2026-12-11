@@ -2,7 +2,6 @@
  * @file spi_bus.h
  * @author H-000-H
  * @brief SPI 总线 bus 层: host/client 池 + 同步传输
- * @note  隔离: 未定义 SPI_BUS_IMPL 时 poison 禁止外部调 hal_spi_*
  * @copyright SPDX-License-Identifier: Apache-2.0
  */
 
@@ -148,20 +147,6 @@ mt_err_t spi_bus_transfer_poll(struct device *pdev, uint32_t timeout_ms) MINI_WA
 
 #ifdef __cplusplus
 }
-#endif
-
-#ifndef SPI_BUS_IMPL
-/* 禁止 bus 层外部直接调用 HAL 函数 — 强制走 spi_bus API。
- * 允许 config 类型 (hal_spi_bus_config, hal_spi_device_config, hal_spi_pin_cfg 等)
- * 供 VFS 层填充 DTSI 值。 */
-#pragma GCC poison hal_spi_bus_host_init hal_spi_bus_host_deinit
-#pragma GCC poison hal_spi_dev_init hal_spi_dev_hw_open hal_spi_dev_hw_close
-#pragma GCC poison hal_spi_dev_register hal_spi_dev_unregister
-#pragma GCC poison spi_sync spi_slave_sync spi_slave_queue_tx
-#pragma GCC poison hal_spi_sync hal_spi_slave_sync hal_spi_slave_queue_tx
-#pragma GCC poison hal_spi_get_trans_result
-#pragma GCC poison hal_spi_transfer_async hal_spi_transfer_poll
-#pragma GCC poison hal_spi_callback_t
 #endif
 
 #endif /* SPI_BUS_H */

@@ -9,7 +9,6 @@
  * @copyright SPDX-License-Identifier: Apache-2.0
  */
 
-#define CAN_BUS_IMPL
 #include "can_bus.h"
 
 #include "board_define_can.h"
@@ -109,13 +108,13 @@ static mt_err_t can_host_init_impl(struct device *pdev, const void *cfg)
 		return MINI_ERR_NOMEM;
 
 	host = &can_hosts[idx];
-	MINI_MEM_SET(host, 0, sizeof(*host));
+	mini_mem_set(host, 0, sizeof(*host));
 	host->pdev = pdev;
 	MINI_ATOMIC_RUNTIME_INIT(&host->ref_count, 0);
 
 	ret = hal_can_bus_host_init(&host->hal_host, idx, host_cfg);
 	if (ret != MINI_OK) {
-		MINI_MEM_SET(host, 0, sizeof(*host));
+		mini_mem_set(host, 0, sizeof(*host));
 		MINI_IGNORE_RESULT(mini_slot_release(&can_host_pool_ctrl, idx));
 		return ret;
 	}
@@ -123,7 +122,7 @@ static mt_err_t can_host_init_impl(struct device *pdev, const void *cfg)
 	ret = bus_controller_bind_full(pdev, BUS_TYPE_CAN, &can_controller_ops, host);
 	if (ret != MINI_OK) {
 		MINI_IGNORE_RESULT(hal_can_bus_host_deinit(&host->hal_host));
-		MINI_MEM_SET(host, 0, sizeof(*host));
+		mini_mem_set(host, 0, sizeof(*host));
 		MINI_IGNORE_RESULT(mini_slot_release(&can_host_pool_ctrl, idx));
 		return ret;
 	}
@@ -160,7 +159,7 @@ static mt_err_t can_host_deinit_impl(struct device *pdev)
 
 	ret = hal_can_bus_host_deinit(&host->hal_host);
 	if (ret == MINI_OK) {
-		MINI_MEM_SET(host, 0, sizeof(*host));
+		mini_mem_set(host, 0, sizeof(*host));
 		MINI_IGNORE_RESULT(mini_slot_release(&can_host_pool_ctrl, idx));
 	}
 	return ret;
@@ -207,7 +206,7 @@ static mt_err_t can_client_register_impl(struct device *pdev, const void *cfg, v
 		return MINI_ERR_NOMEM;
 
 	client = &can_clients[idx];
-	MINI_MEM_SET(client, 0, sizeof(*client));
+	mini_mem_set(client, 0, sizeof(*client));
 	client->pdev	 = pdev;
 	client->host	 = host;
 	client->slot_idx = idx;
@@ -240,7 +239,7 @@ void can_bus_client_unregister(struct can_bus_client *client)
 	if (host)
 		(void)MINI_ATOMIC_FETCH_SUB(&host->ref_count, 1, MINI_SEQ_CST);
 
-	MINI_MEM_SET(client, 0, sizeof(*client));
+	mini_mem_set(client, 0, sizeof(*client));
 	MINI_IGNORE_RESULT(mini_slot_release(&can_client_pool_ctrl, idx));
 }
 

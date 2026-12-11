@@ -41,14 +41,6 @@ ETL has been removed from the build. There is no `MINI_TREE_ETL_*` option and no
 
 The platform strong symbols are not linked in, so the middleware weak empty implementations are still used. Check the target source list and link order.
 
-### `hal_usb_*` poisoned
-
-The implementation file must `#define HAL_USB_IMPL` before `#include "hal_usb.h"`.
-
-### Calling `hal_can_*` etc. reports poisoned
-
-Use `can_bus_*` instead; only the bus implementation file defines `CAN_BUS_IMPL` (or the corresponding macro).
-
 ### `ERR_PTR` / linking fails on `ERR_SECTION_BASE`
 
 Merge `error_symbols.ld` or have the platform provide an equivalent `PROVIDE(ERR_SECTION_BASE=…)`.

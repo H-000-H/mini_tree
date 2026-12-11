@@ -9,7 +9,6 @@
  * @copyright SPDX-License-Identifier: Apache-2.0
  */
 
-#define I2S_BUS_IMPL
 #include "i2s_bus.h"
 
 #include "board_devtable.h"
@@ -114,7 +113,7 @@ static mt_err_t i2s_host_init_impl(struct device *pdev, const void *cfg)
 	if (idx < 0)
 		return MINI_ERR_NOMEM;
 	host = &hosts[idx];
-	MINI_MEM_SET(host, 0, sizeof(*host));
+	mini_mem_set(host, 0, sizeof(*host));
 	host->pdev = pdev;
 	MINI_ATOMIC_RUNTIME_INIT(&host->ref_count, 0);
 	ret = hal_i2s_bus_host_init(&host->hal_host, idx, host_cfg);
@@ -152,7 +151,7 @@ static mt_err_t i2s_host_deinit_impl(struct device *pdev)
 	bus_controller_unbind(pdev);
 	ret = hal_i2s_bus_host_deinit(&host->hal_host);
 	if (ret == MINI_OK) {
-		MINI_MEM_SET(host, 0, sizeof(*host));
+		mini_mem_set(host, 0, sizeof(*host));
 		MINI_IGNORE_RESULT(mini_slot_release(&host_pool, idx));
 	}
 	return ret;
@@ -212,7 +211,7 @@ static mt_err_t i2s_client_register_impl(struct device *pdev, const void *cfg, v
 		*out = client;
 		return MINI_OK;
 	}
-	MINI_MEM_SET(client, 0, sizeof(*client));
+	mini_mem_set(client, 0, sizeof(*client));
 	client->pdev = pdev;
 	client->host = host;
 	client->cfg  = *config;
@@ -234,7 +233,7 @@ static void i2s_client_unregister_impl(struct device *pdev)
 		MINI_IGNORE_RESULT(i2s_bus_close(pdev));
 	if (client->host)
 		(void)MINI_ATOMIC_FETCH_SUB(&client->host->ref_count, 1, MINI_SEQ_CST);
-	MINI_MEM_SET(client, 0, sizeof(*client));
+	mini_mem_set(client, 0, sizeof(*client));
 }
 
 mt_err_t i2s_bus_host_init(struct device *pdev, const struct hal_i2s_bus_config *cfg)

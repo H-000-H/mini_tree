@@ -39,7 +39,7 @@ void x_wheel_insert_locked(x_scheduler *sched, x_task *task, uint32_t ticks, uin
 		return;
 
 	slot  = (sched->wheel_cursor + ticks) & X_TICK_WHEEL_MASK;
-	round = (ticks - 1U) >> MINI_CTZ(X_TICK_WHEEL);
+	round = (ticks - 1U) >> mini_ctz(X_TICK_WHEEL);
 
 	task->wheel_round = round;
 	task->wheel_slot  = (uint8_t)slot;

@@ -2,7 +2,6 @@
  * @file i2s_bus.h
  * @author H-000-H
  * @brief I2S 总线 bus 层: host/client 池 + sync/DMA/circular/async
- * @note  隔离: 未定义 I2S_BUS_IMPL 时 poison 禁止外部调 hal_i2s_*
  * @copyright SPDX-License-Identifier: Apache-2.0
  */
 
@@ -160,16 +159,6 @@ mt_err_t i2s_bus_dma_circ_read(struct device *pdev, uint16_t *data,
 
 #ifdef __cplusplus
 }
-#endif
-
-#ifndef I2S_BUS_IMPL
-#pragma GCC poison hal_i2s_bus_host_init hal_i2s_bus_host_deinit
-#pragma GCC poison hal_i2s_dev_init hal_i2s_dev_deinit
-#pragma GCC poison hal_i2s_dev_hw_open hal_i2s_dev_hw_close
-#pragma GCC poison hal_i2s_sync hal_i2s_transfer_async hal_i2s_transfer_poll
-#pragma GCC poison hal_i2s_set_dma_irq_mode hal_i2s_get_dma_irq_mode
-#pragma GCC poison hal_i2s_dma_circ_start hal_i2s_dma_circ_stop
-#pragma GCC poison hal_i2s_dma_circ_write hal_i2s_dma_circ_read
 #endif
 
 #endif

@@ -8,8 +8,6 @@
  * @copyright SPDX-License-Identifier: Apache-2.0
  */
 
-#define USB_VFS_IMPL
-#define USB_BUS_IMPL
 #include "vfs-usb.h"
 
 #include "board_define_usb.h"
@@ -71,7 +69,7 @@ static mt_err_t vfs_usb_priv_parse_dts(struct device *pdev, struct hal_usb_bus_c
 	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "vbus-sense", &vbus));
 	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "dma-enable", &dma_en));
 
-	MINI_MEM_SET(cfg, 0, sizeof(*cfg));
+	mini_mem_set(cfg, 0, sizeof(*cfg));
 	cfg->usb_base		= (uintptr_t)usb_base;
 	cfg->rhport		= rhport;
 	cfg->irqn		= irqn;
@@ -106,7 +104,7 @@ static mt_err_t vfs_usb_priv_probe(struct device *pdev)
 		return MINI_ERR_NOMEM;
 
 	priv = &usb_priv_pool[pool_idx];
-	MINI_MEM_SET(priv, 0, sizeof(*priv));
+	mini_mem_set(priv, 0, sizeof(*priv));
 	priv->pool_idx = pool_idx;
 
 	ret = vfs_usb_priv_parse_dts(pdev, &priv->cfg);
@@ -166,7 +164,7 @@ static mt_err_t vfs_usb_priv_remove(struct device *pdev)
 		return ret;
 	}
 
-	MINI_MEM_SET(priv, 0, sizeof(*priv));
+	mini_mem_set(priv, 0, sizeof(*priv));
 	MINI_IGNORE_RESULT(mini_slot_release(&usb_priv_pool_ctrl, pool_idx));
 	dev_lc_remove_finish(lc);
 	return MINI_OK;
@@ -370,7 +368,7 @@ static mt_err_t usb_vfs_client_probe_cls(struct device *pdev, enum usb_client_cl
 		return MINI_ERR_NOMEM;
 
 	priv = &client_pool[pool_idx];
-	MINI_MEM_SET(priv, 0, sizeof(*priv));
+	mini_mem_set(priv, 0, sizeof(*priv));
 	priv->pool_idx	= pool_idx;
 	priv->cls	= cls;
 	priv->xfer_mode = USB_XFER_AUTO; /* write/read 默认 AUTO */
@@ -425,7 +423,7 @@ static mt_err_t usb_vfs_client_remove(struct device *pdev)
 	}
 
 	usb_bus_client_unregister(pdev);
-	MINI_MEM_SET(priv, 0, sizeof(*priv));
+	mini_mem_set(priv, 0, sizeof(*priv));
 	MINI_IGNORE_RESULT(mini_slot_release(&client_pool_ctrl, pool_idx));
 	dev_lc_remove_finish(lc);
 	return MINI_OK;

@@ -38,11 +38,11 @@
 | 禁止 | 原因 |
 | :--- | :--- |
 | `printf` / `MT_LOG_INFO` 刷屏 | 阻塞、不可重入、拖长关中断时间 |
-| `malloc` / 新删 | 不确定时延；可能 poison |
+| `malloc` / 新删 | 不确定时延 |
 | 拿 mutex / 睡 | 死锁或非法 ISR 调用 |
 | `strcmp`、遍历设备树、查找 device | 时延抖动 |
 | 无界 for 循环等待硬件 | 应超时或改 DMA/中断 |
-| 绕过 bus `poison` 调 HAL | 破坏分层，难审查 |
+| 绕过 bus 直调 HAL | 破坏分层，难审查 |
 
 `work_queue.h` 亦明确：ISR 内禁止 printf / 上锁 / 长时间阻塞。
 

@@ -21,8 +21,6 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "compiler_compat_poison.h"
-
 #ifndef DTC_GEN_COUNT_MT_DRV8833
 #define DTC_GEN_COUNT_MT_DRV8833 1
 #endif
@@ -258,7 +256,7 @@ static mt_err_t drv8833_probe(struct device *pdev)
 	if (pool_idx < 0)
 		return MINI_ERR_NOMEM;
 	dev = &drv8833_pool[pool_idx];
-	MINI_MEM_SET(dev, 0, sizeof(*dev));
+	mini_mem_set(dev, 0, sizeof(*dev));
 	dev->ain1_dev = device_get_phandle_dev(pdev, "ain1-gpio");
 	dev->ain2_dev = device_get_phandle_dev(pdev, "ain2-gpio");
 	dev->bin1_dev = device_get_phandle_dev(pdev, "bin1-gpio");
@@ -279,7 +277,7 @@ static mt_err_t drv8833_probe(struct device *pdev)
 	return MINI_OK;
 err:
 	pdev->ops = NULL;
-	MINI_MEM_SET(dev, 0, sizeof(*dev));
+	mini_mem_set(dev, 0, sizeof(*dev));
 	MINI_IGNORE_RESULT(mini_slot_release(&drv8833_pool_ctrl, pool_idx));
 	return ret;
 }
@@ -308,7 +306,7 @@ static mt_err_t drv8833_remove(struct device *pdev)
 		return MINI_ERR_IO;
 	}
 	drv8833_hw_destroy(dev);
-	MINI_MEM_SET(dev, 0, sizeof(*dev));
+	mini_mem_set(dev, 0, sizeof(*dev));
 	MINI_IGNORE_RESULT(mini_slot_release(&drv8833_pool_ctrl, idx));
 	dev_lc_remove_finish(lc);
 	return MINI_OK;

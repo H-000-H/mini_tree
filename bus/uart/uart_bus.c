@@ -10,7 +10,6 @@
  * @copyright SPDX-License-Identifier: Apache-2.0
  */
 
-#define UART_BUS_IMPL
 #include "uart_bus.h"
 
 #include "board_config.h"
@@ -151,21 +150,21 @@ static mt_err_t uart_host_init_impl(struct device *pdev, const void *cfg)
 		return MINI_ERR_NOMEM;
 
 	host = &uart_hosts[idx];
-	MINI_MEM_SET(host, 0, sizeof(*host));
+	mini_mem_set(host, 0, sizeof(*host));
 	host->pdev = pdev;
 	MINI_ATOMIC_RUNTIME_INIT(&host->ref_count, 0);
 
 	/* HAL pdev 嵌入 host, 直接传对象指针, 零翻译透传 config */
 	ret = hal_uart_dev_init(&host->hal_host, host_cfg);
 	if (ret != MINI_OK) {
-		MINI_MEM_SET(host, 0, sizeof(*host));
+		mini_mem_set(host, 0, sizeof(*host));
 		MINI_IGNORE_RESULT(mini_slot_release(&uart_host_pool_ctrl, idx));
 		return ret;
 	}
 
 	ret = bus_controller_bind_full(pdev, BUS_TYPE_UART, &uart_controller_ops, host);
 	if (ret != MINI_OK) {
-		MINI_MEM_SET(host, 0, sizeof(*host));
+		mini_mem_set(host, 0, sizeof(*host));
 		MINI_IGNORE_RESULT(mini_slot_release(&uart_host_pool_ctrl, idx));
 		return ret;
 	}
@@ -203,7 +202,7 @@ static mt_err_t uart_host_deinit_impl(struct device *pdev)
 		MINI_IGNORE_RESULT(hal_uart_dev_hw_close(&host->hal_host));
 
 	idx = (int)(host - uart_hosts);
-	MINI_MEM_SET(host, 0, sizeof(*host));
+	mini_mem_set(host, 0, sizeof(*host));
 	MINI_IGNORE_RESULT(mini_slot_release(&uart_host_pool_ctrl, idx));
 	return MINI_OK;
 }
@@ -270,14 +269,14 @@ static mt_err_t uart_client_register_impl(struct device *pdev, const void *cfg, 
 		return MINI_ERR_NOMEM;
 
 	cli = &uart_clients[idx];
-	MINI_MEM_SET(cli, 0, sizeof(*cli));
+	mini_mem_set(cli, 0, sizeof(*cli));
 	cli->pdev = pdev;
 	cli->host = host;
 
 	/* HAL hw_open: 配置 UART + 引脚 (DTSI 硬件直投值) */
 	ret = hal_uart_dev_hw_open(&host->hal_host);
 	if (ret != MINI_OK) {
-		MINI_MEM_SET(cli, 0, sizeof(*cli));
+		mini_mem_set(cli, 0, sizeof(*cli));
 		MINI_IGNORE_RESULT(mini_slot_release(&uart_client_pool_ctrl, idx));
 		return ret;
 	}
@@ -315,7 +314,7 @@ static void uart_client_unregister_impl(struct device *pdev)
 	}
 
 	idx = (int)(cli - uart_clients);
-	MINI_MEM_SET(cli, 0, sizeof(*cli));
+	mini_mem_set(cli, 0, sizeof(*cli));
 	MINI_IGNORE_RESULT(mini_slot_release(&uart_client_pool_ctrl, idx));
 }
 

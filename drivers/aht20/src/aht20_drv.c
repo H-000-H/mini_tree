@@ -23,8 +23,6 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "compiler_compat_poison.h"
-
 #ifndef DTC_GEN_COUNT_MT_AHT20
 #define DTC_GEN_COUNT_MT_AHT20 1
 #endif
@@ -262,7 +260,7 @@ static mt_err_t aht20_probe(struct device *pdev)
 	if (pool_idx < 0)
 		return MINI_ERR_NOMEM;
 	dev = &aht20_pool[pool_idx];
-	MINI_MEM_SET(dev, 0, sizeof(*dev));
+	mini_mem_set(dev, 0, sizeof(*dev));
 	dev->i2c_dev = device_get_parent(pdev);
 	if (!dev->i2c_dev) {
 		ret = MINI_ERR_NODEV;
@@ -279,7 +277,7 @@ static mt_err_t aht20_probe(struct device *pdev)
 	return MINI_OK;
 err:
 	pdev->ops = NULL;
-	MINI_MEM_SET(dev, 0, sizeof(*dev));
+	mini_mem_set(dev, 0, sizeof(*dev));
 	MINI_IGNORE_RESULT(mini_slot_release(&aht20_pool_ctrl, pool_idx));
 	return ret;
 }
@@ -308,7 +306,7 @@ static mt_err_t aht20_remove(struct device *pdev)
 		return MINI_ERR_IO;
 	}
 	aht20_hw_destroy(dev);
-	MINI_MEM_SET(dev, 0, sizeof(*dev));
+	mini_mem_set(dev, 0, sizeof(*dev));
 	MINI_IGNORE_RESULT(mini_slot_release(&aht20_pool_ctrl, idx));
 	dev_lc_remove_finish(lc);
 	return MINI_OK;

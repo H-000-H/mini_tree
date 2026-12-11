@@ -53,11 +53,6 @@
 #define HAL_I2C_PCLK_HZ 200000000u
 #endif
 
-static inline volatile uint32_t *i2c_reg(uintptr_t base, uint32_t off)
-{
-	return (volatile uint32_t *)(base + off);
-}
-
 static uint32_t i2c_spin_budget(uint32_t timeout_ms)
 {
 	return (timeout_ms == 0u) ? 0u : (timeout_ms * I2C_SPIN_PER_MS);
@@ -69,7 +64,7 @@ static mt_err_t i2c_wait_isr(uintptr_t i2c, uint32_t mask, uint32_t timeout_ms)
 	uint32_t       guard  = 0u;
 
 	for (;;) {
-		if ((*i2c_reg(i2c, I2C_ISR) & mask) != 0u)
+		if ((*mini_reg_at(i2c, I2C_ISR) & mask) != 0u)
 			return MINI_OK;
 		if (++guard > budget)
 			return MINI_ERR_TIMEOUT;
@@ -99,9 +94,9 @@ static mt_err_t i2c_finish(uintptr_t i2c, uint32_t timeout_ms)
 		return MINI_ERR_TIMEOUT;
 
 	{
-		const uint32_t isr = *i2c_reg(i2c, I2C_ISR);
+		const uint32_t isr = *mini_reg_at(i2c, I2C_ISR);
 
-		*i2c_reg(i2c, I2C_ICR) = ICR_NACKCF | ICR_STOPCF | ICR_BERRCF | ICR_ARLOCF;
+		*mini_reg_at(i2c, I2C_ICR) = ICR_NACKCF | ICR_STOPCF | ICR_BERRCF | ICR_ARLOCF;
 
 		if ((isr & ISR_NACKF) != 0u)
 			return MINI_ERR_IO; /* 从机没有应答 */
@@ -118,7 +113,7 @@ static mt_err_t i2c_write_raw(struct hal_i2c_bus_host *host, uint32_t address, c
 {
 	const uintptr_t i2c = host->i2c;
 
-	*i2c_reg(i2c, I2C_CR2) =
+	*mini_reg_at(i2c, I2C_CR2) =
 		((address & 0x7Fu) << 1) | ((uint32_t)len << 16) | CR2_START | CR2_AUTOEND;
 
 	for (size_t i = 0; i < len; i++) {
@@ -126,12 +121,12 @@ static mt_err_t i2c_write_raw(struct hal_i2c_bus_host *host, uint32_t address, c
 			return MINI_ERR_TIMEOUT;
 
 		/* 从机没应答就立刻收手：继续往 TXDR 写只会被硬件丢弃 */
-		if ((*i2c_reg(i2c, I2C_ISR) & ISR_NACKF) != 0u) {
-			*i2c_reg(i2c, I2C_ICR) = ICR_NACKCF | ICR_STOPCF;
+		if ((*mini_reg_at(i2c, I2C_ISR) & ISR_NACKF) != 0u) {
+			*mini_reg_at(i2c, I2C_ICR) = ICR_NACKCF | ICR_STOPCF;
 			return MINI_ERR_IO;
 		}
 
-		*i2c_reg(i2c, I2C_TXDR) = tx[i];
+		*mini_reg_at(i2c, I2C_TXDR) = tx[i];
 	}
 
 	return i2c_finish(i2c, timeout_ms);
@@ -143,19 +138,19 @@ static mt_err_t i2c_read_raw(struct hal_i2c_bus_host *host, uint32_t address, ui
 {
 	const uintptr_t i2c = host->i2c;
 
-	*i2c_reg(i2c, I2C_CR2) = ((address & 0x7Fu) << 1) | ((uint32_t)len << 16) | CR2_RD_WRN |
+	*mini_reg_at(i2c, I2C_CR2) = ((address & 0x7Fu) << 1) | ((uint32_t)len << 16) | CR2_RD_WRN |
 				 CR2_START | CR2_AUTOEND;
 
 	for (size_t i = 0; i < len; i++) {
 		if (i2c_wait_isr(i2c, ISR_RXNE | ISR_NACKF, timeout_ms) != MINI_OK)
 			return MINI_ERR_TIMEOUT;
 
-		if ((*i2c_reg(i2c, I2C_ISR) & ISR_NACKF) != 0u) {
-			*i2c_reg(i2c, I2C_ICR) = ICR_NACKCF | ICR_STOPCF;
+		if ((*mini_reg_at(i2c, I2C_ISR) & ISR_NACKF) != 0u) {
+			*mini_reg_at(i2c, I2C_ICR) = ICR_NACKCF | ICR_STOPCF;
 			return MINI_ERR_IO;
 		}
 
-		rx[i] = (uint8_t)(*i2c_reg(i2c, I2C_RXDR) & 0xFFu);
+		rx[i] = (uint8_t)(*mini_reg_at(i2c, I2C_RXDR) & 0xFFu);
 	}
 
 	return i2c_finish(i2c, timeout_ms);
@@ -186,7 +181,7 @@ mt_err_t hal_i2c_bus_host_deinit(struct hal_i2c_bus_host *host)
 	if (!host || !host->i2c)
 		return MINI_ERR_INVAL;
 
-	*i2c_reg(host->i2c, I2C_CR1) = 0u;
+	*mini_reg_at(host->i2c, I2C_CR1) = 0u;
 
 	host->bus_ready = false;
 	host->hw_inited = false;
@@ -230,10 +225,10 @@ mt_err_t hal_i2c_dev_hw_open(struct hal_i2c_dev *pdev)
 
 	if (!host->hw_inited) {
 		/* 先关再配：PE=0 时才能写 TIMINGR */
-		*i2c_reg(host->i2c, I2C_CR1)	 = 0u;
-		*i2c_reg(host->i2c, I2C_TIMINGR) = i2c_timing(pdev->cfg.clock_speed_hz);
-		*i2c_reg(host->i2c, I2C_ICR)	 = 0x3F38u; /* 清掉全部挂起标志 */
-		*i2c_reg(host->i2c, I2C_CR1)	 = CR1_PE;
+		*mini_reg_at(host->i2c, I2C_CR1)	 = 0u;
+		*mini_reg_at(host->i2c, I2C_TIMINGR) = i2c_timing(pdev->cfg.clock_speed_hz);
+		*mini_reg_at(host->i2c, I2C_ICR)	 = 0x3F38u; /* 清掉全部挂起标志 */
+		*mini_reg_at(host->i2c, I2C_CR1)	 = CR1_PE;
 
 		host->active_cfg = pdev->cfg;
 		host->hw_inited	 = true;
@@ -357,15 +352,15 @@ static mt_err_t i2c_slave_arm(struct hal_i2c_dev *pdev)
 	const uintptr_t		 i2c  = host->i2c;
 
 	if (!host->hw_inited) {
-		*i2c_reg(i2c, I2C_CR1)	  = 0u;
-		*i2c_reg(i2c, I2C_TIMINGR) = i2c_timing(pdev->cfg.clock_speed_hz);
-		*i2c_reg(i2c, I2C_ICR)	  = 0x3F38u;
+		*mini_reg_at(i2c, I2C_CR1)	  = 0u;
+		*mini_reg_at(i2c, I2C_TIMINGR) = i2c_timing(pdev->cfg.clock_speed_hz);
+		*mini_reg_at(i2c, I2C_ICR)	  = 0x3F38u;
 	}
 
-	*i2c_reg(i2c, I2C_OAR1) = i2c_slave_own_addr(pdev) | OAR1_OA1EN;
+	*mini_reg_at(i2c, I2C_OAR1) = i2c_slave_own_addr(pdev) | OAR1_OA1EN;
 
 	if (!host->hw_inited) {
-		*i2c_reg(i2c, I2C_CR1) = CR1_PE;
+		*mini_reg_at(i2c, I2C_CR1) = CR1_PE;
 		host->active_cfg       = pdev->cfg;
 		host->hw_inited	       = true;
 		host->bus_ready	       = true;
@@ -382,13 +377,13 @@ static mt_err_t i2c_slave_wait_addr(uintptr_t i2c, uint32_t timeout_ms, int *mas
 	if (i2c_wait_isr(i2c, ISR_ADDR | ISR_NACKF, timeout_ms) != MINI_OK)
 		return MINI_ERR_TIMEOUT;
 
-	isr = *i2c_reg(i2c, I2C_ISR);
+	isr = *mini_reg_at(i2c, I2C_ISR);
 	if ((isr & ISR_NACKF) != 0u) {
-		*i2c_reg(i2c, I2C_ICR) = ICR_NACKCF | ICR_STOPCF;
+		*mini_reg_at(i2c, I2C_ICR) = ICR_NACKCF | ICR_STOPCF;
 		return MINI_ERR_IO;
 	}
 
-	*i2c_reg(i2c, I2C_ICR) = ICR_ADDRCF;
+	*mini_reg_at(i2c, I2C_ICR) = ICR_ADDRCF;
 	*master_read	       = ((isr & ISR_DIR) != 0u) ? 1 : 0;
 	return MINI_OK;
 }
@@ -402,10 +397,10 @@ static mt_err_t i2c_slave_rx(uintptr_t i2c, uint8_t *rx, size_t cap, size_t *got
 	size_t	       n      = 0u;
 
 	for (;;) {
-		const uint32_t isr = *i2c_reg(i2c, I2C_ISR);
+		const uint32_t isr = *mini_reg_at(i2c, I2C_ISR);
 
 		if ((isr & ISR_RXNE) != 0u) {
-			const uint8_t byte = (uint8_t)(*i2c_reg(i2c, I2C_RXDR) & 0xFFu);
+			const uint8_t byte = (uint8_t)(*mini_reg_at(i2c, I2C_RXDR) & 0xFFu);
 
 			if (rx != NULL && n < cap)
 				rx[n] = byte;
@@ -420,7 +415,7 @@ static mt_err_t i2c_slave_rx(uintptr_t i2c, uint8_t *rx, size_t cap, size_t *got
 			return MINI_ERR_TIMEOUT;
 	}
 
-	*i2c_reg(i2c, I2C_ICR) = ICR_ADDRCF | ICR_NACKCF | ICR_STOPCF;
+	*mini_reg_at(i2c, I2C_ICR) = ICR_ADDRCF | ICR_NACKCF | ICR_STOPCF;
 	if (got != NULL)
 		*got = n;
 	return MINI_OK;
@@ -434,14 +429,14 @@ static mt_err_t i2c_slave_tx(uintptr_t i2c, const uint8_t *tx, size_t len, uint3
 	size_t	       sent   = 0u;
 
 	while (sent < len) {
-		const uint32_t isr = *i2c_reg(i2c, I2C_ISR);
+		const uint32_t isr = *mini_reg_at(i2c, I2C_ISR);
 
 		if ((isr & (ISR_NACKF | ISR_STOPF)) != 0u) {
-			*i2c_reg(i2c, I2C_ICR) = ICR_STOPCF | ICR_NACKCF;
+			*mini_reg_at(i2c, I2C_ICR) = ICR_STOPCF | ICR_NACKCF;
 			return MINI_OK;
 		}
 		if ((isr & ISR_TXIS) != 0u) {
-			*i2c_reg(i2c, I2C_TXDR) = tx[sent++];
+			*mini_reg_at(i2c, I2C_TXDR) = tx[sent++];
 			guard			= 0u;
 			continue;
 		}
@@ -452,10 +447,10 @@ static mt_err_t i2c_slave_tx(uintptr_t i2c, const uint8_t *tx, size_t len, uint3
 	/* 等主机收尾 (STOP 或最后一个字节的 NACK) */
 	guard = 0u;
 	for (;;) {
-		const uint32_t isr = *i2c_reg(i2c, I2C_ISR);
+		const uint32_t isr = *mini_reg_at(i2c, I2C_ISR);
 
 		if ((isr & (ISR_STOPF | ISR_NACKF | ISR_TC)) != 0u) {
-			*i2c_reg(i2c, I2C_ICR) = ICR_STOPCF | ICR_NACKCF;
+			*mini_reg_at(i2c, I2C_ICR) = ICR_STOPCF | ICR_NACKCF;
 			return MINI_OK;
 		}
 		if (++guard > budget)
@@ -529,7 +524,7 @@ mt_err_t hal_i2c_slave_queue_tx(struct hal_i2c_dev *pdev, const uint8_t *data, s
 
 	if (!master_read) {
 		/* 本次是主机写事务, 与 queue_tx 期望方向不符 */
-		*i2c_reg(host->i2c, I2C_ICR) = ICR_STOPCF | ICR_NACKCF;
+		*mini_reg_at(host->i2c, I2C_ICR) = ICR_STOPCF | ICR_NACKCF;
 		return MINI_ERR_IO;
 	}
 
@@ -560,7 +555,7 @@ mt_err_t hal_i2c_slave_get_trans_result(struct hal_i2c_dev *pdev, uint8_t *rx_da
 		return err;
 
 	if (master_read) {
-		*i2c_reg(host->i2c, I2C_ICR) = ICR_STOPCF | ICR_NACKCF;
+		*mini_reg_at(host->i2c, I2C_ICR) = ICR_STOPCF | ICR_NACKCF;
 		return MINI_ERR_IO;
 	}
 

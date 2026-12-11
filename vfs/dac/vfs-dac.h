@@ -74,18 +74,4 @@ MINI_STATIC_INLINE mt_err_t vfs_read_dac_value(hal_dac_device *pdev, uint32_t *o
 }
 #endif
 
-/*@=========================================================================================================================*
- * 分层隔离安全锁:
- * - vfs-dac.c 定义 DAC_VFS_IMPL, 可自由调用所有 hal_dac_* 慢路径 API
- * - 其他文件: hal_dac_set_value / hal_dac_get_value 允许内联快路径直透
- * - 其他文件: hal_dac_* 生命周期/配置函数编译报错阻止
- *-------------------------------------------------------------------------- */
-#ifndef DAC_VFS_IMPL
-#pragma GCC poison hal_dac_device_init hal_dac_close
-#pragma GCC poison hal_dac_init hal_dac_start hal_dac_pause hal_dac_resume
-#pragma GCC poison hal_dac_dma_pause hal_dac_base_pause
-#pragma GCC poison hal_dac_get_dma_progress hal_dac_write_dma_buffer
-#pragma GCC poison hal_dac_stop_dma hal_dac_base_stop hal_dac_force_stop
-#endif
-
 #endif /* VFS_DAC_H */

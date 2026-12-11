@@ -74,16 +74,6 @@
 #define HAL_CAN_MESSAGE_RAM 0x4000AC00u
 #endif
 
-static inline volatile uint32_t *can_reg(uintptr_t base, uint32_t off)
-{
-	return (volatile uint32_t *)(base + off);
-}
-
-static inline volatile uint32_t *can_ram(uint32_t word_off)
-{
-	return (volatile uint32_t *)(HAL_CAN_MESSAGE_RAM + (word_off * 4u));
-}
-
 static inline uint32_t can_area_word(const struct hal_can_bus_host *host)
 {
 	return (host->hw_idx > 0) ? ((uint32_t)host->hw_idx * CAN_RAM_AREA_WORDS) : 0u;
@@ -101,7 +91,7 @@ static mt_err_t can_wait_bits(uintptr_t can, uint32_t off, uint32_t mask, int wa
 	uint32_t       guard  = 0u;
 
 	for (;;) {
-		const int is_set = ((*can_reg(can, off) & mask) != 0u) ? 1 : 0;
+		const int is_set = ((*mini_reg_at(can, off) & mask) != 0u) ? 1 : 0;
 
 		if (is_set == want_set)
 			return MINI_OK;
@@ -201,7 +191,7 @@ mt_err_t hal_can_bus_host_deinit(struct hal_can_bus_host *host)
 	if (!host || !host->can)
 		return MINI_ERR_INVAL;
 
-	*can_reg(host->can, CAN_CCCR) |= CCCR_INIT;
+	mini_reg_set_bits(host->can + CAN_CCCR, CCCR_INIT);
 
 	host->bus_ready = false;
 	host->hw_inited = false;
@@ -227,37 +217,37 @@ mt_err_t hal_can_hw_open(struct hal_can_bus_host *host)
 	area_base = can_area_word(host);
 
 	/* 进入配置态 */
-	*can_reg(host->can, CAN_CCCR) |= (CCCR_INIT | CCCR_CCE);
+	mini_reg_set_bits(host->can + CAN_CCCR, CCCR_INIT | CCCR_CCE);
 	if (can_wait_bits(host->can, CAN_CCCR, CCCR_INIT, 1, 10u) != MINI_OK)
 		return MINI_ERR_TIMEOUT;
 
-	*can_reg(host->can, CAN_NBTP) = can_nbtp(cfg);
+	*mini_reg_at(host->can, CAN_NBTP) = can_nbtp(cfg);
 
 	/* 消息 RAM 分区：TX FIFO + RX FIFO0 + RX FIFO1 */
-	*can_reg(host->can, CAN_TXESC) = 0u;
-	*can_reg(host->can, CAN_TXBC)  = (1u << 30) | ((uint32_t)CAN_TX_FIFO_COUNT << 24) |
+	*mini_reg_at(host->can, CAN_TXESC) = 0u;
+	*mini_reg_at(host->can, CAN_TXBC)  = (1u << 30) | ((uint32_t)CAN_TX_FIFO_COUNT << 24) |
 					((area_base + CAN_TX_RAM_WORD) << 2);
 
-	*can_reg(host->can, CAN_RXESC) = 0u;
-	*can_reg(host->can, CAN_RXF0C) = ((uint32_t)CAN_RX_FIFO_WM << 24) |
+	*mini_reg_at(host->can, CAN_RXESC) = 0u;
+	*mini_reg_at(host->can, CAN_RXF0C) = ((uint32_t)CAN_RX_FIFO_WM << 24) |
 					 ((uint32_t)CAN_RX_FIFO_COUNT << 16) |
 					 ((area_base + CAN_RX0_RAM_WORD) << 2);
-	*can_reg(host->can, CAN_RXF1C) = ((uint32_t)CAN_RX_FIFO_WM << 24) |
+	*mini_reg_at(host->can, CAN_RXF1C) = ((uint32_t)CAN_RX_FIFO_WM << 24) |
 					 ((uint32_t)CAN_RX_FIFO_COUNT << 16) |
 					 ((area_base + CAN_RX1_RAM_WORD) << 2);
 
 	/* 默认未匹配帧路由至 RX FIFO0 */
-	*can_reg(host->can, CAN_SIDFC) = 0u;
-	*can_reg(host->can, CAN_XIDFC) = 0u;
-	*can_reg(host->can, CAN_XIDAM) = CAN_EFF_MASK;
-	*can_reg(host->can, CAN_GFC)   = GFC_ANFS_FIFO0 | GFC_ANFE_FIFO0;
+	*mini_reg_at(host->can, CAN_SIDFC) = 0u;
+	*mini_reg_at(host->can, CAN_XIDFC) = 0u;
+	*mini_reg_at(host->can, CAN_XIDAM) = CAN_EFF_MASK;
+	*mini_reg_at(host->can, CAN_GFC)   = GFC_ANFS_FIFO0 | GFC_ANFE_FIFO0;
 
 	/* 回环位按 cfg->mode 显式写入，避免上次残留 */
-	*can_reg(host->can, CAN_CCCR) |= CCCR_TEST;
-	*can_reg(host->can, CAN_TEST) = ((cfg->mode & 1u) != 0u) ? TEST_LBCK : 0u;
+	mini_reg_set_bits(host->can + CAN_CCCR, CCCR_TEST);
+	*mini_reg_at(host->can, CAN_TEST) = ((cfg->mode & 1u) != 0u) ? TEST_LBCK : 0u;
 
 	/* 退出配置态（INIT 与 CCE 必须一并清除） */
-	*can_reg(host->can, CAN_CCCR) &= ~(CCCR_INIT | CCCR_CCE);
+	mini_reg_clr_bits(host->can + CAN_CCCR, CCCR_INIT | CCCR_CCE);
 	if (can_wait_bits(host->can, CAN_CCCR, CCCR_INIT, 0, 10u) != MINI_OK)
 		return MINI_ERR_TIMEOUT;
 
@@ -281,7 +271,7 @@ mt_err_t hal_can_hw_close(struct hal_can_bus_host *host)
 	host->ref_count = 0;
 	host->hw_inited = false;
 	host->bus_ready = false;
-	*can_reg(host->can, CAN_CCCR) |= CCCR_INIT;
+	mini_reg_set_bits(host->can + CAN_CCCR, CCCR_INIT);
 
 	return MINI_OK;
 }
@@ -293,29 +283,29 @@ mt_err_t hal_can_hw_close(struct hal_can_bus_host *host)
 mt_err_t hal_can_filter_config(struct hal_can_bus_host		  *host,
 			       const struct hal_can_filter_config *filter)
 {
-	uint32_t gfc;
+	uint32_t gfc_mask;
+	uint32_t gfc_set;
 	bool	 was_running;
 
 	if (!host || !host->can || !filter || (filter->fifo >= HAL_CAN_FIFO_COUNT))
 		return MINI_ERR_INVAL;
 
 	/* GFC / XIDAM 属于受 CCE 保护寄存器；若已在运行态，短暂切 INIT|CCE 更新后恢复 */
-	was_running = ((*can_reg(host->can, CAN_CCCR) & CCCR_INIT) == 0u);
+	was_running = ((*mini_reg_at(host->can, CAN_CCCR) & CCCR_INIT) == 0u);
 	if (was_running) {
-		*can_reg(host->can, CAN_CCCR) |= (CCCR_INIT | CCCR_CCE);
+		mini_reg_set_bits(host->can + CAN_CCCR, CCCR_INIT | CCCR_CCE);
 		(void)can_wait_bits(host->can, CAN_CCCR, CCCR_INIT, 1, 5u);
 	}
 
-	*can_reg(host->can, CAN_XIDAM) = CAN_EFF_MASK;
+	*mini_reg_at(host->can, CAN_XIDAM) = CAN_EFF_MASK;
 
-	gfc = *can_reg(host->can, CAN_GFC);
-	gfc &= ~((3u << 4) | (3u << 2));
-	gfc |= (filter->fifo == 0u) ? (GFC_ANFS_FIFO0 | GFC_ANFE_FIFO0)
-				    : (GFC_ANFS_FIFO1 | GFC_ANFE_FIFO1);
-	*can_reg(host->can, CAN_GFC) = gfc;
+	gfc_mask = (3u << 4) | (3u << 2);
+	gfc_set	 = (filter->fifo == 0u) ? (GFC_ANFS_FIFO0 | GFC_ANFE_FIFO0)
+					  : (GFC_ANFS_FIFO1 | GFC_ANFE_FIFO1);
+	mini_reg_modify32(host->can + CAN_GFC, gfc_mask, gfc_set);
 
 	if (was_running) {
-		*can_reg(host->can, CAN_CCCR) &= ~(CCCR_INIT | CCCR_CCE);
+		mini_reg_clr_bits(host->can + CAN_CCCR, CCCR_INIT | CCCR_CCE);
 		(void)can_wait_bits(host->can, CAN_CCCR, CCCR_INIT, 0, 5u);
 	}
 
@@ -334,9 +324,9 @@ mt_err_t hal_can_get_state(struct hal_can_bus_host *host, uint32_t *out_state)
 	if (!host || !host->can || !out_state)
 		return MINI_ERR_INVAL;
 
-	cccr = *can_reg(host->can, CAN_CCCR);
-	psr  = *can_reg(host->can, CAN_PSR);
-	ecr  = *can_reg(host->can, CAN_ECR);
+	cccr = *mini_reg_at(host->can, CAN_CCCR);
+	psr  = *mini_reg_at(host->can, CAN_PSR);
+	ecr  = *mini_reg_at(host->can, CAN_ECR);
 
 	if (!host->bus_ready || ((cccr & CCCR_INIT) != 0u))
 		norm_state = HAL_CAN_STATE_STOPPED;
@@ -360,14 +350,14 @@ mt_err_t hal_can_get_state(struct hal_can_bus_host *host, uint32_t *out_state)
 
 static volatile uint32_t *can_element(uintptr_t can, uint32_t cfg_off, uint32_t index)
 {
-	const uint32_t start_word = (*can_reg(can, cfg_off) >> 2) & 0x3FFFu;
+	const uint32_t start_word = (*mini_reg_at(can, cfg_off) >> 2) & 0x3FFFu;
 
-	return can_ram(start_word + (index * CAN_ELMT_WORDS));
+	return mini_reg_at(HAL_CAN_MESSAGE_RAM, (start_word + (index * CAN_ELMT_WORDS)) * 4u);
 }
 
 static uint32_t can_tx_slots(uintptr_t can)
 {
-	const uint32_t txbc = *can_reg(can, CAN_TXBC);
+	const uint32_t txbc = *mini_reg_at(can, CAN_TXBC);
 	const uint32_t ndtb = (txbc >> 16) & 0x3Fu;
 	const uint32_t tfqs = (txbc >> 24) & 0x3Fu;
 
@@ -398,7 +388,7 @@ mt_err_t hal_can_transmit(struct hal_can_bus_host *host, const struct can_frame 
 
 	/* 等待空闲发送槽位 */
 	for (;;) {
-		const uint32_t pending = *can_reg(can, CAN_TXBRP);
+		const uint32_t pending = *mini_reg_at(can, CAN_TXBRP);
 
 		for (uint32_t i = 0u; i < slots; i++) {
 			if ((pending & (1u << i)) == 0u) {
@@ -415,7 +405,7 @@ mt_err_t hal_can_transmit(struct hal_can_bus_host *host, const struct can_frame 
 	elmt = can_element(can, CAN_TXBC, index);
 	can_write_element(elmt, frame);
 
-	*can_reg(can, CAN_TXBAR) = (1u << index);
+	*mini_reg_at(can, CAN_TXBAR) = (1u << index);
 
 	if (can_wait_bits(can, CAN_TXBRP, (1u << index), 0, timeout_ms) != MINI_OK)
 		return MINI_ERR_TIMEOUT;
@@ -450,12 +440,12 @@ mt_err_t hal_can_receive(struct hal_can_bus_host *host, struct can_frame *frame,
 	rxfa_off = (fifo == 0u) ? CAN_RXF0A : CAN_RXF1A;
 	budget	 = can_spin_budget(timeout_ms);
 
-	fifo_size = (*can_reg(can, rxfc_off) >> RXFC_FS_SHIFT) & 0x7Fu;
+	fifo_size = (*mini_reg_at(can, rxfc_off) >> RXFC_FS_SHIFT) & 0x7Fu;
 	if (fifo_size == 0u)
 		return MINI_ERR_NOTSUPP;
 
 	for (;;) {
-		rxfs = *can_reg(can, rxfs_off);
+		rxfs = *mini_reg_at(can, rxfs_off);
 		if ((rxfs & RXFS_FL_MASK) != 0u)
 			break;
 		if (++guard > budget)
@@ -469,7 +459,7 @@ mt_err_t hal_can_receive(struct hal_can_bus_host *host, struct can_frame *frame,
 	elmt = can_element(can, rxfc_off, get_index);
 	can_read_element(elmt, frame);
 
-	*can_reg(can, rxfa_off) = get_index;
+	*mini_reg_at(can, rxfa_off) = get_index;
 
 	return MINI_OK;
 }

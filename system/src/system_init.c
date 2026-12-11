@@ -25,7 +25,6 @@
 #include "status.h"
 #include "system_log.h"
 
-#include "compiler_compat_poison.h"
 #if defined(CONFIG_OS_BARE) && !defined(CONFIG_XTASK_NONE)
 #include "xtask.h"
 #endif

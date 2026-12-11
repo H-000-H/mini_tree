@@ -5,7 +5,6 @@
  * @copyright SPDX-License-Identifier: Apache-2.0
  */
 
-#define WWDG_VFS_IMPL
 #include "vfs-wwdg.h"
 
 #include "compiler_compat.h"
@@ -138,7 +137,7 @@ static mt_err_t vfs_wwdg_probe(struct device *pdev)
 		cfg.counter = (uint32_t)value;
 	if (device_get_prop_int(pdev, "prescaler", &value) == MINI_OK)
 		cfg.prescaler = (uint32_t)value;
-	MINI_MEM_SET(&wwdg_priv, 0, sizeof(wwdg_priv));
+	mini_mem_set(&wwdg_priv, 0, sizeof(wwdg_priv));
 	ret = hal_wwdg_init(&wwdg_priv.wwdg, &cfg);
 	if (ret != MINI_OK)
 		return ret;

@@ -2,7 +2,6 @@
  * @file can_bus.h
  * @author H-000-H
  * @brief CAN 总线 bus 层: 按 DTS 精确配额的 host/client 池 + O(1) 句柄快路径
- * @note  隔离: 未定义 CAN_BUS_IMPL 时 poison 禁止外部直调 hal_can_*
  * @copyright SPDX-License-Identifier: Apache-2.0
  */
 
@@ -49,13 +48,6 @@ mt_err_t can_bus_get_state(struct can_bus_client *client,
 
 #ifdef __cplusplus
 }
-#endif
-
-#ifndef CAN_BUS_IMPL
-/* 禁止 bus 层外部直接调用 HAL 函数 — 强制走 can_bus API */
-#pragma GCC poison hal_can_bus_host_init hal_can_bus_host_deinit
-#pragma GCC poison hal_can_hw_open hal_can_hw_close
-#pragma GCC poison hal_can_transmit hal_can_receive hal_can_filter_config hal_can_get_state
 #endif
 
 #endif /* CAN_BUS_H */

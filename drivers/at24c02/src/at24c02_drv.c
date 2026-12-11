@@ -23,8 +23,6 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "compiler_compat_poison.h"
-
 #ifndef DTC_GEN_COUNT_MT_AT24C02
 #define DTC_GEN_COUNT_MT_AT24C02 1
 #endif
@@ -217,7 +215,7 @@ static mt_err_t at24c02_cmd_write(struct at24c02_device *dev, void *arg, size_t 
 		if (chunk_len > 16U)
 			chunk_len = 16U;
 		page_buf[0] = (uint8_t)(io->offset + offset);
-		MINI_IGNORE_RESULT(MINI_MEM_COPY(&page_buf[1], &io->buf[offset], chunk_len));
+		MINI_IGNORE_RESULT(mini_mem_copy(&page_buf[1], &io->buf[offset], chunk_len));
 		if (at24c02_i2c_wr(dev, page_buf, chunk_len + 1U, timeout_ms) != MINI_OK)
 			return MINI_ERR_IO;
 		mini_delay_ms(5);
@@ -281,7 +279,7 @@ static mt_err_t at24c02_probe(struct device *pdev)
 	if (pool_idx < 0)
 		return MINI_ERR_NOMEM;
 	dev = &at24c02_pool[pool_idx];
-	MINI_MEM_SET(dev, 0, sizeof(*dev));
+	mini_mem_set(dev, 0, sizeof(*dev));
 	dev->i2c_dev = device_get_parent(pdev);
 	if (!dev->i2c_dev) {
 		ret = MINI_ERR_NODEV;
@@ -298,7 +296,7 @@ static mt_err_t at24c02_probe(struct device *pdev)
 	return MINI_OK;
 err:
 	pdev->ops = NULL;
-	MINI_MEM_SET(dev, 0, sizeof(*dev));
+	mini_mem_set(dev, 0, sizeof(*dev));
 	MINI_IGNORE_RESULT(mini_slot_release(&at24c02_pool_ctrl, pool_idx));
 	return ret;
 }
@@ -327,7 +325,7 @@ static mt_err_t at24c02_remove(struct device *pdev)
 		return MINI_ERR_IO;
 	}
 	at24c02_hw_destroy(dev);
-	MINI_MEM_SET(dev, 0, sizeof(*dev));
+	mini_mem_set(dev, 0, sizeof(*dev));
 	MINI_IGNORE_RESULT(mini_slot_release(&at24c02_pool_ctrl, idx));
 	dev_lc_remove_finish(lc);
 	return MINI_OK;

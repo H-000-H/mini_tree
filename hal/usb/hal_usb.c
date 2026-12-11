@@ -6,7 +6,6 @@
  * @copyright SPDX-License-Identifier: Apache-2.0
  */
 
-#define HAL_USB_IMPL
 #include "hal_usb.h"
 
 #include "compiler_compat.h"

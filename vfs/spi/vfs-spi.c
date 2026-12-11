@@ -8,7 +8,6 @@
  * @copyright SPDX-License-Identifier: Apache-2.0
  */
 
-#define SPI_VFS_IMPL
 #include "vfs-spi.h"
 
 #include "board_define_spi.h"
@@ -99,7 +98,7 @@ static mt_err_t vfs_spi_priv_parse_dts(struct device *pdev, struct hal_spi_bus_c
 		MINI_IGNORE_RESULT(device_get_prop_int(pdev, "irqn", &irqn));
 		MINI_IGNORE_RESULT(device_get_prop_int(pdev, "irq-priority", &irq_priority));
 		MINI_IGNORE_RESULT(device_get_prop_int(pdev, "it-enable", &it_enable));
-		MINI_MEM_SET(cfg, 0, sizeof(*cfg));
+		mini_mem_set(cfg, 0, sizeof(*cfg));
 		cfg->irqn	  = (int32_t)irqn;
 		cfg->irq_priority = (uint32_t)irq_priority;
 		cfg->it_enable	  = (uint32_t)it_enable;
@@ -221,7 +220,7 @@ static mt_err_t vfs_spi_priv_probe_impl(struct device *pdev, int bus_role)
 		return MINI_ERR_NOMEM;
 
 	priv = &spi_priv_pool[pool_idx];
-	MINI_MEM_SET(priv, 0, sizeof(*priv));
+	mini_mem_set(priv, 0, sizeof(*priv));
 	priv->pool_idx = pool_idx;
 
 	ret = vfs_spi_priv_parse_dts(pdev, &priv->cfg, bus_role);
@@ -309,7 +308,7 @@ static mt_err_t vfs_spi_priv_remove(struct device *pdev)
 		return ret;
 	}
 
-	MINI_MEM_SET(priv, 0, sizeof(*priv));
+	mini_mem_set(priv, 0, sizeof(*priv));
 	MINI_IGNORE_RESULT(mini_slot_release(&spi_priv_pool_ctrl, pool_idx));
 
 	dev_lc_remove_finish(lc);
@@ -738,7 +737,7 @@ static mt_err_t spi_vfs_parse_dts(struct device *pdev, struct hal_spi_device_con
 	    device_get_prop_int(pdev, "spi-max-frequency", &freq) != MINI_OK)
 		return MINI_ERR_INVAL;
 
-	MINI_MEM_SET(cfg, 0, sizeof(*cfg));
+	mini_mem_set(cfg, 0, sizeof(*cfg));
 	cfg->cs_port	    = (uintptr_t)cs_port;
 	cfg->cs_pin	    = (int32_t)cs_pin; /* 允许 -1: 无硬件 CS */
 	cfg->cs_clk_periph  = (uint32_t)cs_clk;
@@ -803,7 +802,7 @@ static mt_err_t spi_vfs_probe(struct device *pdev)
 		return MINI_ERR_NOMEM;
 
 	priv = &client_pool[pool_idx];
-	MINI_MEM_SET(priv, 0, sizeof(*priv));
+	mini_mem_set(priv, 0, sizeof(*priv));
 	priv->pool_idx	= pool_idx;
 	priv->role	= role;
 	priv->xfer_mode = SPI_XFER_AUTO; /* write/read 默认隐式 */
@@ -871,7 +870,7 @@ static mt_err_t spi_vfs_remove(struct device *pdev)
 	}
 
 	spi_bus_client_unregister(pdev);
-	MINI_MEM_SET(priv, 0, sizeof(*priv));
+	mini_mem_set(priv, 0, sizeof(*priv));
 	MINI_IGNORE_RESULT(mini_slot_release(&client_pool_ctrl, pool_idx));
 
 	dev_lc_remove_finish(lc);

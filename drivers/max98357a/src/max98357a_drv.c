@@ -22,8 +22,6 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "compiler_compat_poison.h"
-
 #ifndef DTC_GEN_COUNT_MT_MAX98357A
 #define DTC_GEN_COUNT_MT_MAX98357A 1
 #endif
@@ -314,7 +312,7 @@ static mt_err_t max98357a_probe(struct device *pdev)
 		return MINI_ERR_NOMEM;
 
 	amp = &max98357a_pool[pool_idx];
-	MINI_MEM_SET(amp, 0, sizeof(*amp));
+	mini_mem_set(amp, 0, sizeof(*amp));
 
 	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "active-level", &active));
 	amp->sdn_dev	  = sdn_dev;
@@ -335,7 +333,7 @@ static mt_err_t max98357a_probe(struct device *pdev)
 
 err_pool:
 	pdev->ops = NULL;
-	MINI_MEM_SET(amp, 0, sizeof(*amp));
+	mini_mem_set(amp, 0, sizeof(*amp));
 	MINI_IGNORE_RESULT(mini_slot_release(&max98357a_pool_ctrl, pool_idx));
 	return ret;
 }
@@ -371,7 +369,7 @@ static mt_err_t max98357a_remove(struct device *pdev)
 	}
 
 	max98357a_hw_destroy(amp);
-	MINI_MEM_SET(amp, 0, sizeof(*amp));
+	mini_mem_set(amp, 0, sizeof(*amp));
 	MINI_IGNORE_RESULT(mini_slot_release(&max98357a_pool_ctrl, pool_idx));
 	dev_lc_remove_finish(lc);
 	return MINI_OK;

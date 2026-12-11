@@ -67,12 +67,6 @@ MINI_STATIC_INLINE mt_err_t vfs_read_dma_adc_value(hal_adc_device *pdev, uint16_
 /* -------------------------------------------------------------------------- */
 /* 隔离毒杀机制：防止非内核/非VFS层文件越权绕过总线控制直接调用底层 HAL 慢路径 */
 /* -------------------------------------------------------------------------- */
-#ifndef ADC_VFS_IMPL
-#pragma GCC poison hal_adc_init hal_adc_deinit_all_adcx hal_adc_deinit_adcx_channel
-#pragma GCC poison hal_adc_start hal_adc_stop hal_adc_dma_start hal_adc_dma_it_start
-#pragma GCC poison hal_adc_read_value hal_adc_poll_for_conversion
-#pragma GCC poison hal_adc_get_channel_count hal_adc_get_channel_id hal_adc_get_channel_sample_time
-#endif
 
 #ifdef __cplusplus
 }

@@ -41,14 +41,6 @@ ETL 已从构建中移除：不再有 `MINI_TREE_ETL_*` 选项和 `cmake/etl.cma
 
 平台强符号未链入，仍在用中间件 weak 空实现。检查目标源文件列表与链接顺序。
 
-### `hal_usb_*` poisoned
-
-实现文件须先 `#define HAL_USB_IMPL` 再 `#include "hal_usb.h"`。
-
-### 调用 `hal_can_*` 等报 poisoned
-
-应走 `can_bus_*`；仅 bus 实现文件定义 `CAN_BUS_IMPL`（或对应宏）。
-
 ### `ERR_PTR` / 链接缺 `ERR_SECTION_BASE`
 
 `ERR_SECTION_BASE` 由 `mini_tree/error_symbols.ld` 的 `PROVIDE(ERR_SECTION_BASE = 0xFFFFF000)` 提供（给错误码段分配固定地址），`status.h` 用 `extern const char ERR_SECTION_BASE` + `&ERR_SECTION_BASE` 取地址。

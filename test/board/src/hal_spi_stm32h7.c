@@ -48,11 +48,6 @@
 #define HAL_SPI_PCLK_HZ 200000000u
 #endif
 
-static inline volatile uint32_t *spi_reg(uintptr_t base, uint32_t off)
-{
-	return (volatile uint32_t *)(base + off);
-}
-
 static inline uint32_t gpio_pin_index(uint32_t pin)
 {
 	uint32_t idx = 0;
@@ -78,14 +73,10 @@ static void spi_pin_config(const struct hal_spi_pin_cfg *pin)
 	off   = GPIO_AFR0 + ((idx / 8u) * 4u);
 	shift = (idx % 8u) * 4u;
 
-	*spi_reg(pin->port, GPIO_MODER) =
-		(*spi_reg(pin->port, GPIO_MODER) & ~(3u << (idx * 2u))) | (2u << (idx * 2u));
-	*spi_reg(pin->port, off) =
-		(*spi_reg(pin->port, off) & ~(0xFu << shift)) | ((pin->af & 0xFu) << shift);
-	*spi_reg(pin->port, GPIO_OTYPER) &= ~pin->pin;
-	*spi_reg(pin->port, GPIO_OSPEEDR) =
-		(*spi_reg(pin->port, GPIO_OSPEEDR) & ~(3u << (idx * 2u))) |
-		((pin->speed & 3u) << (idx * 2u));
+	mini_reg_field_set(pin->port + GPIO_MODER, 3u << (idx * 2u), idx * 2u, 2u);
+	mini_reg_field_set(pin->port + off, 0xFu << shift, shift, pin->af & 0xFu);
+	mini_reg_clr_bits(pin->port + GPIO_OTYPER, pin->pin);
+	mini_reg_field_set(pin->port + GPIO_OSPEEDR, 3u << (idx * 2u), idx * 2u, pin->speed & 3u);
 }
 
 /* CS 走普通推挽输出，由软件在传输前后拉电平 */
@@ -97,9 +88,8 @@ static void spi_cs_config(uintptr_t port, int32_t pin)
 		return;
 
 	idx = gpio_pin_index((uint32_t)pin);
-	*spi_reg(port, GPIO_MODER) =
-		(*spi_reg(port, GPIO_MODER) & ~(3u << (idx * 2u))) | (1u << (idx * 2u));
-	*spi_reg(port, GPIO_OTYPER) &= ~(uint32_t)pin;
+	mini_reg_field_set(port + GPIO_MODER, 3u << (idx * 2u), idx * 2u, 1u);
+	mini_reg_clr_bits(port + GPIO_OTYPER, (uint32_t)pin);
 }
 
 static inline void spi_cs_level(uintptr_t port, int32_t pin, int level)
@@ -107,7 +97,7 @@ static inline void spi_cs_level(uintptr_t port, int32_t pin, int level)
 	if (!port || (pin < 0))
 		return;
 
-	*spi_reg(port, GPIO_BSRR) = level ? (uint32_t)pin : ((uint32_t)pin << 16);
+	*mini_reg_at(port, GPIO_BSRR) = level ? (uint32_t)pin : ((uint32_t)pin << 16);
 }
 
 /* 时钟分频：MBR 编码为 log2(分频)，落在 CFG1 的 bit28..30 */
@@ -134,7 +124,7 @@ static mt_err_t spi_wait_sr(uintptr_t spi, uint32_t mask, uint32_t timeout_ms)
 	uint32_t budget = spi_spin_budget(timeout_ms);
 	uint32_t guard	= 0u;
 
-	while ((*spi_reg(spi, SPI_SR) & mask) == 0u) {
+	while ((*mini_reg_at(spi, SPI_SR) & mask) == 0u) {
 		if (++guard > budget)
 			return MINI_ERR_TIMEOUT;
 	}
@@ -166,7 +156,7 @@ mt_err_t hal_spi_bus_host_deinit(struct hal_spi_bus_host *host)
 	if (!host || !host->spi)
 		return MINI_ERR_INVAL;
 
-	*spi_reg(host->spi, SPI_CR1) = 0u; /* 清 SPE，外设回到可配置态 */
+	*mini_reg_at(host->spi, SPI_CR1) = 0u; /* 清 SPE，外设回到可配置态 */
 	host->bus_ready		     = false;
 	host->hw_inited		     = false;
 	host->ref_count		     = 0;
@@ -204,10 +194,10 @@ mt_err_t hal_spi_dev_hw_open(struct hal_spi_dev *pdev)
 		spi_pin_config(&bcfg->sclk);
 
 		/* CFG1/CFG2 必须在 SPE=0 时写 */
-		*spi_reg(host->spi, SPI_CR1)  = 0u;
-		*spi_reg(host->spi, SPI_CFG1) = (bcfg->bus_role == 1u) ? 0u : 7u; /* 默认 8 位 */
-		*spi_reg(host->spi, SPI_CFG2) = (bcfg->bus_role == 1u) ? 0u : CFG2_MASTER;
-		*spi_reg(host->spi, SPI_CR2)  = 0u;
+		*mini_reg_at(host->spi, SPI_CR1)  = 0u;
+		*mini_reg_at(host->spi, SPI_CFG1) = (bcfg->bus_role == 1u) ? 0u : 7u; /* 默认 8 位 */
+		*mini_reg_at(host->spi, SPI_CFG2) = (bcfg->bus_role == 1u) ? 0u : CFG2_MASTER;
+		*mini_reg_at(host->spi, SPI_CR2)  = 0u;
 
 		host->bus_ready = true;
 		host->hw_inited = true;
@@ -215,24 +205,21 @@ mt_err_t hal_spi_dev_hw_open(struct hal_spi_dev *pdev)
 
 	/* 设备级格式：数据宽度与位序，写完再开 SPE */
 	{
-		uint32_t cfg1  = *spi_reg(host->spi, SPI_CFG1);
-		uint32_t cfg2  = *spi_reg(host->spi, SPI_CFG2);
 		uint32_t dsize = (pdev->cfg.data_width == 1u) ? 15u : 7u;
 		uint32_t mbr =
 			spi_mbr(pdev->cfg.clock_speed_hz ? pdev->cfg.clock_speed_hz : 1000000u);
 
-		cfg1 = (cfg1 & ~0x1Fu) | (dsize & 0x1Fu);
-		cfg1 = (cfg1 & ~(7u << 28)) | ((mbr & 7u) << 28);
+		/* CFG1/CFG2 必须在 SPE=0 时写 */
+		mini_reg_write32(host->spi + SPI_CR1, 0u);
+		mini_reg_field_set(host->spi + SPI_CFG1, 0x1Fu, 0u, dsize);
+		mini_reg_field_set(host->spi + SPI_CFG1, 7u << 28, 28u, mbr);
 
 		if (pdev->cfg.bit_order == 1u)
-			cfg2 |= CFG2_LSBFRST;
+			mini_reg_set_bits(host->spi + SPI_CFG2, CFG2_LSBFRST);
 		else
-			cfg2 &= ~CFG2_LSBFRST;
+			mini_reg_clr_bits(host->spi + SPI_CFG2, CFG2_LSBFRST);
 
-		*spi_reg(host->spi, SPI_CR1)  = 0u;
-		*spi_reg(host->spi, SPI_CFG1) = cfg1;
-		*spi_reg(host->spi, SPI_CFG2) = cfg2;
-		*spi_reg(host->spi, SPI_CR1)  = CR1_SPE;
+		mini_reg_write32(host->spi + SPI_CR1, CR1_SPE);
 	}
 
 	spi_cs_config(pdev->cfg.cs_port, pdev->cfg.cs_pin);
@@ -250,7 +237,7 @@ mt_err_t hal_spi_dev_hw_close(struct hal_spi_dev *pdev)
 		return MINI_ERR_INVAL;
 
 	spi_cs_level(pdev->cfg.cs_port, pdev->cfg.cs_pin, 1);
-	*spi_reg(pdev->ctlr->spi, SPI_CR1) = 0u;
+	*mini_reg_at(pdev->ctlr->spi, SPI_CR1) = 0u;
 
 	pdev->hw_open = 0;
 	if (pdev->ctlr->ref_count > 0)
@@ -279,7 +266,7 @@ mt_err_t hal_spi_sync(struct hal_spi_dev *pdev, const uint8_t *tx, uint8_t *rx, 
 	spi  = host->spi;
 
 	/* 一次事务的帧数写在 CR2.TSIZE，寄存器里存的是"帧数 - 1" */
-	*spi_reg(spi, SPI_CR2) = (uint32_t)(len - 1u) & 0xFFFFu;
+	*mini_reg_at(spi, SPI_CR2) = (uint32_t)(len - 1u) & 0xFFFFu;
 
 	spi_cs_level(pdev->cfg.cs_port, pdev->cfg.cs_pin, 0);
 
@@ -289,10 +276,10 @@ mt_err_t hal_spi_sync(struct hal_spi_dev *pdev, const uint8_t *tx, uint8_t *rx, 
 			spi_cs_level(pdev->cfg.cs_port, pdev->cfg.cs_pin, 1);
 			return MINI_ERR_TIMEOUT;
 		}
-		*spi_reg(spi, SPI_TXDR) = tx ? tx[i] : 0xFFu;
+		*mini_reg_at(spi, SPI_TXDR) = tx ? tx[i] : 0xFFu;
 	}
 
-	*spi_reg(spi, SPI_CR1) |= CR1_CSTART;
+	mini_reg_set_bits(spi + SPI_CR1, CR1_CSTART);
 
 	if (spi_wait_sr(spi, SR_EOT, timeout_ms) != MINI_OK) {
 		spi_cs_level(pdev->cfg.cs_port, pdev->cfg.cs_pin, 1);
@@ -302,13 +289,13 @@ mt_err_t hal_spi_sync(struct hal_spi_dev *pdev, const uint8_t *tx, uint8_t *rx, 
 	/* 事务结束后把接收 FIFO 取空；没有从机应答时这里读到 0 */
 	if (rx) {
 		for (i = 0; i < len; i++) {
-			rx[i] = ((*spi_reg(spi, SPI_SR) & SR_RXP) != 0u)
-					? (uint8_t)(*spi_reg(spi, SPI_RXDR) & 0xFFu)
+			rx[i] = ((*mini_reg_at(spi, SPI_SR) & SR_RXP) != 0u)
+					? (uint8_t)(*mini_reg_at(spi, SPI_RXDR) & 0xFFu)
 					: 0u;
 		}
 	}
 
-	*spi_reg(spi, SPI_IFCR) = IFCR_EOTC | IFCR_TXTFCF;
+	*mini_reg_at(spi, SPI_IFCR) = IFCR_EOTC | IFCR_TXTFCF;
 
 	spi_cs_level(pdev->cfg.cs_port, pdev->cfg.cs_pin, 1);
 	return MINI_OK;

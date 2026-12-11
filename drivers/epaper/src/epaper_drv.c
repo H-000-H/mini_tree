@@ -26,8 +26,6 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "compiler_compat_poison.h"
-
 #ifndef DTC_GEN_COUNT_MT_EPAPER
 #define DTC_GEN_COUNT_MT_EPAPER 1
 #endif
@@ -381,7 +379,7 @@ static mt_err_t epaper_probe(struct device *pdev)
 	if (pool_idx < 0)
 		return MINI_ERR_NOMEM;
 	dev = &epaper_pool[pool_idx];
-	MINI_MEM_SET(dev, 0, sizeof(*dev));
+	mini_mem_set(dev, 0, sizeof(*dev));
 	dev->spi_dev = device_get_parent(pdev);
 	if (!dev->spi_dev) {
 		ret = MINI_ERR_NODEV;
@@ -418,7 +416,7 @@ static mt_err_t epaper_probe(struct device *pdev)
 	return MINI_OK;
 err:
 	pdev->ops = NULL;
-	MINI_MEM_SET(dev, 0, sizeof(*dev));
+	mini_mem_set(dev, 0, sizeof(*dev));
 	MINI_IGNORE_RESULT(mini_slot_release(&epaper_pool_ctrl, pool_idx));
 	return ret;
 }
@@ -447,7 +445,7 @@ static mt_err_t epaper_remove(struct device *pdev)
 		return MINI_ERR_IO;
 	}
 	epaper_hw_destroy(dev);
-	MINI_MEM_SET(dev, 0, sizeof(*dev));
+	mini_mem_set(dev, 0, sizeof(*dev));
 	MINI_IGNORE_RESULT(mini_slot_release(&epaper_pool_ctrl, idx));
 	dev_lc_remove_finish(lc);
 	return MINI_OK;

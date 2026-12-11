@@ -50,12 +50,4 @@ mt_err_t uart_vfs_remove(struct device *pdev) MINI_WARN_UNUSED_RESULT;
 }
 #endif
 
-#ifndef UART_VFS_IMPL
-/* 禁止 VFS 层外部直接调用 uart_bus 层任何符号 — 强制走 uart_vfs API */
-#pragma GCC poison uart_bus_host_init uart_bus_host_deinit
-#pragma GCC poison uart_bus_client_register uart_bus_client_unregister
-#pragma GCC poison uart_bus_open uart_bus_close
-#pragma GCC poison uart_bus_write uart_bus_read uart_bus_transfer
-#endif
-
 #endif /* UART_VFS_H */

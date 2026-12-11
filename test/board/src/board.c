@@ -6,14 +6,13 @@
 
 #include "board.h"
 
+#include "compiler_compat.h"
 #include "config.h"
 #include "mini_log_port.h"
 #include "os_vectors.h"
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
-
-#define REG32(addr) (*(volatile uint32_t *)(addr))
 
 /* 裸机链接启用 -nostartfiles 时供 C++ 静态对象注册使用 */
 void *__dso_handle = (void *)0;
@@ -55,25 +54,25 @@ void board_putc(char ch)
 {
 	/* 有界自旋防串口异常导致整轮仿真挂死 */
 	for (uint32_t guard = 0u; guard < 200000u; ++guard) {
-		if ((REG32(USART1_ISR) & USART_ISR_TXE) != 0u)
+		if ((mini_reg_read32(USART1_ISR) & USART_ISR_TXE) != 0u)
 			break;
 	}
-	REG32(USART1_TDR) = (uint32_t)(uint8_t)ch;
+	mini_reg_write32(USART1_TDR, (uint32_t)(uint8_t)ch);
 }
 
 void board_uart_init(void)
 {
-	REG32(RCC_APB2ENR) |= (1u << 4);
-	REG32(RCC_AHB4ENR) |= (1u << 0);
+	mini_reg_set_bits(RCC_APB2ENR, (1u << 4));
+	mini_reg_set_bits(RCC_AHB4ENR, (1u << 0));
 
 	/* PA9 (TX) / PA10 (RX) 设为 AF7 */
-	REG32(0x58020000u + 0x00u) &= ~((3u << 18) | (3u << 20));
-	REG32(0x58020000u + 0x00u) |= ((2u << 18) | (2u << 20));
-	REG32(0x58020000u + 0x20u) &= ~(0xFu << 4);
-	REG32(0x58020000u + 0x20u) |= (0x7u << 4);
+	mini_reg_clr_bits(0x58020000u + 0x00u, (3u << 18) | (3u << 20));
+	mini_reg_set_bits(0x58020000u + 0x00u, (2u << 18) | (2u << 20));
+	mini_reg_clr_bits(0x58020000u + 0x20u, 0xFu << 4);
+	mini_reg_set_bits(0x58020000u + 0x20u, 0x7u << 4);
 
-	REG32(USART1_BRR) = 0x6C8u; /* 200 MHz APB2 / 115200 */
-	REG32(USART1_CR1) = (USART_CR1_UE | USART_CR1_TE | USART_CR1_RE);
+	mini_reg_write32(USART1_BRR, 0x6C8u); /* 200 MHz APB2 / 115200 */
+	mini_reg_write32(USART1_CR1, (USART_CR1_UE | USART_CR1_TE | USART_CR1_RE));
 
 	/* 让 mini-log 的故障处理汇编能把现场打到串口 */
 	mini_log_set_putc(board_putc);
@@ -81,7 +80,7 @@ void board_uart_init(void)
 
 void board_fpu_init(void)
 {
-	REG32(SCB_CPACR) |= (0xFu << 20);
+	mini_reg_set_bits(SCB_CPACR, 0xFu << 20);
 	__asm volatile("dsb\n isb" ::: "memory");
 }
 
@@ -236,12 +235,12 @@ void mini_tree_platform_mismatch(const char *expect, uint32_t partno)
 #if defined(CONFIG_OS_RTTHREAD)
 void rt_hw_board_init(void)
 {
-	REG32(0xE000E014u) = 480000u - 1u; /* SysTick LOAD (1 kHz) */
-	REG32(0xE000E018u) = 0u;
+	mini_reg_write32(0xE000E014u, 480000u - 1u); /* SysTick LOAD (1 kHz) */
+	mini_reg_write32(0xE000E018u, 0u);
 }
 
 void board_systick_start(void)
 {
-	REG32(0xE000E010u) = 0x7u; /* CLKSOURCE | TICKINT | ENABLE */
+	mini_reg_write32(0xE000E010u, 0x7u); /* CLKSOURCE | TICKINT | ENABLE */
 }
 #endif

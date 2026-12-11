@@ -42,11 +42,4 @@ struct rtc_wakeup_arg {
 }
 #endif
 
-#ifndef RTC_VFS_IMPL
-#pragma GCC poison hal_rtc_init hal_rtc_deinit hal_rtc_open hal_rtc_close
-#pragma GCC poison hal_rtc_set_time hal_rtc_get_time
-#pragma GCC poison hal_rtc_set_alarm hal_rtc_cancel_alarm
-#pragma GCC poison hal_rtc_set_wakeup_timer hal_rtc_cancel_wakeup_timer
-#endif
-
 #endif /* VFS_RTC_H */

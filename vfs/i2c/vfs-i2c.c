@@ -8,7 +8,6 @@
  * @copyright SPDX-License-Identifier: Apache-2.0
  */
 
-#define I2C_VFS_IMPL
 #include "vfs-i2c.h"
 
 #include "board_define_i2c.h"
@@ -83,7 +82,7 @@ static mt_err_t vfs_i2c_priv_parse_dts(struct device *pdev, struct hal_i2c_bus_c
 	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "sda-mode", &sda_mode));
 	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "sda-pull", &sda_pull));
 
-	MINI_MEM_SET(cfg, 0, sizeof(*cfg));
+	mini_mem_set(cfg, 0, sizeof(*cfg));
 	{
 		int irqn = -1, irq_priority = 0, it_enable = 0, mode = 0;
 		MINI_IGNORE_RESULT(device_get_prop_int(pdev, "irqn", &irqn));
@@ -174,7 +173,7 @@ static mt_err_t vfs_i2c_priv_probe_impl(struct device *pdev, int bus_role)
 		return MINI_ERR_NOMEM;
 
 	priv = &i2c_priv_pool[pool_idx];
-	MINI_MEM_SET(priv, 0, sizeof(*priv));
+	mini_mem_set(priv, 0, sizeof(*priv));
 	priv->pool_idx = pool_idx;
 
 	ret = vfs_i2c_priv_parse_dts(pdev, &priv->cfg, bus_role);
@@ -260,7 +259,7 @@ static mt_err_t vfs_i2c_priv_remove(struct device *pdev)
 		return ret;
 	}
 
-	MINI_MEM_SET(priv, 0, sizeof(*priv));
+	mini_mem_set(priv, 0, sizeof(*priv));
 	MINI_IGNORE_RESULT(mini_slot_release(&i2c_priv_pool_ctrl, pool_idx));
 	dev_lc_remove_finish(lc);
 	return MINI_OK;
@@ -636,7 +635,7 @@ static mt_err_t i2c_vfs_parse_dts(struct device *pdev, struct hal_i2c_device_con
 
 	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "ack-enable", &ack_enable));
 
-	MINI_MEM_SET(cfg, 0, sizeof(*cfg));
+	mini_mem_set(cfg, 0, sizeof(*cfg));
 	cfg->clock_speed_hz = (uint32_t)(clock_speed > 0 ? clock_speed : 100000);
 	cfg->address	    = (uint32_t)address;
 	cfg->own_address    = (uint32_t)address;
@@ -673,7 +672,7 @@ static mt_err_t i2c_vfs_probe(struct device *pdev)
 		return MINI_ERR_NOMEM;
 
 	priv = &client_pool[pool_idx];
-	MINI_MEM_SET(priv, 0, sizeof(*priv));
+	mini_mem_set(priv, 0, sizeof(*priv));
 	priv->pool_idx	= pool_idx;
 	priv->role	= role;
 	priv->xfer_mode = I2C_XFER_AUTO;
@@ -736,7 +735,7 @@ static mt_err_t i2c_vfs_remove(struct device *pdev)
 	}
 
 	i2c_bus_client_unregister(pdev);
-	MINI_MEM_SET(priv, 0, sizeof(*priv));
+	mini_mem_set(priv, 0, sizeof(*priv));
 	MINI_IGNORE_RESULT(mini_slot_release(&client_pool_ctrl, pool_idx));
 	dev_lc_remove_finish(lc);
 	return MINI_OK;

@@ -68,7 +68,6 @@ Also: `hal/amp`, `hal/system`, `hal/paths.cmake`.
 | :--- | :--- |
 | `core/include/status.h` | `MINI_ERR_*`, `ERR_PTR` |
 | `core/include/compiler_compat.h` | portable attributes & mem API |
-| `core/include/compiler_compat_poison.h` | poison layer |
 | `core/include/event_bus.h` | event bus |
 | `core/include/system_log.h` | logging |
 | `core/src/*.c` | implementations above |

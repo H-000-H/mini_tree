@@ -20,7 +20,7 @@ SELECT="${1:-all}"
 
 mkdir -p "$OUT"
 
-CFLAGS=(-std=c11 -O2 -g -Wall -Wextra -DALLOW_STDIO_OUTPUT -DALLOW_HEAP_ALLOC)
+CFLAGS=(-std=c11 -O2 -g -Wall -Wextra)
 CXXFLAGS=(-std=c++17 -O2 -g -Wall -Wextra -pthread)
 LDFLAGS=(-pthread)
 

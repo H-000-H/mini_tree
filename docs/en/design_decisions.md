@@ -18,7 +18,7 @@
 | 1 | Decouple the middleware from vendor SDKs | Neutral HAL headers + weak `.c`; platform strong symbols + DTS |
 | 2 | Hardware direct-inject | DTSI macros into structs; no enum mapping layer |
 | 3 | Compile-time probe | `DRIVER_REGISTER` + dtc-lite static tables |
-| 4 | Enforced bus isolation | `#pragma GCC poison` blocks upper layers from calling HAL directly |
+| 4 | Bus isolation by layering | upper layers reach hardware via device/vfs; direct HAL calls are caught in review |
 | 5 | the unified interface triple-backend | FreeRTOS / RT-Thread / NULL, trimmed by Kconfig |
 | 6 | Single C system backend | `system/` is pure C (no more C/C++ choice; the C++ command module lives in the standalone `lib/sys_cmd` submodule, `CONFIG_SYS_CMD` off by default) |
 | 7 | Unified error codes | `status.h`'s self-owned `MINI_OK` / `MINI_ERR_*` (0 = success, negative = error, sector-based and extensible, no errno dependency) |
@@ -27,7 +27,6 @@
 
 ## Safety-Related Decisions
 
-- `compiler_compat_poison`: restrict heap, stdio, and bare `mem*`
 - `safe_state` + optional WDT (IWDG)
 - `board_safety_register_shutdown` at probe time
 - `ERR_PTR` + `error_symbols.ld`
