@@ -89,7 +89,7 @@ static mt_err_t vfs_usb_priv_parse_dts(struct device *pdev, struct hal_usb_bus_c
  * @param[in] pdev device 指针
  * @return 成功返回 MINI_OK, 资源不足返回 MINI_ERR_NOMEM, 失败返回负数错误码
  */
-static mt_err_t vfs_usb_priv_probe(struct device *pdev)
+MINI_WEAK mt_err_t vfs_usb_priv_probe(struct device *pdev)
 {
 	struct vfs_usb_priv *priv;
 	int		     pool_idx, ret;
@@ -135,7 +135,7 @@ err_pool:
  * @param[in] pdev device 指针
  * @return 成功返回 MINI_OK, 排空/反初始化失败返回负数错误码
  */
-static mt_err_t vfs_usb_priv_remove(struct device *pdev)
+MINI_WEAK mt_err_t vfs_usb_priv_remove(struct device *pdev)
 {
 	struct vfs_usb_priv  *priv;
 	struct dev_lifecycle *lc;
@@ -177,6 +177,7 @@ static mt_err_t vfs_usb_priv_remove(struct device *pdev)
 
 struct usb_vfs_client {
 	struct file_operations ops;
+	struct usb_bus_client *bus_cli; /**< O(1) 总线客户端句柄 */
 	enum usb_client_class  cls;
 	uint32_t	       xfer_mode; /**< USB_XFER_*; write/read 默认 AUTO */
 	int		       pool_idx;
@@ -201,8 +202,13 @@ mini_pre_execution(MINI_PRE_EXEC_PRIO_RES_POOL) static void vfs_usb_client_pool_
  */
 static mt_err_t usb_vfs_open(struct device *pdev, uint32_t flags)
 {
+	struct usb_vfs_client *priv;
+
 	MINI_IGNORE_RESULT(flags);
-	return usb_bus_open(pdev);
+	if (!pdev || !pdev->ops)
+		return MINI_ERR_INVAL;
+	priv = container_of(pdev->ops, struct usb_vfs_client, ops);
+	return usb_bus_open(priv->bus_cli);
 }
 
 /**
@@ -212,7 +218,12 @@ static mt_err_t usb_vfs_open(struct device *pdev, uint32_t flags)
  */
 static mt_err_t usb_vfs_close(struct device *pdev)
 {
-	return usb_bus_close(pdev);
+	struct usb_vfs_client *priv;
+
+	if (!pdev || !pdev->ops)
+		return MINI_ERR_INVAL;
+	priv = container_of(pdev->ops, struct usb_vfs_client, ops);
+	return usb_bus_close(priv->bus_cli);
 }
 
 /**
@@ -233,11 +244,11 @@ static int usb_vfs_write(struct device *pdev, const void *buffer, size_t len, ui
 
 	switch (priv->cls) {
 	case USB_CLIENT_CDC:
-		return usb_bus_cdc_write(pdev, buffer, len, timeout_ms, priv->xfer_mode);
+		return usb_bus_cdc_write(priv->bus_cli, buffer, len, timeout_ms, priv->xfer_mode);
 	case USB_CLIENT_ECM:
-		return usb_bus_ecm_write(pdev, buffer, len, timeout_ms, priv->xfer_mode);
+		return usb_bus_ecm_write(priv->bus_cli, buffer, len, timeout_ms, priv->xfer_mode);
 	case USB_CLIENT_HID:
-		return usb_bus_hid_write(pdev, buffer, len, timeout_ms, priv->xfer_mode);
+		return usb_bus_hid_write(priv->bus_cli, buffer, len, timeout_ms, priv->xfer_mode);
 	default:
 		return MINI_ERR_INVAL;
 	}
@@ -261,9 +272,9 @@ static int usb_vfs_read(struct device *pdev, void *buffer, size_t len, uint32_t 
 
 	switch (priv->cls) {
 	case USB_CLIENT_CDC:
-		return usb_bus_cdc_read(pdev, buffer, len, timeout_ms, priv->xfer_mode);
+		return usb_bus_cdc_read(priv->bus_cli, buffer, len, timeout_ms, priv->xfer_mode);
 	case USB_CLIENT_ECM:
-		return usb_bus_ecm_read(pdev, buffer, len, timeout_ms, priv->xfer_mode);
+		return usb_bus_ecm_read(priv->bus_cli, buffer, len, timeout_ms, priv->xfer_mode);
 	case USB_CLIENT_HID:
 		return MINI_ERR_NOTSUPP;
 	default:
@@ -289,12 +300,12 @@ static mt_err_t usb_cmd_set_xfer_mode(struct device *pdev, void *arg, size_t arg
 	if (ma->xfer_mode > USB_XFER_DMA)
 		return MINI_ERR_INVAL;
 
+	priv = container_of(pdev->ops, struct usb_vfs_client, ops);
 	/* 强制 DMA 时校验 host dma-enable */
-	mode = usb_bus_resolve_xfer_mode(pdev, ma->xfer_mode);
+	mode = usb_bus_resolve_xfer_mode(priv->bus_cli, ma->xfer_mode);
 	if (mode < 0)
 		return mode;
 
-	priv		= container_of(pdev->ops, struct usb_vfs_client, ops);
 	priv->xfer_mode = ma->xfer_mode;
 	return MINI_OK;
 }
@@ -378,9 +389,10 @@ static mt_err_t usb_vfs_client_probe_cls(struct device *pdev, enum usb_client_cl
 	if (ret != MINI_OK)
 		goto err_pool;
 
-	pdev->ops = &priv->ops;
+	priv->bus_cli = bus_cli;
+	pdev->ops     = &priv->ops;
 	if (device_set_priv(pdev, priv) != MINI_OK) {
-		usb_bus_client_unregister(pdev);
+		usb_bus_client_unregister(priv->bus_cli);
 		ret = MINI_ERR_IO;
 		goto err_pool;
 	}
@@ -400,7 +412,7 @@ err_pool:
  * @param[in] pdev device 指针
  * @return 成功返回 MINI_OK, 排空失败返回负数错误码
  */
-static mt_err_t usb_vfs_client_remove(struct device *pdev)
+MINI_WEAK mt_err_t usb_vfs_client_remove(struct device *pdev)
 {
 	struct usb_vfs_client *priv;
 	struct dev_lifecycle  *lc;
@@ -422,7 +434,7 @@ static mt_err_t usb_vfs_client_remove(struct device *pdev)
 		return MINI_ERR_IO;
 	}
 
-	usb_bus_client_unregister(pdev);
+	usb_bus_client_unregister(priv->bus_cli);
 	mini_mem_set(priv, 0, sizeof(*priv));
 	MINI_IGNORE_RESULT(mini_slot_release(&client_pool_ctrl, pool_idx));
 	dev_lc_remove_finish(lc);
@@ -430,22 +442,22 @@ static mt_err_t usb_vfs_client_remove(struct device *pdev)
 }
 
 /** CDC ACM 客户端 probe (DRIVER_REGISTER) */
-static int usb_cdc_probe(struct device *pdev)
+MINI_WEAK mt_err_t usb_cdc_probe(struct device *pdev)
 {
 	return usb_vfs_client_probe_cls(pdev, USB_CLIENT_CDC);
 }
 /** CDC-ECM 客户端 probe (DRIVER_REGISTER) */
-static int usb_ecm_probe(struct device *pdev)
+MINI_WEAK mt_err_t usb_ecm_probe(struct device *pdev)
 {
 	return usb_vfs_client_probe_cls(pdev, USB_CLIENT_ECM);
 }
 /** HID 客户端 probe (DRIVER_REGISTER) */
-static int usb_hid_probe(struct device *pdev)
+MINI_WEAK mt_err_t usb_hid_probe(struct device *pdev)
 {
 	return usb_vfs_client_probe_cls(pdev, USB_CLIENT_HID);
 }
 
-DRIVER_REGISTER(usb_otg_host, "mt-usb-otg-host", vfs_usb_priv_probe, vfs_usb_priv_remove)
-DRIVER_REGISTER(usb_cdc_acm, "mt-usb-cdc-acm", usb_cdc_probe, usb_vfs_client_remove)
-DRIVER_REGISTER(usb_cdc_ecm, "mt-usb-cdc-ecm", usb_ecm_probe, usb_vfs_client_remove)
-DRIVER_REGISTER(usb_hid, "mt-usb-hid", usb_hid_probe, usb_vfs_client_remove)
+DRIVER_REGISTER_WEAK(usb_otg_host, "mt-usb-otg-host", vfs_usb_priv_probe, vfs_usb_priv_remove)
+DRIVER_REGISTER_WEAK(usb_cdc_acm, "mt-usb-cdc-acm", usb_cdc_probe, usb_vfs_client_remove)
+DRIVER_REGISTER_WEAK(usb_cdc_ecm, "mt-usb-cdc-ecm", usb_ecm_probe, usb_vfs_client_remove)
+DRIVER_REGISTER_WEAK(usb_hid, "mt-usb-hid", usb_hid_probe, usb_vfs_client_remove)

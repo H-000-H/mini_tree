@@ -80,8 +80,7 @@
 | Document | Description |
 | :--- | :--- |
 | [file_index.md](file_index.md) | Source navigation |
-| [roadmap.md](roadmap.md) | Roadmap |
-| [todolist.md](todolist.md) | TODO list |
+| [roadmap.md](roadmap.md) | Roadmap & TODO list |
 
 Toolchain notes live in [tools_guide.md](tools_guide.md). Contribution rules live in [../CONTRIBUTING.md](../CONTRIBUTING.md).
 

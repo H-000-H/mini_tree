@@ -29,7 +29,10 @@
 
 - `safe_state` + optional WDT (IWDG)
 - `board_safety_register_shutdown` at probe time
-- `ERR_PTR` + `error_symbols.ld`
+- `ERR_PTR` (compile-time `ERR_BASE` in `status.h`, no linker script needed)
+- Unified bus lifecycle (`board/src/bus.c`) + O(1) typed client handles (no `bus_controller_ops` vtable or `strcmp`)
+- Optional `file_operations.open`/`init`/`close` (`NULL` auto-promotes to running after `probe`)
+- `flash_bridge` (`system/include/flash_bridge.h`): forwards `mini-log` and `mini-ota` via `vfs-flash` `FLASH_CMD_*` ioctls to the single board `hal_flash` port
 
 ---
 

@@ -71,8 +71,7 @@
 | 文档 | 中文标题 / 关键点 | 优先级 | 链接 |
 | :--- | :--- | :---: | :--- |
 | `file_index.md` | 源码导航（目录→模块映射） | P1 | [cn](file_index.md) |
-| `roadmap.md` | 路线图 | P2 | [cn](roadmap.md) |
-| `todolist.md` | 待办 | P2 | [cn](todolist.md) |
+| `roadmap.md` | 路线图与待办清单 | P2 | [cn](roadmap.md) |
 | `tools_guide.md` | `dtc-lite` / `genconfig` / `menuconfig` / `gen_compile_db` 用法；`dtc-lite` 支持 `-I`/`-D` | **P0**（工具链） | [cn](tools_guide.md) |
 | `board_linux_vs_device_model.md` | 通用机制：mini_tree 设备模型 vs Linux 对照 | P2 | [cn](board_linux_vs_device_model.md) |
 
@@ -82,7 +81,7 @@
 
 - **P0（必须读）**：`getting_started.md` · `architecture.md` · `ecosystem.md` · `device_tree_porting.md` · `driver_guide.md` · `service_spec.md` · `coding_style.md` · `fast_path.md` · `tools_guide.md`
 - **P1（按需）**：`patterns.md` · `peripherals.md` · `usb_tusb_port.md` · `lib/mini-os/docs/mini-os.md` · `backend_switching.md` · `app_cpp_guide.md` · `runtime_services.md` · `debug_monitor.md` · `design_decisions.md` · `file_index.md`
-- **P2（深入）**：`usage.md` · `faq.md` · `amp.md` · `can_hook.md` · `memory_footprint.md` · `api_compatibility.md` · `keil_integration.md` · `references.md` · `problem_summary.md` · `roadmap.md` · `todolist.md` · `board_linux_vs_device_model.md`
+- **P2（深入）**：`usage.md` · `faq.md` · `amp.md` · `can_hook.md` · `memory_footprint.md` · `api_compatibility.md` · `keil_integration.md` · `references.md` · `problem_summary.md` · `roadmap.md` · `board_linux_vs_device_model.md`
 
 ---
 
@@ -93,7 +92,7 @@
 | 产品驱动 | 39 个，在 `drivers/<chip>/{include,src}`，GLOB 扫描 |
 | OS 后端 | 裸机（默认，`XTASK_COOP`）/ `LIB mini-os` / `LIB freertos` / `LIB rt-thread` / `LIB rt-nano` |
 | 目标架构 | Cortex-M0/M0+/M3/M4F/M7 · RISC-V 32-bit · 双核 AMP |
-| 外设覆盖 | 总线层 6（SPI/I2C/I2S/UART/CAN/USB）· 无总线层 7（GPIO/ADC/DAC/TIM/RTC/IWDG/WWDG）· HAL-Only：AMP/Storage/Platform Safety/**SDIO（预留 reserved）** |
+| 外设覆盖 | 总线层 6（SPI/I2C/I2S/UART/CAN/USB）· 无总线 VFS 10（GPIO/ADC/DAC/OPA/TIM/RTC/IWDG/WWDG/FLASH/ETH）· HAL-Only：AMP/RNG/CRC/Platform Safety/**SDIO（预留 reserved）** |
 | 错误码 | `MINI_OK=0`；`MINI_ERR_*`（全名，见 `status.h`）；`device_find` 失败返回 `ERR_PTR` 而非 `NULL` |
 | 构建 | CMake ≥ 3.16；dtc-lite 无第三方依赖；内置 `kconfiglib` 14.1.0；魔数在配置期以 `-D` 注入；不引入第三方 C++ 库 |
 

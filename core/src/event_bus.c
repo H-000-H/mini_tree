@@ -86,9 +86,11 @@ struct event_bus {
 	uint8_t	      sub_lock_storage[MINI_MUTEX_STORAGE_SIZE] MINI_ALIGNED(4); /**< 锁静态存储 */
 
 #if !defined(CONFIG_OS_BARE)
-	mini_task_handle_t task;					 /**< 分派任务句柄 */
-	mini_sem_t	  *exit_sem;					 /**< 退出同步信号量 */
-	uint8_t exit_sem_storage[MINI_SEM_STORAGE_SIZE] MINI_ALIGNED(4); /**< 信号量静态存储 */
+	mini_task_handle_t task;						 /**< 分派任务句柄 */
+	mini_sem_t	  *exit_sem;						 /**< 退出同步信号量 */
+	uint8_t exit_sem_storage[MINI_SEM_STORAGE_SIZE] MINI_ALIGNED(4);	 /**< 信号量静态存储 */
+	mini_sem_t *inflight_sem;						 /**< 在途 post 排空信号量 */
+	uint8_t inflight_sem_storage[MINI_SEM_STORAGE_SIZE] MINI_ALIGNED(4);	 /**< 信号量静态存储 */
 #endif
 };
 
@@ -188,6 +190,18 @@ mt_err_t event_bus_init(void)
 		bus.queue = NULL;
 		return MINI_ERR_NOMEM;
 	}
+	if (mini_sem_create_binary_static(&bus.inflight_sem, bus.inflight_sem_storage,
+					  sizeof(bus.inflight_sem_storage)) != MINI_OK ||
+	    bus.inflight_sem == NULL) {
+		MT_LOG_ERROR(K_TAG, "FATAL: inflight semaphore create failed");
+		mini_sem_destroy(bus.exit_sem);
+		bus.exit_sem = NULL;
+		mini_mutex_destroy(bus.sub_lock);
+		bus.sub_lock = NULL;
+		mini_queue_delete(bus.queue);
+		bus.queue = NULL;
+		return MINI_ERR_NOMEM;
+	}
 	bus.task = NULL;
 #endif
 
@@ -256,6 +270,24 @@ mt_err_t event_bus_subscribe(uint32_t id_min, uint32_t id_max, event_callback_t 
  * @param[in] px_yield_required ISR 路径下输出是否需要 yield (可为 NULL)
  * @return MINI_OK 入队成功; MINI_ERR_AGAIN 总线未初始化/正在停止/OS 未就绪; MINI_ERR_NOSPC 队列满
  */
+static void event_bus_post_release(bool from_isr, bool *px_yield_required)
+{
+#if !defined(CONFIG_OS_BARE)
+	if (MINI_ATOMIC_SUB_FETCH(&bus.post_inflight, 1U, MINI_ACQ_REL) == 0U &&
+	    MINI_ATOMIC_LOAD(&bus.stopping, MINI_ACQUIRE) && bus.inflight_sem != NULL) {
+		if (from_isr)
+			MINI_IGNORE_RESULT(
+				mini_sem_post_from_isr(bus.inflight_sem, px_yield_required));
+		else
+			MINI_IGNORE_RESULT(mini_sem_post(bus.inflight_sem));
+	}
+#else
+	MINI_UNUSED_PARAM(from_isr);
+	MINI_UNUSED_PARAM(px_yield_required);
+	MINI_ATOMIC_SUB_FETCH(&bus.post_inflight, 1U, MINI_RELEASE);
+#endif
+}
+
 static mt_err_t event_bus_post_internal(uint32_t id, uintptr_t arg, bool from_isr,
 					bool *px_yield_required)
 {
@@ -265,7 +297,7 @@ static mt_err_t event_bus_post_internal(uint32_t id, uintptr_t arg, bool from_is
 
 	MINI_ATOMIC_ADD_FETCH(&bus.post_inflight, 1U, MINI_ACQ_REL);
 	if (MINI_ATOMIC_LOAD(&bus.stopping, MINI_ACQUIRE) || bus.queue == NULL) {
-		MINI_ATOMIC_SUB_FETCH(&bus.post_inflight, 1U, MINI_RELEASE);
+		event_bus_post_release(from_isr, px_yield_required);
 		return MINI_ERR_AGAIN;
 	}
 
@@ -277,7 +309,7 @@ static mt_err_t event_bus_post_internal(uint32_t id, uintptr_t arg, bool from_is
 	else
 		ok = mini_queue_send(bus.queue, &event, 0);
 
-	MINI_ATOMIC_SUB_FETCH(&bus.post_inflight, 1U, MINI_RELEASE);
+	event_bus_post_release(from_isr, px_yield_required);
 
 	if (!ok) {
 		uint32_t cur = MINI_ATOMIC_ADD_FETCH(&bus.dropped, 1U, MINI_RELAXED);
@@ -446,10 +478,19 @@ void event_bus_stop(void)
 	MINI_ATOMIC_STORE(&bus.inited, false, MINI_RELEASE);
 
 	/* 等待已在途的非阻塞入队访问全部退出后再销毁队列 */
+#if !defined(CONFIG_OS_BARE)
+	if (MINI_ATOMIC_LOAD(&bus.post_inflight, MINI_ACQUIRE) != 0U && bus.inflight_sem != NULL)
+		MINI_IGNORE_RESULT(mini_sem_wait(bus.inflight_sem, K_STOP_WAIT_MS));
+#else
 	while (MINI_ATOMIC_LOAD(&bus.post_inflight, MINI_ACQUIRE) != 0U) {
 	}
+#endif
 
 #if !defined(CONFIG_OS_BARE)
+	if (bus.inflight_sem != NULL) {
+		mini_sem_destroy(bus.inflight_sem);
+		bus.inflight_sem = NULL;
+	}
 	if (bus.exit_sem != NULL) {
 		mini_sem_destroy(bus.exit_sem);
 		bus.exit_sem = NULL;

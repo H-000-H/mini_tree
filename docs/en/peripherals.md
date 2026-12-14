@@ -26,16 +26,22 @@ All peripherals are matched at compile time via dtc-lite using device-tree nodes
 
 | Peripheral | HAL path | Backend / Deps |
 | :--- | :--- | :--- |
-| GPIO | `hal/gpio/hal_gpio.{h,c}` | `hal/amp` (on multicore) |
+| GPIO | `hal/gpio/hal_gpio.{h,c}` | exposed via `vfs/gpio` |
 | UART | `hal/uart/hal_uart.{h,c}` | depends on `bus/uart` |
 | SPI | `hal/spi/hal_spi.{h,c}` | depends on `bus/spi` |
 | I2C | `hal/i2c/hal_i2c.{h,c}` | depends on `bus/i2c` |
-| TIM | `hal/tim/hal_tim.{h,c}` | generic timer |
-| ADC | `hal/adc/hal_adc.{h,c}` | exposed via `vfs/adc` |
-| WDT | `hal/wdt/hal_wdt.{h,c}` | WDT group of `system` |
-| AMP | `hal/amp/hal_amp.{h,c}` | multicore messaging / boot |
+| CAN | `hal/can/hal_can.{h,c}` | depends on `bus/can` |
+| I2S | `hal/i2s/hal_i2s.{h,c}` | depends on `bus/i2s` |
+| USB | `hal/usb/hal_usb.{h,c}` | depends on `bus/usb` |
+| TIM / PWM | `hal/tim/hal_tim.{h,c}` | exposed via `vfs/tim` |
+| ADC / DAC / OPA | `hal/{adc,dac,opa}/hal_*.{h,c}` | exposed via `vfs/{adc,dac,opa}` |
+| RTC / IWDG / WWDG | `hal/{rtc,iwdg,wwdg}/hal_*.{h,c}` | exposed via `vfs/{rtc,iwdg,wwdg}` |
+| Flash | `hal/flash/hal_flash.{h,c}` | `vfs/flash` + `system/flash_bridge` for log/OTA |
+| Ethernet | `hal/eth/hal_eth.{h,c}` | `vfs/eth` (L2 frames), lwIP via `net/port/ethif` |
+| RNG / CRC | `hal/{rng,crc}/hal_*.{h,c}` | **HAL-Only** (no VFS; TLS uses `hal_rng_read` automatically) |
+| AMP / Platform Safety | `hal/amp/hal_amp.{h,c}` · `hal/system/hal_platform_safety.{h,c}` | **HAL-Only** (multicore/IRQ/safe shutdown) |
 
-> All HALs ship weak empty implementations so it builds without a board.
+> All HALs ship weak empty implementations so it builds without a board; every `.c` function documents `@note 平台内部约定`.
 
 ---
 
@@ -43,23 +49,22 @@ All peripherals are matched at compile time via dtc-lite using device-tree nodes
 
 | Peripheral | VFS path | Deps |
 | :--- | :--- | :--- |
-| UART device | `vfs/uart/vfs-uart.{c,h}` | `hal/uart` + `bus/uart` |
-| ADC device | `vfs/adc/vfs-adc.c` | `hal/adc` |
-| SPI slave | `vfs/spi/vfs-spi.{c,h}` | `hal/spi` + `bus/spi` |
-| I2C slave | `vfs/i2c/vfs-i2c.{c,h}` | `hal/i2c` + `bus/i2c` |
-| USB device/host | `vfs/usb/vfs-usb.{c,h}` | TinyUSB (`mini_tree_register(LIB tinyusb <local-path>)`) |
-
-> VFS-layer drivers (`vfs/`) need an explicit re-bind after the pool resets — see [driver_guide.md](driver_guide.md) §7.
+| GPIO / TIM / RTC / IWDG / WWDG | `vfs/{gpio,tim,rtc,iwdg,wwdg}/` | matching `hal/*` |
+| ADC / DAC / OPA | `vfs/{adc,dac,opa}/` | matching `hal/*` (`vfs-opa` uses optional `open`/`close` = `NULL`) |
+| Flash | `vfs/flash/vfs-flash.{c,h}` | `hal/flash` (bridged to `mini-log` / `mini-ota` via `flash_bridge`) |
+| Ethernet | `vfs/eth/vfs-eth.{c,h}` | `hal/eth` (zero lwIP dependency) |
+| UART / SPI / I2C / CAN / I2S | `vfs/{uart,spi,i2c,can,i2s}/` | `hal/*` + `bus/*` (O(1) client handles) |
+| USB device/host | `vfs/usb/vfs-usb.{c,h}` | TinyUSB + `bus/usb` |
 
 ---
 
 ## 4. Bus Matrix
 
-| Bus | Bus path | Controller abstraction |
+> Shared host/client pooling, type checks, refcounting, and async bridges live in [board/src/bus.c](../../board/src/bus.c), exposing O(1) typed `struct xxx_bus_client *` handles.
+
+| Bus | Bus path | Notes |
 | :--- | :--- | :--- |
-| UART | `bus/uart/uart_bus.{c,h}` | controller table + port registration |
-| SPI | `bus/spi/spi_bus.{c,h}` | controller table + chip select |
-| I2C | `bus/i2c/i2c_bus.{c,h}` | controller table + address |
+| UART / SPI / I2C / CAN / I2S / USB | `bus/{uart,spi,i2c,can,i2s,usb}/` | unified on `board/src/bus.c` without vtables or `strcmp` |
 
 ---
 

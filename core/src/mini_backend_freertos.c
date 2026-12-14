@@ -258,7 +258,9 @@ mt_err_t mini_sem_wait(mini_sem_t *sem, uint32_t timeout_ms)
 		return MINI_ERR_INVAL;
 
 	struct mini_sem *obj = (struct mini_sem *)sem;
-	if (!obj->handle || hal_is_in_isr())
+	if (!obj->handle)
+		return MINI_ERR_INVAL;
+	if (hal_is_in_isr())
 		return MINI_ERR_ISR;
 
 	return xSemaphoreTake(obj->handle, mini_timeout_to_ticks(timeout_ms)) == pdTRUE

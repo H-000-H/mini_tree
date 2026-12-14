@@ -37,6 +37,7 @@ namespace app
             test::runtime_bottom_half_case, // 17: bottom-half [runtime]
             test::runtime_net_api_case, // 18: net-api [runtime]
             test::phase20_disproof_case, // 20: disproof [vfs, 反证]
+            test::runtime_bug_regression_case, // 21: bug-regress [runtime, 回归]
         };
 
         bool parse_uint(std::string_view sv, unsigned& out) noexcept

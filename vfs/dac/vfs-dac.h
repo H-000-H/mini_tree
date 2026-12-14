@@ -70,6 +70,10 @@ MINI_STATIC_INLINE mt_err_t vfs_read_dac_value(hal_dac_device *pdev, uint32_t *o
 #define DAC_CMD_BASE_PAUSE (DAC_CMD_BASE + 8)	    /**< 非 DMA 暂停/恢复 */
 #define DAC_CMD_COUNT 8
 
+struct device;
+mt_err_t vfs_dac_probe(struct device *pdev) MINI_WARN_UNUSED_RESULT;
+mt_err_t vfs_dac_remove(struct device *pdev) MINI_WARN_UNUSED_RESULT;
+
 #ifdef __cplusplus
 }
 #endif

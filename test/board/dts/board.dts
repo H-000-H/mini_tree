@@ -314,4 +314,16 @@
 		irqn = <41>;
 		status = "okay";
 	};
+
+	eth0: ethernet@0 {
+		compatible = "mt-eth";
+		reg = <0>;
+		eth-base = <0x40028000>;
+		eth-clk  = <0x580244D8>;
+		phy-addr = <0>;
+		phy-mode = <0>;
+		mtu      = <1514>;
+		mac-addr = <0x02 0x00 0x00 0x00 0x00 0x02>;
+		status = "okay";
+	};
 };

@@ -167,7 +167,7 @@ static mt_err_t vfs_uart_priv_parse_dts(struct device *pdev, struct hal_uart_con
  * @param[in] pdev 设备对象指针
  * @return 成功返回 MINI_OK, 失败返回负数错误码
  */
-static mt_err_t vfs_uart_priv_probe(struct device *pdev)
+MINI_WEAK mt_err_t vfs_uart_priv_probe(struct device *pdev)
 {
 	struct vfs_uart_priv *priv;
 	int		      pool_idx;
@@ -217,7 +217,7 @@ err_pool:
  * @param[in] pdev 设备对象指针
  * @return 成功返回 MINI_OK, 失败返回负数错误码
  */
-static mt_err_t vfs_uart_priv_remove(struct device *pdev)
+MINI_WEAK mt_err_t vfs_uart_priv_remove(struct device *pdev)
 {
 	struct vfs_uart_priv *priv;
 	struct dev_lifecycle *lc;
@@ -265,8 +265,9 @@ static mt_err_t vfs_uart_priv_remove(struct device *pdev)
 /* client 池宏见 board_define_uart.h */
 
 struct uart_vfs_client {
-	struct file_operations ops;	 /**< VFS 操作表 */
-	int		       pool_idx; /**< 池索引 */
+	struct file_operations	ops;	  /**< VFS 操作表 */
+	struct uart_bus_client *bus_cli;  /**< O(1) 总线客户端句柄 */
+	int			pool_idx; /**< 池索引 */
 };
 
 static struct uart_vfs_client uart_vfs_pool[UART_VFS_COUNT];
@@ -290,14 +291,16 @@ mini_pre_execution(MINI_PRE_EXEC_PRIO_DRIVER_POOL) static void uart_vfs_pool_ini
  */
 static mt_err_t uart_vfs_open(struct device *pdev, uint32_t flags)
 {
-	struct dev_lifecycle *lc;
-	int		      first;
+	struct uart_vfs_client *priv;
+	struct dev_lifecycle   *lc;
+	int			first;
 
 	MINI_IGNORE_RESULT(flags);
 	if (!pdev || !pdev->ops)
 		return MINI_ERR_INVAL;
 
-	lc = device_lc(pdev);
+	priv = container_of(pdev->ops, struct uart_vfs_client, ops);
+	lc   = device_lc(pdev);
 	if (IS_ERR(lc))
 		return PTR_ERR(lc);
 
@@ -306,7 +309,7 @@ static mt_err_t uart_vfs_open(struct device *pdev, uint32_t flags)
 		return first;
 
 	if (first == 1) {
-		if (uart_bus_open(pdev) != MINI_OK) {
+		if (uart_bus_open(priv->bus_cli) != MINI_OK) {
 			dev_lc_open_abort(lc);
 			return MINI_ERR_IO;
 		}
@@ -323,13 +326,15 @@ static mt_err_t uart_vfs_open(struct device *pdev, uint32_t flags)
  */
 static mt_err_t uart_vfs_close(struct device *pdev)
 {
-	struct dev_lifecycle *lc;
-	int		      last;
+	struct uart_vfs_client *priv;
+	struct dev_lifecycle   *lc;
+	int			last;
 
 	if (!pdev || !pdev->ops)
 		return MINI_ERR_INVAL;
 
-	lc = device_lc(pdev);
+	priv = container_of(pdev->ops, struct uart_vfs_client, ops);
+	lc   = device_lc(pdev);
 	if (IS_ERR(lc))
 		return PTR_ERR(lc);
 
@@ -338,7 +343,7 @@ static mt_err_t uart_vfs_close(struct device *pdev)
 		return last;
 
 	if (last)
-		MINI_IGNORE_RESULT(uart_bus_close(pdev));
+		MINI_IGNORE_RESULT(uart_bus_close(priv->bus_cli));
 
 	dev_lc_close_end(lc);
 	return MINI_OK;
@@ -354,13 +359,15 @@ static mt_err_t uart_vfs_close(struct device *pdev)
  */
 static int uart_vfs_write(struct device *pdev, const void *buf, size_t len, uint32_t timeout_ms)
 {
-	struct dev_lifecycle *lc;
-	int		      ret;
+	struct uart_vfs_client *priv;
+	struct dev_lifecycle   *lc;
+	int			ret;
 
 	if (!pdev || !pdev->ops || !buf || len == 0)
 		return MINI_ERR_INVAL;
 
-	lc = device_lc(pdev);
+	priv = container_of(pdev->ops, struct uart_vfs_client, ops);
+	lc   = device_lc(pdev);
 	if (IS_ERR(lc))
 		return PTR_ERR(lc);
 
@@ -368,7 +375,7 @@ static int uart_vfs_write(struct device *pdev, const void *buf, size_t len, uint
 	if (ret != MINI_OK)
 		return ret;
 
-	ret = uart_bus_write(pdev, (const uint8_t *)buf, len, timeout_ms);
+	ret = uart_bus_write(priv->bus_cli, (const uint8_t *)buf, len, timeout_ms);
 
 	dev_lc_io_end(lc);
 	return ret;
@@ -384,13 +391,15 @@ static int uart_vfs_write(struct device *pdev, const void *buf, size_t len, uint
  */
 static int uart_vfs_read(struct device *pdev, void *buf, size_t len, uint32_t timeout_ms)
 {
-	struct dev_lifecycle *lc;
-	int		      ret;
+	struct uart_vfs_client *priv;
+	struct dev_lifecycle   *lc;
+	int			ret;
 
 	if (!pdev || !pdev->ops || !buf || len == 0)
 		return MINI_ERR_INVAL;
 
-	lc = device_lc(pdev);
+	priv = container_of(pdev->ops, struct uart_vfs_client, ops);
+	lc   = device_lc(pdev);
 	if (IS_ERR(lc))
 		return PTR_ERR(lc);
 
@@ -398,7 +407,7 @@ static int uart_vfs_read(struct device *pdev, void *buf, size_t len, uint32_t ti
 	if (ret != MINI_OK)
 		return ret;
 
-	ret = uart_bus_read(pdev, (uint8_t *)buf, len, timeout_ms);
+	ret = uart_bus_read(priv->bus_cli, (uint8_t *)buf, len, timeout_ms);
 
 	dev_lc_io_end(lc);
 	return ret;
@@ -426,13 +435,15 @@ static mt_err_t uart_cmd_transfer(struct device *pdev, void *arg, size_t arg_len
 				  uint32_t timeout_ms)
 {
 	const struct uart_transfer_arg *transfer_arg = (const struct uart_transfer_arg *)arg;
+	struct uart_vfs_client	       *priv;
 
-	if (!transfer_arg || arg_len < sizeof(*transfer_arg) ||
+	if (!pdev || !pdev->ops || !transfer_arg || arg_len < sizeof(*transfer_arg) ||
 	    (!transfer_arg->tx && !transfer_arg->rx))
 		return MINI_ERR_INVAL;
 
-	return uart_bus_transfer(pdev, transfer_arg->tx, transfer_arg->rx, transfer_arg->tx_len,
-				 transfer_arg->rx_len, timeout_ms);
+	priv = container_of(pdev->ops, struct uart_vfs_client, ops);
+	return uart_bus_transfer(priv->bus_cli, transfer_arg->tx, transfer_arg->rx,
+				 transfer_arg->tx_len, transfer_arg->rx_len, timeout_ms);
 }
 
 static const struct uart_ioctl_map uart_ioctl_map[UART_CMD_COUNT] = {
@@ -484,9 +495,10 @@ static const struct file_operations uart_vfs_fops = {
 	.ioctl = uart_vfs_ioctl,
 };
 
-mt_err_t uart_vfs_probe(struct device *pdev)
+MINI_WEAK mt_err_t uart_vfs_probe(struct device *pdev)
 {
 	struct uart_vfs_client *priv;
+	struct uart_bus_client *bus_cli;
 	int			pool_idx;
 	int			ret;
 
@@ -503,16 +515,17 @@ mt_err_t uart_vfs_probe(struct device *pdev)
 	mini_mem_set(priv, 0, sizeof(*priv));
 	priv->pool_idx = pool_idx;
 
-	/* UART 无 per-client 配置, client_register 无需 cfg */
-	ret = uart_bus_client_register(pdev);
+	/* UART 无 per-client 配置, 仅绑定 parent host 并获取 O(1) 句柄 */
+	ret = uart_bus_client_register(pdev, &bus_cli);
 	if (ret != MINI_OK)
 		goto err_pool;
 
-	priv->ops = uart_vfs_fops;
-	pdev->ops = &priv->ops;
+	priv->bus_cli = bus_cli;
+	priv->ops     = uart_vfs_fops;
+	pdev->ops     = &priv->ops;
 
 	if (device_set_priv(pdev, priv) != MINI_OK) {
-		uart_bus_client_unregister(pdev);
+		uart_bus_client_unregister(priv->bus_cli);
 		ret = MINI_ERR_IO;
 		goto err_pool;
 	}
@@ -527,7 +540,7 @@ err_pool:
 	return ret;
 }
 
-mt_err_t uart_vfs_remove(struct device *pdev)
+MINI_WEAK mt_err_t uart_vfs_remove(struct device *pdev)
 {
 	struct uart_vfs_client *priv;
 	struct dev_lifecycle   *lc;
@@ -551,7 +564,7 @@ mt_err_t uart_vfs_remove(struct device *pdev)
 		return MINI_ERR_IO;
 	}
 
-	uart_bus_client_unregister(pdev);
+	uart_bus_client_unregister(priv->bus_cli);
 	mini_mem_set(priv, 0, sizeof(*priv));
 	MINI_IGNORE_RESULT(mini_slot_release(&uart_vfs_pool_ctrl, pool_idx));
 
@@ -559,5 +572,5 @@ mt_err_t uart_vfs_remove(struct device *pdev)
 	return MINI_OK;
 }
 
-DRIVER_REGISTER(vfs_uart_priv, "mt-uart", vfs_uart_priv_probe, vfs_uart_priv_remove)
-DRIVER_REGISTER(uart_vfs, "mt-uart-client", uart_vfs_probe, uart_vfs_remove)
+DRIVER_REGISTER_WEAK(vfs_uart_priv, "mt-uart", vfs_uart_priv_probe, vfs_uart_priv_remove)
+DRIVER_REGISTER_WEAK(uart_vfs, "mt-uart-client", uart_vfs_probe, uart_vfs_remove)

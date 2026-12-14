@@ -170,6 +170,9 @@ mt_err_t MINI_WARN_UNUSED_RESULT hal_gpio_get_output_type(hal_gpio_dev_t *pdev,
  * @brief GPIO 设置复用功能寄存器值(AFR)
  * @param[in] pdev GPIO 对象指针
  * @param[in] af 复用功能宏值 (如 LL_GPIO_AF_1)
+ * @note  设计备注: 仅适用于带独立单脚 AFR 的芯片 (如 STM32F4/H7);
+ *        F1/CH32V307 为外设级 AFIO 重映射、ESP32 为 GPIO Matrix, 复用引脚通常应由对应外设
+ *        (uart/spi/i2c/tim) 在 hw_open() 中按 pin_cfg.af 统一配置, 而非在通用 GPIO 运行期单独切换。
  * @return 成功返回 MINI_OK
  */
 mt_err_t MINI_WARN_UNUSED_RESULT hal_gpio_set_af(hal_gpio_dev_t *pdev, uint32_t af);
@@ -189,16 +192,6 @@ mt_err_t MINI_WARN_UNUSED_RESULT hal_gpio_get_af(hal_gpio_dev_t *pdev, uint32_t 
  * @return 成功返回 MINI_OK
  */
 mt_err_t MINI_WARN_UNUSED_RESULT hal_gpio_set_af_mode(hal_gpio_dev_t *pdev, uint32_t af);
-
-/**
- * @brief 使能该脚硬件 GPIO 中断配置
- */
-mt_err_t MINI_WARN_UNUSED_RESULT hal_gpio_irq_enable(hal_gpio_dev_t *pdev);
-
-/**
- * @brief 关闭该脚硬件 GPIO 中断路由
- */
-mt_err_t MINI_WARN_UNUSED_RESULT hal_gpio_irq_disable(hal_gpio_dev_t *pdev);
 /* -------------------------------------------------------------------------- */
 
 #ifdef __cplusplus

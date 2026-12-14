@@ -42,6 +42,8 @@
 #include "lwip/timeouts.h"
 #include "lwip/tcpip.h"
 #include "mini_time.h"
+#include "lwip/etharp.h"
+#include "port/ethif/ethif.h"
 #include "port/tcp/tcp_client.h"
 
 #include <cstring>
@@ -1419,9 +1421,11 @@ namespace runtime_net_api_detail
 #if defined(CONFIG_LWIP) && defined(CONFIG_SYS)
             api_contract();
             loopback_echo();
+            ethif_arp_test();
 #elif defined(CONFIG_LWIP)
             api_contract();
             loopback_echo();
+            ethif_arp_test();
 #else
             check("net: lwIP disabled in this config, skipped", true);
 #endif
@@ -1579,6 +1583,43 @@ namespace runtime_net_api_detail
             }
 
             check("net: teardown clean", ctx.is_connected == false);
+        }
+
+        void ethif_arp_test()
+        {
+            struct netif* eth_nif = nullptr;
+            check("ethif: init eth0", ethif_init_dev("eth0", &eth_nif) == MINI_OK && eth_nif != nullptr);
+            if (!eth_nif)
+                return;
+
+            ip4_addr_t ip{}, nm{}, gw{}, host{};
+            IP4_ADDR(&ip, 192, 168, 100, 10);
+            IP4_ADDR(&nm, 255, 255, 255, 0);
+            IP4_ADDR(&gw, 192, 168, 100, 100);
+            IP4_ADDR(&host, 192, 168, 100, 100);
+            netif_set_addr(eth_nif, &ip, &nm, &gw);
+
+            check("ethif: link up", netif_is_link_up(eth_nif));
+            check("ethif: send ARP request", etharp_request(eth_nif, &host) == ERR_OK);
+
+            struct eth_addr* eth_ret = nullptr;
+            const ip4_addr_t* ip_ret = nullptr;
+            bool              resolved = false;
+            for (std::uint32_t i = 0u; i < 2000u; ++i)
+            {
+                (void)ethif_poll(eth_nif);
+#if NO_SYS == 1
+                sys_check_timeouts();
+#endif
+                if (etharp_find_addr(eth_nif, &host, &eth_ret, &ip_ret) >= 0)
+                {
+                    resolved = true;
+                    break;
+                }
+            }
+            check("ethif: lwIP ARP resolved Renode host 192.168.100.100", resolved);
+            netif_set_down(eth_nif);
+            netif_remove(eth_nif);
         }
 #endif
     };

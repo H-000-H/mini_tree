@@ -1,0 +1,19 @@
+// SPDX-License-Identifier: Apache-2.0
+/*
+ * 片内 Flash VFS 节点模板 (vfs/flash) — 中间件占位示例
+ *
+ * 用法: 复制本节点到板级 dts; status 改 "okay"; 填真实分区基址与几何参数。
+ * 池大小自动 = DTC_GEN_COUNT_MT_FLASH (缺省 1)。
+ */
+/ {
+flash0: flash@0 {
+	compatible = "mt-flash";
+	reg = <0>;
+	base-addr = <0x08030000>; /* 分区起始物理地址 */
+	size = <0x10000>; /* 分区大小 (字节) */
+	erase-size = <4096>; /* 最小擦除粒度 (字节) */
+	write-align = <4>; /* 最小写入对齐 (字节) */
+	flags = <0>;
+	status = "disabled";
+};
+};

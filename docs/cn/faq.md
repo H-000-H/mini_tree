@@ -41,18 +41,9 @@ ETL 已从构建中移除：不再有 `MINI_TREE_ETL_*` 选项和 `cmake/etl.cma
 
 平台强符号未链入，仍在用中间件 weak 空实现。检查目标源文件列表与链接顺序。
 
-### `ERR_PTR` / 链接缺 `ERR_SECTION_BASE`
+### `ERR_PTR` 是否还需要链接脚本 `error_symbols.ld`？
 
-`ERR_SECTION_BASE` 由 `mini_tree/error_symbols.ld` 的 `PROVIDE(ERR_SECTION_BASE = 0xFFFFF000)` 提供（给错误码段分配固定地址），`status.h` 用 `extern const char ERR_SECTION_BASE` + `&ERR_SECTION_BASE` 取地址。
-
-mini_tree 仓库只产静态库、从不出 elf，因此**不能在 mini_tree 的 `CMakeLists.txt` 里加 `-T`**——链接脚本参数只在最终出 elf 的板级工程生效。修复必须在**板级工程的 toolchain 链接参数**里追加第二个 `-T`（链接器支持多个 `-T`，脚本合并）：
-
-```cmake
-# 板级工程 cmake/gcc-arm-none-eabi.cmake (或等价 toolchain)
-set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -T \"${CMAKE_SOURCE_DIR}/mini_tree/error_symbols.ld\"")
-```
-
-`${CMAKE_SOURCE_DIR}` 指板级工程根；若 mini_tree 放在其它相对路径，按实际位置调整。等价做法：平台自行 `PROVIDE(ERR_SECTION_BASE=…)` 提供该符号亦可。
+不再需要。`core/include/status.h` 已在编译期直接定义 `#define ERR_BASE ((uintptr_t)(-(intptr_t)4096))`（32 位平台等价于 `0xFFFFF000`，且可通过 `#define ERR_BASE` 覆盖），旧的 `error_symbols.ld` 与 `ERR_SECTION_BASE` 已移除，新工程无需额外添加 `-T` 链接参数。
 
 ### `multiple definition of 'SVC_Handler'` / `'PendSV_Handler'`（FreeRTOS 后端）
 

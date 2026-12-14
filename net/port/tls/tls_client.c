@@ -10,6 +10,8 @@
  */
 #include "tls_client.h"
 
+#include "hal_rng.h"
+
 #include "compiler_compat.h"
 #include "lwip/err.h"
 #include "lwip/ip_addr.h"
@@ -44,10 +46,16 @@ __attribute__((weak)) mt_err_t mbedtls_hardware_poll(void *data, size_t len, siz
 	static bool	warned = false;
 	uint8_t	       *out  = (uint8_t *)data;
 
+	if (len > 0U && hal_rng_read(out, len) == MINI_OK) {
+		if (olen)
+			*olen = len;
+		return 0;
+	}
+
 	if (!warned) {
 		warned = true;
 		MT_LOG_WARN(tag, "TLS RNG falling back to pseudo-random source; "
-				 "provide a strong mbedtls_hardware_poll");
+				 "implement hal_rng_read or provide mbedtls_hardware_poll");
 	}
 
 	for (size_t i = 0; i < len; i++) {

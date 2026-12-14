@@ -19,7 +19,7 @@
 | `.config` | 功能裁剪点文件 |
 | `compile_flags.txt` / `.clangd` | clangd 编译数据库 |
 | `.clang-format` · `.clang-format-ignore` · 分层 `.clang-tidy` | 代码风格：格式化 + 命名规范；app 层建议、app 以下强规定 |
-| `error_symbols.ld` | `ERR_SECTION_BASE` |
+| `porting/` | 统一板级移植入口、模板（`template/`）与移植清单（`CHECKLIST.md`） |
 | `LICENSE` / `NOTICE` | Apache-2.0 全文 / 第三方归属 |
 | `.gitignore` | 构建产物与本地 IDE 噪声（对齐平台仓） |
 | `README.md` / `CHANGELOG.md` / `CONTRIBUTING.md` | 入口、变更、贡献（开源惯例留根目录） |
@@ -35,7 +35,7 @@
 | :--- | :--- |
 | `include/device.h` | 设备模型、属性、持锁 VFS 包装 |
 | `include/driver.h` | `DRIVER_REGISTER`、`board_driver_probe_all` |
-| `include/bus.h` | 总线控制器抽象 |
+| `include/bus.h` | 统一总线生命周期/池/异步桥接（`bus.c`） |
 | `include/dev_lifecycle.h` | 驱动 I/O 生命周期 |
 | `include/board_config.h` | 容量宏聚合、`dt_config_gen` / `config.h` |
 | `src/board_device.c` | 设备实例与查找 |
@@ -58,7 +58,7 @@
 - VFS：`vfs/<name>/vfs-<name>.{c,h}`
 - Bus：`bus/<name>/<name>_bus.{c,h}`
 
-另：`hal/amp`、`hal/system`、`hal/paths.cmake`。
+另：`hal/amp`、`hal/rng`、`hal/crc`、`hal/opa`、`hal/eth`、`hal/system`、`hal/paths.cmake`。
 
 ---
 
@@ -74,7 +74,7 @@
 | `core/include/mini_backend.h` | 内部可移植层总头（非对外 API） |
 | `core/src/mini_backend_{bare,mini_os,freertos,rtthread}.c` | 四后端 |
 | `bh/work_queue.{c,h}` | VIRQ |
-| `system/` | init、wdt、safe_state（系统层，纯 C） |
+| `system/` | init、safe_state、`flash_bridge`（log/ota 走 `vfs-flash` ioctl 转发，纯 C） |
 | `lib/sys_cmd/` | 独立 C++ 命令分发小库子模块（`CONFIG_SYS_CMD`，默认关） |
 | `time_slice/task/xtask*.{c,h}` | 裸机调度（协调式 `xtask_coop.c` / 抢占式 `xtask_preempt.c` / 共用 `xtask.h`） |
 
@@ -97,18 +97,17 @@
 
 ## net/（网络协议栈胶水）
 
-> 大部分子目录已 gitignore，仅提交 MQTT / TCP / 传输层适配 / PPP 网卡 / USB 网卡。
-
 | 路径 | 说明 |
 | :--- | :--- |
-| `port/mqtt/mqtt_client.{c,h}` | coreMQTT v5 薄包装，`NET_*` 错误码 |
-| `port/mqtt/core_mqtt_config.h` | coreMQTT 配置头 |
-| `port/tcp/tcp_client.{c,h}` | TCP 客户端（FIFO + 异步发送 + 连接状态机） |
-| `port/tcp/tcp_server.{c,h}` | TCP 服务端 |
-| `port/transport_glue/transport_glue.{c,h}` | `network_transport_*` 适配层，桥接 tcp_client 与 coreMQTT `int32_t` 签名 |
-| `port/net_error.h` | `NET_OK` / `NET_ERR_*` 错误码体系 |
+| `port/ethif/ethif.{c,h}` | 片内以太网 lwIP netif 适配（`net -> vfs/eth -> hal_eth`） |
 | `port/pppif/pppif.{c,h}` | PPP 网卡 lwIP netif 适配 |
 | `port/usb/usbethif.{c,h}` | TinyUSB CDC-NCM/RNDIS 网卡 lwIP netif 适配 |
+| `port/tcp/tcp_client.{c,h}` · `tcp_server.{c,h}` | TCP 客户端/服务端 |
+| `port/tls/tls_client.{c,h}` | mbedTLS `altcp_tls` 通道（优先接 `hal_rng_read`） |
+| `port/http/` · `port/https/` | coreHTTP v3 明文/加密客户端 |
+| `port/mqtt/` · `port/mqtts/` · `port/mqtt_broker/` | coreMQTT v5 客户端/MQTTS/轻量 Broker |
+| `port/transport_glue/transport_glue.{c,h}` | `network_transport_*` 适配层 |
+| `port/net_error.h` | `NET_OK` / `NET_ERR_*` 错误码体系 |
 
 ---
 

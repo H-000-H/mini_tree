@@ -19,6 +19,7 @@ set(BOARD_COMPONENT_SRC
     ${CMAKE_CURRENT_SOURCE_DIR}/src/hal_can_stm32h7.c
     ${CMAKE_CURRENT_SOURCE_DIR}/src/hal_iwdg_stm32h7.c
     ${CMAKE_CURRENT_SOURCE_DIR}/src/hal_rtc_stm32h7.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/hal_eth_stm32h7.c
 )
 
 set(BOARD_COMPONENT_INC

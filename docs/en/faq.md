@@ -41,9 +41,9 @@ ETL has been removed from the build. There is no `MINI_TREE_ETL_*` option and no
 
 The platform strong symbols are not linked in, so the middleware weak empty implementations are still used. Check the target source list and link order.
 
-### `ERR_PTR` / linking fails on `ERR_SECTION_BASE`
+### Does `ERR_PTR` still need `error_symbols.ld`?
 
-Merge `error_symbols.ld` or have the platform provide an equivalent `PROVIDE(ERR_SECTION_BASE=…)`.
+No. `core/include/status.h` now defines `#define ERR_BASE ((uintptr_t)(-(intptr_t)4096))` at compile time (overridable via `#define ERR_BASE`). Both `error_symbols.ld` and `ERR_SECTION_BASE` have been removed, so no extra `-T` linker script is required.
 
 ---
 

@@ -127,7 +127,7 @@ static mt_err_t vfs_can_priv_parse_dts(struct device *pdev, struct hal_can_bus_c
 	return MINI_OK;
 }
 
-static mt_err_t vfs_can_priv_probe(struct device *pdev)
+MINI_WEAK mt_err_t vfs_can_priv_probe(struct device *pdev)
 {
 	struct vfs_can_priv *priv;
 	int		     pool_idx;
@@ -169,7 +169,7 @@ err_pool:
 	return ret;
 }
 
-static mt_err_t vfs_can_priv_remove(struct device *pdev)
+MINI_WEAK mt_err_t vfs_can_priv_remove(struct device *pdev)
 {
 	struct vfs_can_priv  *priv;
 	struct dev_lifecycle *lc;
@@ -506,7 +506,7 @@ static const struct file_operations can_vfs_fops = {
 	.ioctl = can_vfs_ioctl,
 };
 
-static mt_err_t can_vfs_probe(struct device *pdev)
+MINI_WEAK mt_err_t can_vfs_probe(struct device *pdev)
 {
 	struct can_vfs_client *priv;
 	struct can_bus_client *bus_cli = NULL;
@@ -550,7 +550,7 @@ err_pool:
 	return ret;
 }
 
-static mt_err_t can_vfs_remove(struct device *pdev)
+MINI_WEAK mt_err_t can_vfs_remove(struct device *pdev)
 {
 	struct can_vfs_client *priv;
 	struct dev_lifecycle  *lc;
@@ -580,5 +580,5 @@ static mt_err_t can_vfs_remove(struct device *pdev)
 	return MINI_OK;
 }
 
-DRIVER_REGISTER(can_host, "mt-can-host", vfs_can_priv_probe, vfs_can_priv_remove)
-DRIVER_REGISTER(can_vfs_client, "mt-can-client", can_vfs_probe, can_vfs_remove)
+DRIVER_REGISTER_WEAK(can_host, "mt-can-host", vfs_can_priv_probe, vfs_can_priv_remove)
+DRIVER_REGISTER_WEAK(can_vfs_client, "mt-can-client", can_vfs_probe, can_vfs_remove)

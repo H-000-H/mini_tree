@@ -1,0 +1,16 @@
+/dts-v1/;
+
+/* 取消注释并指向你的芯片 dtsi: */
+/* #include "soc.dtsi" */
+
+/ {
+	compatible = "vendor,board-name";
+	#address-cells = <1>;
+	#size-cells = <0>;
+
+	chosen {
+		tick-rate = <1000>;
+		/* RISC-V 未覆盖 arch_tick_init 时取消注释并指向定时器节点: */
+		/* scheduler-tim = &tim0; */
+	};
+};

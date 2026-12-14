@@ -9,6 +9,7 @@
 #define BOARD_DRIVER_H
 
 #include "board_config.h"
+#include "compiler_compat.h"
 #include "dev_lifecycle.h"
 #include "device.h"
 
@@ -37,6 +38,17 @@ void board_safety_register_shutdown(safety_shutdown_fn_t fn);
 	mt_err_t board_driver_remove_##name(struct device *pdev) \
 	{                                                        \
 		return remove_fn(pdev);                          \
+	}
+
+/* 弱注册: 供内置 VFS/默认驱动使用，上层同名 DRIVER_REGISTER 或同 compat 强注册可覆盖 */
+#define DRIVER_REGISTER_WEAK(name, compat, probe_fn, remove_fn)            \
+	MINI_WEAK mt_err_t board_driver_probe_##name(struct device *pdev)  \
+	{                                                                  \
+		return probe_fn(pdev);                                     \
+	}                                                                  \
+	MINI_WEAK mt_err_t board_driver_remove_##name(struct device *pdev) \
+	{                                                                  \
+		return remove_fn(pdev);                                    \
 	}
 
 #ifdef __cplusplus

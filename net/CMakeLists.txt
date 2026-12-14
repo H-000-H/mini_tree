@@ -5,6 +5,7 @@ include("${MINI_TREE_ROOT}/cmake/coremqtt.cmake")
 
 file(GLOB MINI_TREE_NET_PORT_SRCS
     port/*.c
+    port/ethif/*.c
     port/pppif/*.c
     port/tcp/*.c
     port/transport_glue/*.c)
@@ -50,9 +51,13 @@ target_include_directories(mini_tree_net PUBLIC
     "${CMAKE_CURRENT_SOURCE_DIR}"
     "${CMAKE_CURRENT_SOURCE_DIR}/port"
     "${MINI_TREE_ROOT}/core/include"
+    "${MINI_TREE_ROOT}/arch/include"
     "${MINI_TREE_ROOT}/mini-log/inc"
     "${MINI_TREE_ROOT}/algorithm/buffer"
     "${MINI_TREE_ROOT}/board/include"
+    "${MINI_TREE_ROOT}/board/define/vfs"
+    "${MINI_TREE_ROOT}/hal/eth"
+    "${MINI_TREE_ROOT}/vfs/eth"
     "${MINI_TREE_ROOT}/hal/gpio"
     "${MINI_TREE_ROOT}/system/include"
     "${MINI_TREE_ROOT}/time_slice/task"

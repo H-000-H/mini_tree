@@ -1,11 +1,11 @@
 # Known Issues Summary
 
-> Open / worked-around design and implementation issues in the middleware. Fix progress: [todolist.md](todolist.md); planning: [roadmap.md](roadmap.md). Severity: High / Medium / Low.
+> Open / worked-around design and implementation issues in the middleware. Fix progress & planning: [roadmap.md](roadmap.md). Severity: High / Medium / Low.
 
 | Item | Content |
 | :--- | :--- |
 | **Audience** | Risk assessment / picking up a fix |
-| **Related** | [todolist.md](todolist.md) · [roadmap.md](roadmap.md) · [faq.md](faq.md) |
+| **Related** | [roadmap.md](roadmap.md) · [faq.md](faq.md) |
 
 ---
 
@@ -109,4 +109,4 @@ The five issues surfaced **one after another**: each fix revealed the next. All 
 
 ## Related Docs
 
-- [todolist.md](todolist.md) · [roadmap.md](roadmap.md) · [faq.md](faq.md)
+- [roadmap.md](roadmap.md) · [faq.md](faq.md)

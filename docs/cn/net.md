@@ -47,7 +47,7 @@
                    │ lwIP pcb
 ┌──────────────────▼───────────────────────┐
 │ 网卡层                                    │
-│   pppif（PPP）/ usbethif（TinyUSB CDC）   │
+│   ethif (ETH) / pppif / usbethif (USB)    │
 └──────────────────────────────────────────┘
 ```
 
@@ -57,7 +57,9 @@
 
 ## 2. 文件清单
 
-> 大部分子目录已 gitignore，仅提交以下文件。
+> 已全量纳入主仓库管理（含基础链路与 TLS/HTTP/HTTPS/MQTTS/Broker 扩展）：
+
+- 网卡适配：`port/ethif/ethif.{c,h}`（片内 MAC/PHY，经 `vfs/eth`）、`port/pppif/pppif.{c,h}`、`port/usb/usbethif.{c,h}`。
 
 | 路径 | 说明 |
 | :--- | :--- |
@@ -159,6 +161,18 @@
 | `NET_*` 错误码独立于 lwIP `err_t` | 上层协议与底层网络栈解耦，换后端（如 altcp_tls）不影响业务 |
 | 加密通道不走 transport_glue | mqtts / https 由各自包装层直接基于 lwIP `altcp_tls` 封装，保持传输层纯粹 |
 | 标识符全名化 | `mqtt_context`、`network_context`、`body_length`，禁止缩写 |
+
+---
+
+## 7. 扩展网络模块（TLS / HTTP / HTTPS / MQTTS / MQTT Broker）
+
+网络层除基础 TCP / PPP / USB 网卡 / MQTT 客户端外，还提供以下扩展模块（配置项均已纳入主配置，构建脚本由 `net/CMakeLists.txt` 统一接入）：
+
+- **TLS 客户端通道 (`net/port/tls/tls_client.c`)**：基于 lwIP `altcp_tls`（mbedTLS 后端），静态 RX/TX 缓冲，`mbedtls_hardware_poll()` 为弱符号占位置换、`MBEDTLS_PLATFORM_TIME_ALT` 接 `mini_time_ms()/1000`。
+- **HTTP / HTTPS 客户端 (`net/port/http/http_client.c`, `net/port/https/https_client.c`)**：coreHTTP v3 薄包装，支持 keep-alive；明文走 `transport_glue`，HTTPS 直连 `tls_client`。
+- **MQTT-S 客户端 (`net/port/mqtts/mqtts_client.c`)**：coreMQTT v5 + `tls_client_context` 直连 `altcp_tls`，复用 `port/mqtt/core_mqtt_config.h`。
+- **MQTT Broker (`net/port/mqtt_broker/mqtt_broker.c`)**：基于 `tcp_server` 会话表的轻量明文 Broker（支持 3.1.1 / 5.0、QoS 0/1、`+`/`#` 通配符）。
+- **上板须知**：量产须强覆盖 `mbedtls_hardware_poll()` 硬件 RNG；调试无 RTC 时证书 CA 可传 `NULL`；公网证书链需保证 `CONFIG_TLS_CONTENT_LEN`（默认 2048）与 `TCP_WND >= 本值`。
 
 ---
 

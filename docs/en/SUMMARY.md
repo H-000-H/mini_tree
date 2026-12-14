@@ -71,8 +71,7 @@ Key terms kept verbatim: `Device Tree (DTS/DTSI)`, `DRIVER_REGISTER`, `dtc-lite`
 | Document | English Title / Key Points | Priority | Links |
 | :--- | :--- | :---: | :--- |
 | `file_index.md` | Source navigation (directory → module map) | P1 | [en](file_index.md) |
-| `roadmap.md` | Roadmap | P2 | [en](roadmap.md) |
-| `todolist.md` | TODO list | P2 | [en](todolist.md) |
+| `roadmap.md` | Roadmap & todo list | P2 | [en](roadmap.md) |
 | `tools_guide.md` | `dtc-lite` / `genconfig` / `menuconfig` / `gen_compile_db` usage; `dtc-lite` supports `-I`/`-D` | **P0** (toolchain) | [en](tools_guide.md) |
 | `board_linux_vs_device_model.md` | generic: mini_tree device model vs Linux comparison | P2 | [en](board_linux_vs_device_model.md) |
 
@@ -82,7 +81,7 @@ Key terms kept verbatim: `Device Tree (DTS/DTSI)`, `DRIVER_REGISTER`, `dtc-lite`
 
 - **P0 (Must-read)**: `getting_started.md` · `architecture.md` · `ecosystem.md` · `device_tree_porting.md` · `driver_guide.md` · `service_spec.md` · `coding_style.md` · `fast_path.md` · `tools_guide.md`
 - **P1 (As-needed)**: `patterns.md` · `peripherals.md` · `usb_tusb_port.md` · `lib/mini-os/docs/mini-os.md` · `backend_switching.md` · `app_cpp_guide.md` · `runtime_services.md` · `debug_monitor.md` · `design_decisions.md` · `file_index.md`
-- **P2 (Deep-dive)**: `usage.md` · `faq.md` · `amp.md` · `can_hook.md` · `memory_footprint.md` · `api_compatibility.md` · `keil_integration.md` · `references.md` · `problem_summary.md` · `roadmap.md` · `todolist.md` · `board_linux_vs_device_model.md`
+- **P2 (Deep-dive)**: `usage.md` · `faq.md` · `amp.md` · `can_hook.md` · `memory_footprint.md` · `api_compatibility.md` · `keil_integration.md` · `references.md` · `problem_summary.md` · `roadmap.md` · `board_linux_vs_device_model.md`
 
 ---
 
@@ -93,7 +92,7 @@ Key terms kept verbatim: `Device Tree (DTS/DTSI)`, `DRIVER_REGISTER`, `dtc-lite`
 | Product drivers | 39, in `drivers/<chip>/{include,src}`, GLOB-scanned |
 | OS backends | bare-metal (default, `XTASK_COOP`) / `LIB mini-os` / `LIB freertos` / `LIB rt-thread` / `LIB rt-nano` |
 | Targets | Cortex-M0/M0+/M3/M4F/M7 · RISC-V 32-bit · dual-core AMP |
-| Peripheral coverage | Bus-based 6 (SPI/I2C/I2S/UART/CAN/USB) · Bus-less 7 (GPIO/ADC/DAC/TIM/RTC/IWDG/WWDG) · HAL-Only: AMP/Storage/Platform Safety/**SDIO (reserved)** |
+| Peripheral coverage | Bus-based 6 (SPI/I2C/I2S/UART/CAN/USB) · Bus-less VFS 10 (GPIO/ADC/DAC/OPA/TIM/RTC/IWDG/WWDG/FLASH/ETH) · HAL-Only: AMP/RNG/CRC/Platform Safety/**SDIO (reserved)** |
 | Error codes | `MINI_OK=0`; `MINI_ERR_*` (full name, see `status.h`); `device_find` failure returns `ERR_PTR` not `NULL` |
 | Build | CMake ≥ 3.16; dtc-lite has no third-party deps; bundled `kconfiglib` 14.1.0; magic numbers injected as `-D` at configure time; no third-party C++ library |
 

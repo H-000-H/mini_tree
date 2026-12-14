@@ -28,3 +28,15 @@ spiClient: Mocks.DummySPISlave @ spi4
 /* i2c1 上挂一个回显从机（地址 0x50）：写进去什么，读回来就是什么，
  * 用来验证真正的主从事务，而不是只看寄存器时序。 */
 i2cEcho: Mocks.EchoI2CDevice @ i2c1 0x50
+
+/* 片内以太网 PHY (MDIO addr 0, 100BASE-TX 全双工链路就绪) */
+ethPhy: Network.EthernetPhysicalLayer @ ethernet 0
+    BasicControl: 0x3100
+    BasicStatus: 0x782D
+    Id1: 0x0007
+    Id2: 0xC130
+    AutoNegotiationAdvertisement: 0x01E1
+    AutoNegotiationLinkPartnerBasePageAbility: 0x0001
+    AutoNegotiationExpansion: 0x0064
+    AutoNegotiationNextPageTransmit: 0x2001
+    VendorSpecific15: 0x1058

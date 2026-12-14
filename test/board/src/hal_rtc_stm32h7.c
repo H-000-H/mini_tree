@@ -147,7 +147,7 @@ static void rtc_clock_setup(const struct hal_rtc_config *cfg)
 {
 	uint32_t sel = BDCR_RTCSEL_LSI;
 	uint32_t guard;
-
+	uint32_t delay;
 	mini_reg_set_bits(PWR_BASE + PWR_DBPCR, PWR_DBP);
 
 	if (cfg->clk_source == 1u) {

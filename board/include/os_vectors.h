@@ -55,7 +55,7 @@ extern void SysTick_Handler(void); /* 由 mini_backend_rtthread.c 提供 */
 #define MINI_OS_VEC_SYSTICK SysTick_Handler
 
 #else
-extern void SysTick_Handler(void); /* 由 hal_systick.c 提供, 供裸机 xtask 时基使用 */
+extern void SysTick_Handler(void); /* 由 arch/arm/cortex-m/arch_tick.c 提供 (weak), 供裸机 xtask 时基使用 */
 #define MINI_OS_VEC_SVC MINI_OS_VEC_NONE
 #define MINI_OS_VEC_PENDSV MINI_OS_VEC_NONE
 #define MINI_OS_VEC_SYSTICK SysTick_Handler

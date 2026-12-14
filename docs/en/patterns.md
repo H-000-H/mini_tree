@@ -142,11 +142,11 @@ On the bare-metal backend (`CONFIG_OS_BARE`), the whole system has exactly one t
   → xscheduler_start(): device_open → get hal_tim_device → register VIRQ(tim,0)
   → scheduler_tim_isr_top(): clear update flag + x_scheduler_tick(+tick_delay)   ← ISR only, nothing else
 
-② No chosen → SysTick by default (Cortex-M architecture standard, zero-config)
-  → hal_systick_init(DTC_GEN_TICK_RATE_HZ) configures SysTick (frequency via DTS, base hard-coded)
-  → SysTick_Handler → hal_systick_irq_handler() + x_scheduler_tick(+tick_delay)  ← ISR only, nothing else
+② No chosen → `arch_tick` by default (Cortex-M uses SysTick, zero-config)
+  → arch_tick_init(DTC_GEN_TICK_RATE_HZ) configures the tick source (frequency via DTS)
+  → SysTick_Handler / tick ISR → arch_tick_irq_handler() + x_scheduler_tick(+tick_delay)  ← ISR only, nothing else
 
-Non-ARM (RISC-V) has no SysTick; hal_systick_init returns NOTSUPP, so RISC-V boards must set chosen in DTS.
+Non-ARM (RISC-V) defaults to `arch_tick_stub.c` returning NOTSUPP, so RISC-V boards must set chosen in DTS or strong-override `arch_tick_init`.
 → mini_time_ms() reads scheduler.tick_count directly                 ← one global clock
 ```
 

@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+import re
 from typing import Dict, List, Optional, Set, Tuple
 
 from .compiler import DTSCompiler
@@ -534,13 +535,55 @@ class CGenerator:
         lines.append('')
         self._write_if_changed(path, '\n'.join(lines))
 
-        # 同目录下可能存在多文件拆分的驱动实现 (如 st7789_cs.c + st7789_core.c), 统一纳入编译集
+        # 同目录下可能存在多文件拆分的驱动实现 (如 st7789_cs.c + st7789_core.c), 统一纳入编译集；
+        # 并沿 #include "..." 递归收集依赖到的内置 vfs/* 与 bus/* 源码 (使强弱/改名/外设驱动自动闭环)
         expanded_driver_srcs: Set[str] = set()
+        scan_queue: List[Path] = []
+        scanned_files: Set[Path] = set()
         for s in used_driver_srcs:
-            src = Path(s)
-            expanded_driver_srcs.add(src.as_posix())
+            src = Path(s).resolve()
+            if src.suffix in ('.c', '.cc', '.cpp'):
+                expanded_driver_srcs.add(src.as_posix())
+            scan_queue.append(src)
             for sibling in sorted(src.parent.glob('*.c')):
-                expanded_driver_srcs.add(sibling.as_posix())
+                sib_res = sibling.resolve()
+                expanded_driver_srcs.add(sib_res.as_posix())
+                scan_queue.append(sib_res)
+            for sibling_h in sorted(src.parent.glob('*.h')):
+                scan_queue.append(sibling_h.resolve())
+
+        mini_tree_root = Path(__file__).resolve().parents[3]
+        vfs_bus_hdr_dirs: Dict[str, Path] = {}
+        for sub in ('vfs', 'bus'):
+            sub_dir = mini_tree_root / sub
+            if sub_dir.is_dir():
+                for hdr in sub_dir.glob('*/*.h'):
+                    vfs_bus_hdr_dirs[hdr.name] = hdr.parent.resolve()
+
+        inc_re = re.compile(r'^\s*#\s*include\s*"([^"]+)"', re.MULTILINE)
+        while scan_queue:
+            cur = scan_queue.pop()
+            if cur in scanned_files or not cur.is_file():
+                continue
+            scanned_files.add(cur)
+            try:
+                text = cur.read_text(encoding='utf-8', errors='ignore')
+            except OSError:
+                continue
+            for m in inc_re.finditer(text):
+                inc_name = Path(m.group(1)).name
+                target_dir = vfs_bus_hdr_dirs.get(inc_name)
+                if not target_dir:
+                    continue
+                for c_file in sorted(target_dir.glob('*.c')):
+                    c_res = c_file.resolve()
+                    expanded_driver_srcs.add(c_res.as_posix())
+                    if c_res not in scanned_files:
+                        scan_queue.append(c_res)
+                for h_file in sorted(target_dir.glob('*.h')):
+                    h_res = h_file.resolve()
+                    if h_res not in scanned_files:
+                        scan_queue.append(h_res)
 
         used_path = self.output_dir / 'dt_used_drivers.txt'
         used_lines = sorted(expanded_driver_srcs)

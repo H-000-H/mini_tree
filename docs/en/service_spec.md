@@ -13,7 +13,7 @@
 ## Contents
 
 1. [Allowed Dependencies](#1-allowed-dependencies)
-2. [Forbidden Dependencies](#2-forbidden-dependencies)
+2. [Discouraged Dependencies](#2-discouraged-dependencies)
 3. [I/O & Error Handling](#3-io-error-handling)
 4. [Tasks & Synchronization](#4-tasks-synchronization)
 5. [Boot Order](#5-boot-order)
@@ -35,9 +35,9 @@
 
 ---
 
-## 2. Forbidden Dependencies
+## 2. Discouraged Dependencies
 
-| Forbidden | Why |
+| Discouraged | Why |
 | :--- | :--- |
 | `hal_*.h` (in business code) | breaks layering; go through device/vfs |
 | `FreeRTOS.h` / `rtthread.h` (in business code) | **recommended** to use native kernel APIs directly (not forced); `mini_backend.h` is only an optional convenience for in-tree code |

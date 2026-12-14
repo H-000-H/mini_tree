@@ -48,7 +48,7 @@
                    │ lwIP pcb
 ┌──────────────────▼───────────────────────┐
 │ NIC layer                                │
-│   pppif (PPP) / usbethif (TinyUSB CDC)  │
+│   ethif (ETH) / pppif / usbethif (USB)   │
 └──────────────────────────────────────────┘
 ```
 
@@ -57,6 +57,8 @@ Call convention: upper protocol (mqtt_client) → transport adapter (transport_g
 ---
 
 ## 2. File Listing
+
+- NIC adapters: `port/ethif/ethif.{c,h}` (on-chip MAC/PHY via `vfs/eth`), `port/pppif/pppif.{c,h}`, `port/usb/usbethif.{c,h}`.
 
 > Most subdirectories are gitignored; only the following files are committed.
 

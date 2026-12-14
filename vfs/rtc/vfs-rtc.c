@@ -304,7 +304,7 @@ static mt_err_t vfs_rtc_parse_dts(struct device *pdev, struct hal_rtc_config *cf
  * @param[in] pdev 设备对象指针
  * @return 成功返回 MINI_OK, 失败返回负数错误码
  */
-static mt_err_t vfs_rtc_probe(struct device *pdev)
+MINI_WEAK mt_err_t vfs_rtc_probe(struct device *pdev)
 {
 	struct vfs_rtc_priv *priv;
 	int		     idx, ret;
@@ -347,7 +347,7 @@ err:
  * @param[in] pdev 设备对象指针
  * @return 成功返回 MINI_OK, 失败返回负数错误码
  */
-static mt_err_t vfs_rtc_remove(struct device *pdev)
+MINI_WEAK mt_err_t vfs_rtc_remove(struct device *pdev)
 {
 	struct vfs_rtc_priv  *priv;
 	struct dev_lifecycle *lc;
@@ -375,4 +375,4 @@ static mt_err_t vfs_rtc_remove(struct device *pdev)
 	return MINI_OK;
 }
 
-DRIVER_REGISTER(vfs_rtc, "mt-rtc", vfs_rtc_probe, vfs_rtc_remove)
+DRIVER_REGISTER_WEAK(vfs_rtc, "mt-rtc", vfs_rtc_probe, vfs_rtc_remove)

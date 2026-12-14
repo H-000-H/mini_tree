@@ -393,14 +393,15 @@ mini_tree_register(
 
 | 平台 | DTS 是否配 `chosen { scheduler-tim = &timN; }` | 结果 |
 | :--- | :--- | :--- |
-| Cortex-M | 未配 | **默认 SysTick**（`hal/systick`，架构标准件，零配置开箱即用） |
+| Cortex-M | 未配 | **默认 `arch_tick`（`arch/arm/cortex-m/arch_tick.c`）**，使用内核 SysTick（架构标准件，零配置开箱即用） |
 | Cortex-M | 已配 | **chosen TIM 显式覆盖**（`CHOSEN_SCHEDULER_TIM` 编译期判定，可用通用 TIM 换出 SysTick） |
-| RISC-V | **必配** | chosen TIM（mtime / SoC 定时器走普通 `tim` 节点），SysTick 路径编译剔除 |
+| RISC-V / 其它 | 未配 | **默认 `arch_tick_stub.c` 返回 `MINI_ERR_NOTSUPP`**；若板级强覆盖 `arch_tick_init/deinit`（如接入 64 位 SysTick / `mtime`），则走板级节拍源 |
+| RISC-V / 其它 | 已配 | **chosen TIM**（SoC 定时器走普通 `tim` 节点） |
 
-> **频率走 DTS**：SysTick 的 tick 频率取自 `/chosen` 的 `tick-rate`（`DTC_GEN_TICK_RATE_HZ`），CPU 主频取自 `/cpus/cpu@0` 的 `clock-frequency`（`DTC_GEN_CPU_CLOCK_HZ`）；`hal_systick` 仅写死寄存器基址（`HAL_SYSTICK_BASE`，默认 `0xE000E010`，可覆盖），不写死任何频率。RISC-V 板必须显式在 DTS 配 `scheduler-tim`，否则 `hal_systick_init` 返回 `MINI_ERR_NOTSUPP`，
+> **频率走 DTS**：`arch_tick` 默认 SysTick 路径的 tick 频率取自 `/chosen` `tick-rate`（`DTC_GEN_TICK_RATE_HZ`），CPU 主频取自 `/cpus/cpu@0` `clock-frequency`（`DTC_GEN_CPU_CLOCK_HZ`）。未强覆盖 `arch_tick_init` 的 RISC-V 板必须在 DTS 配 `scheduler-tim`，否则 `arch_tick_init` 返回 `MINI_ERR_NOTSUPP`，
 `xscheduler_start()` 会把该错误码返回给调用方（此时调度器没有 tick 源，任务不会运行）。
 
-#### 9.2.1 SysTick 的 DTS 配置（无 VFS 层，靠 dtc-lite 宏注入）
+#### 9.2.1 `arch_tick` / SysTick 的 DTS 配置（无 VFS 层，靠 dtc-lite 宏注入）
 
 `dtc-lite` 从非设备节点读属性生成宏到 `dt_config_gen.h`（不走 VFS，理由见 §9.2.3）。在你的 `<soc>.dtsi`（`DTSI` 注册指向）里：
 
@@ -439,10 +440,10 @@ mini_tree_register(
 
 #### 9.2.2 ESP 特殊：不需要配置 cpus / 主频
 
-**ESP 全系不需要填 `cpus` / `clock-frequency`，SysTick 整层不参与**，三重复合保证：
+**ESP 全系不需要填 `cpus` / `clock-frequency`，`arch_tick` 仅编入空桩**：
 
-1. **`hal_systick.c` 不在 ESP 编译列表**：`cmake/esp_idf.cmake` 的 `HAL_SRCS` 独立，不编 `hal_systick.c`。
-2. **ESP 强制 `CONFIG_OS_FREERTOS`**（对接 IDF 内核），`xtask_coop/preempt` 不编译，无人调用 `hal_systick_init`；tick 归 **IDF 的 SYSTIMER + FreeRTOS**（`CONFIG_FREERTOS_HZ`）。
+1. **ESP 编入 `arch_tick_stub.c`**：`cmake/esp_idf.cmake` 不编入 Cortex-M SysTick 实现。
+2. **ESP 强制 `CONFIG_OS_FREERTOS`**（对接 IDF 内核），`xtask_coop/preempt` 不编译，无人调用 `arch_tick_init`；tick 归 **IDF 的 SYSTIMER + FreeRTOS**（`CONFIG_FREERTOS_HZ`）。
 3. **ESP 默认板 DTS 无 `cpus`** → dtc-lite 走兜底，不生成 `#error`，编译照常通过。
 
 > ESP 板工程若**显式写了 `cpus/cpu@0` 且 `clock-frequency = <0>`**，会触发 `#error`——但 ESP 正常不应写 cpus（走 IDF 时钟树），保留该约束可拦截复制占位模板漏改的错误。
@@ -451,14 +452,14 @@ mini_tree_register(
 
 VFS 层是给 **DTS 设备节点**服务的（probe、open/close、`get_hal_dev`、ioctl）。SysTick **不是设备节点**，故不走 VFS，理由：
 
-| 维度 | 通用 TIM（走 VFS） | SysTick（不走 VFS） |
+| 维度 | 通用 TIM（走 VFS） | `arch_tick`（不走 VFS） |
 | :--- | :--- | :--- |
 | DTS 角色 | 设备节点（`tim@...` + compatible + probe） | **非设备节点**：无 compatible、不在总线、无寄存器表 |
 | 配置来源 | 节点属性，经 `device_get_prop_*` 拉取 | DTS **宏**注入（`DTC_GEN_TICK_RATE_HZ` / `DTC_GEN_CPU_CLOCK_HZ`），调度器直接消费 |
-| 操作面 | open/close/ioctl 一整套 | 只有 `init / deinit / irq_handler` 三个 |
-| 中断路由 | NVIC + `interrupt_hw_enable` + VIRQ dispatch | **内核异常（异常 15）**，`SysTick_Handler`(weak) → `hal_systick_irq_handler`(强) 直连 |
+| 操作面 | open/close/ioctl 一整套 | 只有 `arch_tick_init / deinit / irq_handler` 三个 |
+| 中断路由 | NVIC/PFIC + `interrupt_hw_enable` + VIRQ dispatch | 板级/内核异常直接调用 `arch_tick_irq_handler()`（weak 钩子由调度器强覆盖） |
 
-结论：SysTick 是架构标准件、操作极简、中断是内核异常，硬塞进 VFS 设备模型要造假节点 + `vfs-systick` 驱动 + dtc-lite 支持，纯增复杂度。**调度器直连 `hal_systick_*`** 反而最贴"配置走 DTS 宏、操作走 HAL 直投"的分层。`hal_systick` 与通用 TIM 是两条独立路径，各司其职。
+结论：`arch_tick` 抽象极简、可由 Cortex-M SysTick 或板级任意定时器强覆盖实现，硬塞进 VFS 设备模型纯增复杂度。**调度器直连 `arch_tick_*`** 最贴"配置走 DTS 宏、接口直连调度器"的分层。`arch_tick` 与 `CHOSEN_SCHEDULER_TIM` 是两条互补路径，各司其职。
 
 ### 9.3 板级入口 —— C 版（`main.c`）
 
@@ -696,7 +697,7 @@ void App_Led_register(void)
 2. **dtc-lite**：编译期自动跑；检查生成 `<build>/generated/board/mini_tree/board_nodes.h` 里出现 `DEV_ID_bmp280`，`dt_config_gen.h` 里 `DTC_GEN_COUNT_MT_BMP280 >= 1`。
 3. **编译**：编 `mini_tree` 静态库，确认 `board_driver_probe_bmp280` 被收录、无未定义符号（`board_dev_get` 来自生成的 `board_devtable.c`）。
 4. **运行**：`board_driver_probe_all()` 在启动早期遍历，日志应打出 `bmp280 probed @0x76 on i2c0`。
-5. **链接**：接平台链接脚本，确认含 `ERR_SECTION_BASE`（见 memory_footprint.md §1）。
+5. **链接**：接平台链接脚本即可（`ERR_BASE` 已内置于 `status.h`，无需额外链接脚本）。
 
 ---
 
@@ -716,12 +717,51 @@ void App_Led_register(void)
 
 ---
 
-## 12. 相关文档
+## 12. Weak 符号移植导图
 
+`mini-tree` 内部所有需要或允许板级强符号覆盖的接口均标注了 `MINI_WEAK`（注意：板级强实现必须放进 `OBJECT` 库或直接编进可执行目标，否则静态库中的弱符号不会被覆盖）。
+
+```text
+mini-tree weak 分布总览
+├── 1. arch/ 架构原语与节拍源 (按 Kconfig PLATFORM 自动选编)
+│   ├── arch/arm/cortex-m/arch_asm.S + arch_tick.c   (M0/M3/M4/M7/M33)
+│   ├── arch/riscv/arch_asm.S + stub/arch_tick_stub.c (RISC-V)
+│   ├── arch/esp/arch_esp.c + stub/arch_tick_stub.c  (ESP-IDF)
+│   └── arch/stub/arch_stub.c + arch_tick_stub.c     (Host / 未适配架构)
+│       ├── arch_irq_save / restore / disable / enable / in_isr / wfi / nop
+│       ├── arch_tick_init / deinit      ← 板级自建节拍源时强覆盖 (RISC-V 可覆盖或走 chosen TIM)
+│       └── arch_tick_irq_handler        ← 调度器强覆盖 (板级不要覆盖, 只需在节拍 ISR 里调用它)
+│
+├── 2. hal/ 外设与系统硬件直投层 (所有函数均为 MINI_WEAK, 未实现返回 MINI_ERR_NOTSUPP)
+│   ├── 外设 HAL (直接复制对应 hal/<mod>/hal_<mod>.c 为板级强实现, 见各函数 @note 平台内部约定):
+│   │   ├── hal_gpio.c  / hal_uart.c / hal_spi.c / hal_i2c.c / hal_can.c
+│   │   ├── hal_adc.c   / hal_dac.c  / hal_tim.c / hal_i2s.c / hal_rtc.c
+│   │   ├── hal_flash.c / hal_iwdg.c / hal_wwdg.c / hal_usb.c
+│   │   └── hal_can.c 额外含 VFS 协议钩子: can_hook_on_open / pre_tx / post_tx / filter_match / on_rx / on_err
+│   ├── hal_iwdg_boot* (hal_iwdg.c)      ← 启动期看门狗默认封装, 依赖 hal_iwdg_init/start/feed
+│   ├── hal_amp.c                        ← 多核与控制器 IRQ: hal_cpu_* + hal_is_in_isr + hal_irq_enable/disable/priority
+│   │                                       (RISC-V PFIC/PLIC 须强覆盖 hal_irq_* 与 hal_is_in_isr)
+│   └── hal_platform_safety.c            ← 安全停机钩子: hal_platform_critical_hardware_lock / hal_pwm_force_stop_all / nmi_emergency_stamp
+│
+└── 3. core/ 与系统钩子
+    ├── mini_backend_rtthread.c: rt_hw_board_init / board_systick_start
+    └── mini_backend_mini_os.c:  mini_tree_platform_mismatch
+```
+
+> **移植检查清单**：
+> 1. **新建芯片移植**：只需按板子用到的外设，复制 `hal/<mod>/hal_<mod>.c` 到工程的 `OBJECT` 库中实现强符号；每个函数顶部已有 `@note 平台内部约定`（写明了“应做 / 不应做”）。
+> 2. **RISC-V 芯片（如 CH32V307）**：`arch/riscv/arch_asm.S` 已提供 `mstatus.MIE` 临界区与 `wfi`/`nop`；板级需在强实现中覆盖 `hal_irq_enable/disable/set_priority/get_priority`（对接 PFIC/PLIC）及 `hal_is_in_isr()`；调度器节拍走 `chosen { scheduler-tim }` 或强覆盖 `arch_tick_init`。
+
+---
+
+## 13. 相关文档
+
+- [../../porting/README.md](../../porting/README.md) — 板级移植总入口（集中索引所有外部需修改/复制的模板位置）
+- [../../porting/CHECKLIST.md](../../porting/CHECKLIST.md) — 芯片移植 Markdown 清单（按分类逐项勾选）
 - [driver_guide.md](driver_guide.md) — 驱动编写规范（probe/remove、dev_lifecycle、fops）
 - [architecture.md](architecture.md) — 分层与启动时序
 - [getting_started.md](getting_started.md) — 构建与集成
-- [memory_footprint.md](memory_footprint.md) — 内存/flash 基准（含 `ERR_SECTION_BASE` 说明）
+- [memory_footprint.md](memory_footprint.md) — 内存/flash 基准与裁剪开关
 
 > 本文合并了原 `board_devicetree.md`（设备树机制概要）与 `porting_guide.md`（移植总步骤），相关内容已并入上文各节。
 

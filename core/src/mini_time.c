@@ -80,6 +80,8 @@ void mini_delay_ms(uint32_t ms)
 		return; /* 中断中不能阻塞 */
 	vTaskDelay(pdMS_TO_TICKS(ms));
 #elif defined(CONFIG_OS_RTTHREAD)
+	if (hal_is_in_isr())
+		return; /* 中断中不能阻塞 */
 	rt_thread_mdelay(ms);
 #else
 	/* 裸机: WFI 忙等, 期间所有裸机任务停摆; 仅用于主循环 / 非协程上下文。

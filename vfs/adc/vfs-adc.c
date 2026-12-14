@@ -444,7 +444,7 @@ static const struct file_operations fops = {
  * @param[in] pdev 设备对象指针
  * @return 成功返回 MINI_OK, 失败返回负数错误码
  */
-static mt_err_t vfs_adc_probe(struct device *pdev)
+MINI_WEAK mt_err_t vfs_adc_probe(struct device *pdev)
 {
 	struct vfs_adc_priv *priv;
 	int		     pool_idx;
@@ -527,7 +527,7 @@ err_pool:
  * @param[in] pdev 设备对象指针
  * @return 成功返回 MINI_OK, 失败返回负数错误码
  */
-static mt_err_t vfs_adc_remove(struct device *pdev)
+MINI_WEAK mt_err_t vfs_adc_remove(struct device *pdev)
 {
 	if (!pdev || !pdev->ops)
 		return MINI_ERR_INVAL;
@@ -565,4 +565,4 @@ static mt_err_t vfs_adc_remove(struct device *pdev)
 	return MINI_OK;
 }
 
-DRIVER_REGISTER(vfs_adc_priv, "mt-adc", vfs_adc_probe, vfs_adc_remove)
+DRIVER_REGISTER_WEAK(vfs_adc_priv, "mt-adc", vfs_adc_probe, vfs_adc_remove)

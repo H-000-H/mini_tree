@@ -1,11 +1,11 @@
 # 已知问题汇总
 
-> 当前中间件未解决 / 已规避的设计与实现问题。修复进度见 [todolist.md](todolist.md)、规划见 [roadmap.md](roadmap.md)。严重度：高 / 中 / 低。
+> 当前中间件未解决 / 已规避的设计与实现问题。修复进度与规划见 [roadmap.md](roadmap.md)。严重度：高 / 中 / 低。
 
 | 项 | 内容 |
 | :--- | :--- |
 | **读者** | 评估风险 / 接手修复 |
-| **相关** | [todolist.md](todolist.md) · [roadmap.md](roadmap.md) · [faq.md](faq.md) |
+| **相关** | [roadmap.md](roadmap.md) · [faq.md](faq.md) |
 
 ---
 
@@ -109,4 +109,4 @@
 
 ## 相关文档
 
-- [todolist.md](todolist.md) · [roadmap.md](roadmap.md) · [faq.md](faq.md)
+- [roadmap.md](roadmap.md) · [faq.md](faq.md)

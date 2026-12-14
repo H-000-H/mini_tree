@@ -37,6 +37,9 @@ struct uart_transfer_arg {
  * @param[in] pdev 设备对象指针
  * @return 成功返回 MINI_OK, 失败返回负数错误码
  */
+mt_err_t vfs_uart_priv_probe(struct device *pdev) MINI_WARN_UNUSED_RESULT;
+mt_err_t vfs_uart_priv_remove(struct device *pdev) MINI_WARN_UNUSED_RESULT;
+
 mt_err_t uart_vfs_probe(struct device *pdev) MINI_WARN_UNUSED_RESULT;
 
 /**

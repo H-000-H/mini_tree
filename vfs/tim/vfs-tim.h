@@ -191,6 +191,9 @@ struct device;
  */
 hal_tim_device *vfs_tim_get_hal_dev(struct device *pdev);
 
+mt_err_t vfs_tim_probe(struct device *pdev) MINI_WARN_UNUSED_RESULT;
+mt_err_t vfs_tim_remove(struct device *pdev) MINI_WARN_UNUSED_RESULT;
+
 #ifdef __cplusplus
 }
 #endif

@@ -147,7 +147,7 @@ static const struct file_operations fops = {
  * @param[in] pdev 设备对象指针
  * @return 成功返回 MINI_OK, 失败返回负数错误码
  */
-static mt_err_t vfs_iwdg_probe(struct device *pdev)
+MINI_WEAK mt_err_t vfs_iwdg_probe(struct device *pdev)
 {
 	struct hal_iwdg_config cfg   = { .timeout_ms = 8000,
 					 .prer	     = 0xFFFFFFFFU,
@@ -186,7 +186,7 @@ static mt_err_t vfs_iwdg_probe(struct device *pdev)
  * @param[in] pdev 设备对象指针
  * @return 成功返回 MINI_OK
  */
-static mt_err_t vfs_iwdg_remove(struct device *pdev)
+MINI_WEAK mt_err_t vfs_iwdg_remove(struct device *pdev)
 {
 	MINI_IGNORE_RESULT(pdev);
 	device_ops_unregister(pdev);
@@ -194,4 +194,4 @@ static mt_err_t vfs_iwdg_remove(struct device *pdev)
 	return MINI_OK;
 }
 
-DRIVER_REGISTER(vfs_iwdg, "mt-iwdg", vfs_iwdg_probe, vfs_iwdg_remove)
+DRIVER_REGISTER_WEAK(vfs_iwdg, "mt-iwdg", vfs_iwdg_probe, vfs_iwdg_remove)

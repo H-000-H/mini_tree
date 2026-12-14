@@ -12,7 +12,7 @@
 #include "compiler_compat.h"
 #include "device.h"
 #include "dt_config_gen.h"
-#include "hal_systick.h"
+#include "mini_arch.h"
 #include "mini_critical.h"
 #include "mini_time.h"
 #include "vfs-tim.h"
@@ -239,7 +239,7 @@ mt_err_t xscheduler_start(void)
 	}
 #endif
 
-	ret = hal_systick_init(DTC_GEN_TICK_RATE_HZ);
+	ret = arch_tick_init(DTC_GEN_TICK_RATE_HZ);
 	if (ret != MINI_OK)
 		return ret;
 
@@ -251,7 +251,7 @@ mt_err_t xscheduler_start(void)
 	return MINI_OK;
 }
 
-void hal_systick_irq_handler(void)
+void arch_tick_irq_handler(void)
 {
 	MINI_IGNORE_RESULT(x_scheduler_tick(&scheduler, (unsigned int)preempt_priv.tick_delay));
 }

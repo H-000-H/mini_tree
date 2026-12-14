@@ -54,7 +54,7 @@ void system_safety_hardware_shutdown(const char *reason);
 #define MINI_CRITICAL_ASSERT(cond, fmt, ...)                                               \
 	do {                                                                               \
 		if (!(cond)) {                                                             \
-			mini_log_default_output("[1 FAILED] %s:%d: " fmt "\r\n", __FILE__, \
+			mini_log_default_output("[ASSERT FAILED] %s:%d: " fmt "\r\n", __FILE__, \
 						__LINE__, ##__VA_ARGS__);                  \
 			system_safety_hardware_shutdown("MINI_CRITICAL_ASSERT");           \
 			while (1) {                                                        \

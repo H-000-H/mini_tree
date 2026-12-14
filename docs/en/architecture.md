@@ -62,7 +62,7 @@ Horizontal: core · interrupt · system · time_slice · vfs/can · net · ui ·
 
 ### 1.1 Inter-Layer Contracts
 
-| Boundary | Allowed | Forbidden |
+| Boundary | Recommended | Avoid |
 | :--- | :--- | :--- |
 | App → board | `device_*`, business ioctl | `hal_*`, vendor headers |
 | vfs → bus | `*_bus_*` | direct `hal_*` (convention) |
@@ -102,8 +102,8 @@ In the DTSI, `#include <vendor_header>` → expanded by `cpp` → properties bec
 | SPI / UART / I2C / I2S | ✓ | ✓ | ✓ |
 | CAN / USB | ✓ | ✓ | ✓ |
 | ADC / DAC / TIM | ✓ | — | ✓ |
-| RTC / IWDG / WWDG | ✓ | — | ✓ |
-| AMP / storage / platform_safety | ✓ | — | — |
+| RTC / IWDG / WWDG / Flash | ✓ | — | ✓ |
+| AMP / platform_safety | ✓ | — | — |
 
 ---
 
@@ -156,7 +156,7 @@ Publish/subscribe in `core`; module switch `CONFIG_EVENT_BUS` (off by default, d
 ### 4.4 Errors & Pointers
 
 - Return values: `int`, `MINI_OK` or negative `MINI_ERR_*`
-- Special pointers: `ERR_PTR` / `IS_ERR` / `PTR_ERR` (rely on `ERR_SECTION_BASE` from `error_symbols.ld`)
+- Special pointers: `ERR_PTR` / `IS_ERR` / `PTR_ERR` (compile-time `ERR_BASE` in `status.h`, no external linker script needed)
 
 ---
 

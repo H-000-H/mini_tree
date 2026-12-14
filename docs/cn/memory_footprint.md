@@ -17,7 +17,7 @@
 | `rodata` | 只读常数 |
 | `data` | 已初始化全局变量 |
 | `bss` | 未初始化全局变量（不占 flash） |
-| `err_section` | 错误符号表（`ERR_SECTION_BASE`，见 `error_symbols.ld`）——独立 ROM 区或 RAM 镜像 |
+| `ERR_BASE` | 编译期常量（`status.h`），不占用任何 Flash / RAM 段 |
 | `*.noinit` | WDT/RTC 等不被初始化的 RAM |
 | `.log_*` | 日志注册表（关日志后移除） |
 
@@ -144,7 +144,7 @@
 2. 用 `-Os` + `-ffunction-sections -fdata-sections -Wl,--gc-sections`（见 §6.2）去死代码。
 3. 仅选 `CONFIG_OS_BARE` 后端（裸机）时最省，但需自己实现调度。
 4. 不要编入不用的 VFS / HAL：依赖由 CMake 源集合决定，未引用即不进二进制。
-5. `err_section` 仅在确有独立 ROM 区 / 诊断需求时保留 `error_symbols.ld` 链接。
+5. `ERR_PTR` 已改为编译期 `ERR_BASE`（无需额外链接脚本）。
 
 ---
 

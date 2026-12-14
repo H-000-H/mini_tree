@@ -79,6 +79,12 @@ struct i2s_circ_buf_arg {
 	uint32_t  samples; /**< 采样点数 */
 };
 
+mt_err_t vfs_i2s_host_probe_master(struct device *pdev) MINI_WARN_UNUSED_RESULT;
+mt_err_t vfs_i2s_host_probe_slave(struct device *pdev) MINI_WARN_UNUSED_RESULT;
+mt_err_t vfs_i2s_host_remove(struct device *pdev) MINI_WARN_UNUSED_RESULT;
+mt_err_t vfs_i2s_client_probe(struct device *pdev) MINI_WARN_UNUSED_RESULT;
+mt_err_t vfs_i2s_client_remove(struct device *pdev) MINI_WARN_UNUSED_RESULT;
+
 #ifdef __cplusplus
 }
 #endif

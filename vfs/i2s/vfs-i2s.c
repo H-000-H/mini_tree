@@ -36,6 +36,7 @@ struct vfs_i2s_host_priv {
  */
 struct vfs_i2s_client {
 	struct file_operations	     ops;	/**< VFS 操作表 */
+	struct i2s_bus_client	    *bus_cli;	/**< O(1) 总线客户端句柄 */
 	struct hal_i2s_device_config cfg;	/**< 设备配置 (DTSI 直投) */
 	uint32_t		     xfer_mode; /**< I2S_XFER_AUTO/POLL/DMA */
 	int			     pool_idx;	/**< 池索引 */
@@ -260,7 +261,7 @@ err:
  * @param[in] pdev 设备对象指针
  * @return 成功返回 MINI_OK, 失败返回负数错误码
  */
-static mt_err_t host_remove(struct device *pdev)
+MINI_WEAK mt_err_t vfs_i2s_host_remove(struct device *pdev)
 {
 	struct vfs_i2s_host_priv *priv = device_get_priv(pdev);
 	int			  ret;
@@ -282,7 +283,7 @@ static mt_err_t host_remove(struct device *pdev)
  * @param[in] p 设备对象指针
  * @return 成功返回 MINI_OK, 失败返回负数错误码
  */
-static mt_err_t host_probe_master(struct device *p)
+MINI_WEAK mt_err_t vfs_i2s_host_probe_master(struct device *p)
 {
 	return host_probe(p, I2S_BUS_ROLE_MASTER);
 }
@@ -292,7 +293,7 @@ static mt_err_t host_probe_master(struct device *p)
  * @param[in] p 设备对象指针
  * @return 成功返回 MINI_OK, 失败返回负数错误码
  */
-static mt_err_t host_probe_slave(struct device *p)
+MINI_WEAK mt_err_t vfs_i2s_host_probe_slave(struct device *p)
 {
 	return host_probe(p, I2S_BUS_ROLE_SLAVE);
 }
@@ -305,12 +306,16 @@ static mt_err_t host_probe_slave(struct device *p)
  */
 static mt_err_t i2s_open(struct device *pdev, uint32_t flags)
 {
-	struct dev_lifecycle *lc;
-	int		      first;
-	int		      ret;
+	struct vfs_i2s_client *priv;
+	struct dev_lifecycle  *lc;
+	int		       first;
+	int		       ret;
 
 	MINI_IGNORE_RESULT(flags);
-	lc = device_lc(pdev);
+	if (!pdev || !pdev->ops)
+		return MINI_ERR_INVAL;
+	priv = container_of(pdev->ops, struct vfs_i2s_client, ops);
+	lc   = device_lc(pdev);
 	if (IS_ERR(lc))
 		return PTR_ERR(lc);
 
@@ -320,7 +325,7 @@ static mt_err_t i2s_open(struct device *pdev, uint32_t flags)
 
 	ret = MINI_OK;
 	if (first == 1) {
-		ret = i2s_bus_open(pdev);
+		ret = i2s_bus_open(priv->bus_cli);
 		if (ret != MINI_OK)
 			dev_lc_open_abort(lc);
 	}
@@ -336,10 +341,14 @@ static mt_err_t i2s_open(struct device *pdev, uint32_t flags)
  */
 static mt_err_t i2s_close(struct device *pdev)
 {
-	struct dev_lifecycle *lc;
-	int		      last;
+	struct vfs_i2s_client *priv;
+	struct dev_lifecycle  *lc;
+	int		       last;
 
-	lc = device_lc(pdev);
+	if (!pdev || !pdev->ops)
+		return MINI_ERR_INVAL;
+	priv = container_of(pdev->ops, struct vfs_i2s_client, ops);
+	lc   = device_lc(pdev);
 	if (IS_ERR(lc))
 		return PTR_ERR(lc);
 
@@ -347,7 +356,7 @@ static mt_err_t i2s_close(struct device *pdev)
 	if (last < 0)
 		return last;
 	if (last == 1)
-		MINI_IGNORE_RESULT(i2s_bus_close(pdev));
+		MINI_IGNORE_RESULT(i2s_bus_close(priv->bus_cli));
 	dev_lc_close_end(lc);
 	return MINI_OK;
 }
@@ -380,7 +389,8 @@ static int i2s_write(struct device *pdev, const void *buf, size_t len, uint32_t 
 		return ret;
 
 	samples = len / sizeof(uint16_t);
-	ret	= i2s_bus_transfer(pdev, (const uint16_t *)buf, NULL, samples, to, priv->xfer_mode);
+	ret	= i2s_bus_transfer(priv->bus_cli, (const uint16_t *)buf, NULL, samples, to,
+				   priv->xfer_mode);
 	dev_lc_io_end(lc);
 	return (ret == MINI_OK) ? (int)len : ret;
 }
@@ -413,7 +423,8 @@ static int i2s_read(struct device *pdev, void *buf, size_t len, uint32_t to)
 		return ret;
 
 	samples = len / sizeof(uint16_t);
-	ret	= i2s_bus_transfer(pdev, NULL, (uint16_t *)buf, samples, to, priv->xfer_mode);
+	ret	= i2s_bus_transfer(priv->bus_cli, NULL, (uint16_t *)buf, samples, to,
+				   priv->xfer_mode);
 	dev_lc_io_end(lc);
 	return (ret == MINI_OK) ? (int)len : ret;
 }
@@ -451,8 +462,8 @@ static mt_err_t i2s_cmd_transfer(struct device *pdev, void *arg, size_t arg_len,
 	if (mode > I2S_XFER_DMA)
 		return MINI_ERR_INVAL;
 
-	return i2s_bus_transfer(pdev, xfer_arg->tx, xfer_arg->rx, xfer_arg->samples, timeout_ms,
-				mode);
+	return i2s_bus_transfer(priv->bus_cli, xfer_arg->tx, xfer_arg->rx, xfer_arg->samples,
+				timeout_ms, mode);
 }
 
 /**
@@ -514,14 +525,16 @@ static mt_err_t i2s_cmd_transfer_async(struct device *pdev, void *arg, size_t ar
 				       uint32_t timeout_ms)
 {
 	const struct i2s_transfer_async_arg *xfer_arg = (const struct i2s_transfer_async_arg *)arg;
+	struct vfs_i2s_client		    *priv;
 
 	MINI_IGNORE_RESULT(timeout_ms);
-	if (!pdev || !xfer_arg || arg_len < sizeof(*xfer_arg) || xfer_arg->samples == 0)
+	if (!pdev || !pdev->ops || !xfer_arg || arg_len < sizeof(*xfer_arg) || xfer_arg->samples == 0)
 		return MINI_ERR_INVAL;
 	if (!xfer_arg->tx && !xfer_arg->rx)
 		return MINI_ERR_INVAL;
 
-	return i2s_bus_transfer_async(pdev, xfer_arg->tx, xfer_arg->rx, xfer_arg->samples,
+	priv = container_of(pdev->ops, struct vfs_i2s_client, ops);
+	return i2s_bus_transfer_async(priv->bus_cli, xfer_arg->tx, xfer_arg->rx, xfer_arg->samples,
 				      xfer_arg->cb, xfer_arg->userdata);
 }
 
@@ -536,11 +549,14 @@ static mt_err_t i2s_cmd_transfer_async(struct device *pdev, void *arg, size_t ar
 static mt_err_t i2s_cmd_async_wait(struct device *pdev, void *arg, size_t arg_len,
 				   uint32_t timeout_ms)
 {
+	struct vfs_i2s_client *priv;
+
 	MINI_IGNORE_RESULT(arg);
 	MINI_IGNORE_RESULT(arg_len);
-	if (!pdev)
+	if (!pdev || !pdev->ops)
 		return MINI_ERR_INVAL;
-	return i2s_bus_transfer_poll(pdev, timeout_ms);
+	priv = container_of(pdev->ops, struct vfs_i2s_client, ops);
+	return i2s_bus_transfer_poll(priv->bus_cli, timeout_ms);
 }
 
 /**
@@ -555,11 +571,14 @@ static mt_err_t i2s_cmd_circ_start(struct device *pdev, void *arg, size_t arg_le
 				   uint32_t timeout_ms)
 {
 	const struct i2s_circ_arg *xfer_arg = (const struct i2s_circ_arg *)arg;
+	struct vfs_i2s_client	  *priv;
 
 	MINI_IGNORE_RESULT(timeout_ms);
-	if (!pdev || !xfer_arg || arg_len < sizeof(*xfer_arg))
+	if (!pdev || !pdev->ops || !xfer_arg || arg_len < sizeof(*xfer_arg))
 		return MINI_ERR_INVAL;
-	return i2s_bus_dma_circ_start(pdev, (int)xfer_arg->tx_enable, (int)xfer_arg->rx_enable);
+	priv = container_of(pdev->ops, struct vfs_i2s_client, ops);
+	return i2s_bus_dma_circ_start(priv->bus_cli, (int)xfer_arg->tx_enable,
+				      (int)xfer_arg->rx_enable);
 }
 
 /**
@@ -573,12 +592,15 @@ static mt_err_t i2s_cmd_circ_start(struct device *pdev, void *arg, size_t arg_le
 static mt_err_t i2s_cmd_circ_stop(struct device *pdev, void *arg, size_t arg_len,
 				  uint32_t timeout_ms)
 {
+	struct vfs_i2s_client *priv;
+
 	MINI_IGNORE_RESULT(arg);
 	MINI_IGNORE_RESULT(arg_len);
 	MINI_IGNORE_RESULT(timeout_ms);
-	if (!pdev)
+	if (!pdev || !pdev->ops)
 		return MINI_ERR_INVAL;
-	return i2s_bus_dma_circ_stop(pdev);
+	priv = container_of(pdev->ops, struct vfs_i2s_client, ops);
+	return i2s_bus_dma_circ_stop(priv->bus_cli);
 }
 
 /**
@@ -593,12 +615,14 @@ static mt_err_t i2s_cmd_circ_write(struct device *pdev, void *arg, size_t arg_le
 				   uint32_t timeout_ms)
 {
 	const struct i2s_circ_buf_arg *xfer_arg = (const struct i2s_circ_buf_arg *)arg;
+	struct vfs_i2s_client	      *priv;
 
 	MINI_IGNORE_RESULT(timeout_ms);
-	if (!pdev || !xfer_arg || arg_len < sizeof(*xfer_arg) || !xfer_arg->data ||
+	if (!pdev || !pdev->ops || !xfer_arg || arg_len < sizeof(*xfer_arg) || !xfer_arg->data ||
 	    xfer_arg->samples == 0)
 		return MINI_ERR_INVAL;
-	return i2s_bus_dma_circ_write(pdev, xfer_arg->data, xfer_arg->samples);
+	priv = container_of(pdev->ops, struct vfs_i2s_client, ops);
+	return i2s_bus_dma_circ_write(priv->bus_cli, xfer_arg->data, xfer_arg->samples);
 }
 
 /**
@@ -613,12 +637,14 @@ static mt_err_t i2s_cmd_circ_read(struct device *pdev, void *arg, size_t arg_len
 				  uint32_t timeout_ms)
 {
 	struct i2s_circ_buf_arg *xfer_arg = (struct i2s_circ_buf_arg *)arg;
+	struct vfs_i2s_client	*priv;
 
 	MINI_IGNORE_RESULT(timeout_ms);
-	if (!pdev || !xfer_arg || arg_len < sizeof(*xfer_arg) || !xfer_arg->data ||
+	if (!pdev || !pdev->ops || !xfer_arg || arg_len < sizeof(*xfer_arg) || !xfer_arg->data ||
 	    xfer_arg->samples == 0)
 		return MINI_ERR_INVAL;
-	return i2s_bus_dma_circ_read(pdev, xfer_arg->data, xfer_arg->samples);
+	priv = container_of(pdev->ops, struct vfs_i2s_client, ops);
+	return i2s_bus_dma_circ_read(priv->bus_cli, xfer_arg->data, xfer_arg->samples);
 }
 
 /**
@@ -633,12 +659,14 @@ static mt_err_t i2s_cmd_set_dma_irq_mode(struct device *pdev, void *arg, size_t 
 					 uint32_t timeout_ms)
 {
 	const struct i2s_dma_irq_mode_arg *xfer_arg = (const struct i2s_dma_irq_mode_arg *)arg;
+	struct vfs_i2s_client		  *priv;
 
 	MINI_IGNORE_RESULT(timeout_ms);
-	if (!pdev || !xfer_arg || arg_len < sizeof(*xfer_arg) ||
+	if (!pdev || !pdev->ops || !xfer_arg || arg_len < sizeof(*xfer_arg) ||
 	    xfer_arg->irq_mode > I2S_IRQ_HT_TC)
 		return MINI_ERR_INVAL;
-	return i2s_bus_set_dma_irq_mode(pdev, xfer_arg->irq_mode);
+	priv = container_of(pdev->ops, struct vfs_i2s_client, ops);
+	return i2s_bus_set_dma_irq_mode(priv->bus_cli, xfer_arg->irq_mode);
 }
 
 /**
@@ -653,11 +681,13 @@ static mt_err_t i2s_cmd_get_dma_irq_mode(struct device *pdev, void *arg, size_t 
 					 uint32_t timeout_ms)
 {
 	struct i2s_dma_irq_mode_arg *xfer_arg = (struct i2s_dma_irq_mode_arg *)arg;
+	struct vfs_i2s_client	    *priv;
 
 	MINI_IGNORE_RESULT(timeout_ms);
-	if (!pdev || !xfer_arg || arg_len < sizeof(*xfer_arg))
+	if (!pdev || !pdev->ops || !xfer_arg || arg_len < sizeof(*xfer_arg))
 		return MINI_ERR_INVAL;
-	return i2s_bus_get_dma_irq_mode(pdev, &xfer_arg->irq_mode);
+	priv = container_of(pdev->ops, struct vfs_i2s_client, ops);
+	return i2s_bus_get_dma_irq_mode(priv->bus_cli, &xfer_arg->irq_mode);
 }
 
 static const struct i2s_ioctl_map i2s_ioctl_map[I2S_CMD_COUNT] = {
@@ -723,7 +753,7 @@ static const struct file_operations fops = {
  * @param[in] pdev 设备对象指针
  * @return 成功返回 MINI_OK, 失败返回负数错误码
  */
-static mt_err_t client_probe(struct device *pdev)
+MINI_WEAK mt_err_t vfs_i2s_client_probe(struct device *pdev)
 {
 	struct vfs_i2s_client *priv;
 	struct i2s_bus_client *bus_cli;
@@ -752,12 +782,13 @@ static mt_err_t client_probe(struct device *pdev)
 	if (ret != MINI_OK)
 		goto err;
 
-	priv->ops = fops;
-	pdev->ops = &priv->ops;
+	priv->bus_cli = bus_cli;
+	priv->ops     = fops;
+	pdev->ops     = &priv->ops;
 	device_lc_bind(pdev);
 
 	if (device_set_priv(pdev, priv) != MINI_OK) {
-		i2s_bus_client_unregister(pdev);
+		i2s_bus_client_unregister(priv->bus_cli);
 		ret = MINI_ERR_IO;
 		goto err;
 	}
@@ -775,7 +806,7 @@ err:
  * @param[in] pdev 设备对象指针
  * @return 成功返回 MINI_OK, 失败返回负数错误码
  */
-static mt_err_t client_remove(struct device *pdev)
+MINI_WEAK mt_err_t vfs_i2s_client_remove(struct device *pdev)
 {
 	struct vfs_i2s_client *priv = device_get_priv(pdev);
 	struct dev_lifecycle  *lc;
@@ -796,13 +827,16 @@ static mt_err_t client_remove(struct device *pdev)
 		return MINI_ERR_IO;
 	}
 
-	i2s_bus_client_unregister(pdev);
+	i2s_bus_client_unregister(priv->bus_cli);
 	MINI_IGNORE_RESULT(mini_slot_release(&client_pool_ctrl, idx));
 	dev_lc_remove_finish(lc);
 	return MINI_OK;
 }
 
-DRIVER_REGISTER(i2s_host_master, "mt-i2s-master", host_probe_master, host_remove)
-DRIVER_REGISTER(i2s_host_slave, "mt-i2s-slave", host_probe_slave, host_remove)
-DRIVER_REGISTER(i2s_vfs_master, "mt-i2s-master-client", client_probe, client_remove)
-DRIVER_REGISTER(i2s_vfs_slave, "mt-i2s-slave-client", client_probe, client_remove)
+DRIVER_REGISTER_WEAK(i2s_host_master, "mt-i2s-master", vfs_i2s_host_probe_master,
+		     vfs_i2s_host_remove)
+DRIVER_REGISTER_WEAK(i2s_host_slave, "mt-i2s-slave", vfs_i2s_host_probe_slave, vfs_i2s_host_remove)
+DRIVER_REGISTER_WEAK(i2s_vfs_master, "mt-i2s-master-client", vfs_i2s_client_probe,
+		     vfs_i2s_client_remove)
+DRIVER_REGISTER_WEAK(i2s_vfs_slave, "mt-i2s-slave-client", vfs_i2s_client_probe,
+		     vfs_i2s_client_remove)

@@ -89,6 +89,7 @@ mt_err_t device_tree_init(void)
 		devices[index].ops	       = NULL;
 		devices[index].lock	       = NULL;
 		devices[index].platform_data   = NULL;
+		devices[index].bus_host	       = NULL;
 		dev_lc_reset(&devices[index].lc);
 
 		if (node && devices[index].status != DEVICE_STATUS_DISABLED &&
@@ -633,7 +634,7 @@ mt_err_t device_open(struct device *pdev, uint32_t flags)
 
 	if (device_lock(pdev) != MINI_OK)
 		return MINI_ERR_BUSY;
-	if (!pdev->ops || (!pdev->ops->open && !pdev->ops->init)) {
+	if (!pdev->ops) {
 		MINI_IGNORE_RESULT(device_unlock(pdev));
 		return MINI_ERR_IO;
 	}
@@ -646,7 +647,11 @@ mt_err_t device_open(struct device *pdev, uint32_t flags)
 		return MINI_ERR_IO;
 	}
 
-	int ret = pdev->ops->open ? pdev->ops->open(pdev, flags) : pdev->ops->init(pdev);
+	int ret = MINI_OK;
+	if (pdev->ops->open)
+		ret = pdev->ops->open(pdev, flags);
+	else if (pdev->ops->init)
+		ret = pdev->ops->init(pdev);
 	if (ret == MINI_OK)
 		MINI_IGNORE_RESULT(device_set_status(pdev, DEVICE_STATUS_RUNNING));
 	MINI_IGNORE_RESULT(device_unlock(pdev));
@@ -665,7 +670,7 @@ mt_err_t device_close(struct device *pdev)
 	HAL_ASSERT_NOT_ISR();
 	if (device_lock(pdev) != MINI_OK)
 		return MINI_ERR_BUSY;
-	if (!pdev->ops || !pdev->ops->close) {
+	if (!pdev->ops) {
 		MINI_IGNORE_RESULT(device_unlock(pdev));
 		return MINI_ERR_IO;
 	}
@@ -674,7 +679,7 @@ mt_err_t device_close(struct device *pdev)
 		return MINI_ERR_IO;
 	}
 
-	int ret = pdev->ops->close(pdev);
+	int ret = pdev->ops->close ? pdev->ops->close(pdev) : MINI_OK;
 	if (ret == MINI_OK)
 		MINI_IGNORE_RESULT(device_set_status(pdev, DEVICE_STATUS_PROBED));
 	MINI_IGNORE_RESULT(device_unlock(pdev));

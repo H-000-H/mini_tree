@@ -1,21 +1,27 @@
-# Roadmap
+# Roadmap & Todo List
 
-> Mid-term planning for the middleware. Concrete tasks and status: [todolist.md](todolist.md); known issues: [problem_summary.md](problem_summary.md). Quarters are rough windows, not commitments.
+> Mid-term planning and active engineering tasks (merged with former `todolist.md`). Known issues: [problem_summary.md](problem_summary.md). Quarters are rough windows, not commitments.
 
 | Item | Content |
 | :--- | :--- |
-| **Audience** | Planning / direction assessment |
-| **Related** | [todolist.md](todolist.md) · [problem_summary.md](problem_summary.md) |
+| **Audience** | Planning / task tracking |
+| **Related** | [problem_summary.md](problem_summary.md) · [design_decisions.md](design_decisions.md) |
 
 ---
 
-## 1. Near Term (This Quarter)
+## 1. Near Term & Active Tasks
 
-| Direction | Content |
-| :--- | :--- |
-| `err_section` separate segment | push linker scripts to place it separately by default (fix P1) |
-| bare-metal C++ stack ownership | move to `system` task manager (fix P2) |
-| dtc-lite nested includes | pin a single `BOARD_DTSI_DIR` (fix P3) |
+| ID | Task / Direction | Link | Status |
+| :--- | :--- | :--- | :--- |
+| T1 | Drop `error_symbols.ld`; compile-time `ERR_BASE` in `status.h` | P1 | **Done** |
+| T2 | bare-metal C++ stack under `system` task manager | P2 | Todo (High) |
+| T3 | dtc-lite pin a single `BOARD_DTSI_DIR` | P3 | Todo (High) |
+| T4 | VFS pool-reset auto re-bind | P4 | Todo (Medium) |
+| T5 | `ide/stubs/` regenerate via CMake configure hook | P9 | Todo (Low) |
+| T6 | add GPIO / SPI / I2C HAL variants | — | In Progress (30%) |
+| T7 | drop `LOG_*` symbols after logging off | P6 | In Progress (60%) |
+| T9 | verify `hal/amp` excluded by default on single-core | P5 | Pending Verification |
+| T10 | unified `bus.c` lifecycle + optional `open`/`close` + `flash_bridge` | — | **Done** |
 
 ---
 
@@ -50,4 +56,4 @@
 
 ## Related Docs
 
-- [todolist.md](todolist.md) · [problem_summary.md](problem_summary.md) · [design_decisions.md](design_decisions.md)
+- [problem_summary.md](problem_summary.md) · [design_decisions.md](design_decisions.md)

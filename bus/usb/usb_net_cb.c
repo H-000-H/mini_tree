@@ -119,7 +119,7 @@ mt_err_t usb_net_frame_push_tx(const void *frame, size_t len)
 #if defined(NO_SYS) && (NO_SYS == 1)
 		usb_tusb_task();
 #else
-		mini_delay_ms(1);
+		mini_wfi();
 #endif
 	}
 	/* 发送到缓存并通过参数直接传递至回调函数 */

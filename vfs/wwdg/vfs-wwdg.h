@@ -22,6 +22,10 @@ extern "C" {
 #define WWDG_CMD_FEED (WWDG_CMD_BASE + 0x01) /**< 窗口内喂狗 */
 #define WWDG_CMD_COUNT 1
 
+struct device;
+mt_err_t vfs_wwdg_probe(struct device *pdev) MINI_WARN_UNUSED_RESULT;
+mt_err_t vfs_wwdg_remove(struct device *pdev) MINI_WARN_UNUSED_RESULT;
+
 #ifdef __cplusplus
 }
 #endif

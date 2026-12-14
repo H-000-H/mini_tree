@@ -1,374 +1,252 @@
 /**
  * @file i2s_bus.c
  * @author H-000-H
- * @brief i2s bus 实现
- * @note I2S BUS 实现 — I2S 总线子系统 bus 层
- * @note 静态池: i2s_hosts[HOST_MAX] (含 hal_host, ref_count) + i2s_clients[DEV_ID_COUNT]
- * @note 职责: host init/open/close + client register + transfer (poll/DMA) + circular + HT/TC
- * irq_mode
+ * @brief I2S 总线 bus 层实现 (委托 bus.c 统一生命周期 + DTS 精确池 + O(1) 句柄快路径)
  * @copyright SPDX-License-Identifier: Apache-2.0
  */
 
 #include "i2s_bus.h"
 
-#include "board_devtable.h"
+#include "board_define_i2s.h"
 #include "bus.h"
 #include "compiler_compat.h"
 #include "device.h"
 #include "hal_i2s.h"
-#include "mini_slot.h"
 #include "status.h"
 #include "system_log.h"
 
-#define I2S_BUS_HOST_MAX 3
+#define I2S_BUS_HOST_MAX ((I2S_HOST_POOL) > 0 ? (I2S_HOST_POOL) : 1)
+#define I2S_BUS_CLIENT_MAX ((I2S_CLIENT_POOL) > 0 ? (I2S_CLIENT_POOL) : 1)
+#define I2S_MAX_ASYNC 2U
 
-/** @brief I2S host 运行时描述符 (静态池, HAL 嵌入 + atomic ref_count) */
+/** @brief I2S host 运行时描述符 (首成员嵌入 bus_host_desc) */
 struct i2s_bus_host {
-	struct device	       *pdev;	   /**< 关联设备 */
-	struct hal_i2s_bus_host hal_host;  /**< 嵌入 HAL host */
-	MINI_ATOMIC_INT		ref_count; /**< atomic 引用计数 */
+	struct bus_host_desc	base;	  /**< 公共生命周期基类 */
+	struct hal_i2s_bus_host hal_host; /**< 嵌入 HAL host */
 };
 
-/** @brief I2S client 运行时描述符 (静态表, 按 device_id 索引) */
+/** @brief I2S client 运行时描述符 (首成员嵌入 bus_client_desc) */
 struct i2s_bus_client {
-	struct device		    *pdev;	  /**< 关联设备 */
-	struct i2s_bus_host	    *host;	  /**< 所属 host */
+	struct bus_client_desc	     base;	  /**< 公共 client 基类 */
 	struct hal_i2s_device_config cfg;	  /**< 设备配置 (DTSI 直投) */
 	struct hal_i2s_dev	     hal_i2s_dev; /**< HAL 设备对象 */
-	int			     hw_open;	  /**< 硬件打开计数 */
 };
 
-static struct i2s_bus_host   hosts[I2S_BUS_HOST_MAX];
-static uint8_t		     host_used[I2S_BUS_HOST_MAX];
-static mini_slot_t	     host_pool;
-static struct i2s_bus_client clients[DEV_ID_COUNT];
-static const char	    *tag = "i2s_bus";
+static struct i2s_bus_host   i2s_hosts[I2S_BUS_HOST_MAX];
+static uint8_t		     i2s_host_used[I2S_BUS_HOST_MAX];
+static struct bus_pool	     i2s_host_pool;
 
-/**
- * @brief 初始化 I2S 总线 host 对象池
- */
+static struct i2s_bus_client i2s_clients[I2S_BUS_CLIENT_MAX];
+static uint8_t		     i2s_client_used[I2S_BUS_CLIENT_MAX];
+static struct bus_pool	     i2s_client_pool;
+
+static struct bus_async_bridge i2s_bridge_pool[I2S_BUS_CLIENT_MAX][I2S_MAX_ASYNC];
+static const char *const       tag = "i2s_bus";
+
 mini_pre_execution(MINI_PRE_EXEC_PRIO_RES_POOL) static void i2s_bus_pool_init(void)
 {
-	MINI_IGNORE_RESULT(mini_slot_init(&host_pool, host_used, I2S_BUS_HOST_MAX));
+	bus_pool_init(&i2s_host_pool, i2s_hosts, i2s_host_used, sizeof(i2s_hosts[0]),
+		      I2S_BUS_HOST_MAX);
+	bus_pool_init(&i2s_client_pool, i2s_clients, i2s_client_used, sizeof(i2s_clients[0]),
+		      I2S_BUS_CLIENT_MAX);
 }
 
-/**
- * @brief 根据 device 查找已注册的 I2S host
- * @param[in] pdev host device 指针
- * @return 找到返回 host 指针, 未找到返回 NULL
- */
-static struct i2s_bus_host *host_from_dev(struct device *pdev)
+MINI_STATIC_INLINE struct i2s_bus_host *i2s_client_host(const struct i2s_bus_client *client)
 {
-	int index;
-	for (index = 0; index < I2S_BUS_HOST_MAX; index++)
-		if (mini_slot_is_used(&host_pool, index) && hosts[index].pdev == pdev)
-			return &hosts[index];
-	return NULL;
+	return (client && client->base.host) ? (struct i2s_bus_host *)client->base.host : NULL;
 }
 
-/**
- * @brief 根据 device 查找已注册的 I2S client
- * @param[in] pdev client device 指针
- * @return 找到返回 client 指针, 未找到返回 NULL
- */
-static struct i2s_bus_client *client_from_dev(struct device *pdev)
+static mt_err_t i2s_hal_init_cb(void *host_obj, int hw_idx, const void *cfg)
 {
-	int id = (int)board_dev_find(device_get_name(pdev));
-	if (id < 0 || id >= DEV_ID_COUNT || !clients[id].pdev)
-		return NULL;
-	return &clients[id];
+	struct i2s_bus_host *host = (struct i2s_bus_host *)host_obj;
+	return hal_i2s_bus_host_init(&host->hal_host, hw_idx,
+				     (const struct hal_i2s_bus_config *)cfg);
 }
 
-static mt_err_t i2s_host_init_impl(struct device *pdev, const void *cfg);
-static mt_err_t i2s_host_deinit_impl(struct device *pdev);
-static int	i2s_host_role_impl(struct device *pdev);
-static mt_err_t i2s_client_register_impl(struct device *pdev, const void *cfg, void **out);
-static void	i2s_client_unregister_impl(struct device *pdev);
-
-static const struct bus_controller_ops ops = {
-	.init		   = i2s_host_init_impl,
-	.deinit		   = i2s_host_deinit_impl,
-	.role		   = i2s_host_role_impl,
-	.client_register   = i2s_client_register_impl,
-	.client_unregister = i2s_client_unregister_impl,
-};
-
-/**
- * @brief 初始化 I2S host 并绑定总线控制器
- * @param[in] pdev host device 指针
- * @param[in] cfg host 配置 (struct hal_i2s_bus_config*)
- * @return 成功返回 MINI_OK, 失败返回负数错误码
- */
-static mt_err_t i2s_host_init_impl(struct device *pdev, const void *cfg)
+static mt_err_t i2s_hal_deinit_cb(void *host_obj)
 {
-	const struct hal_i2s_bus_config *host_cfg = cfg;
-	struct i2s_bus_host		*host;
-	int				 idx, ret;
-
-	if (!pdev || !cfg)
-		return MINI_ERR_INVAL;
-	if (host_from_dev(pdev))
-		return MINI_OK;
-	idx = mini_slot_claim(&host_pool);
-	if (idx < 0)
-		return MINI_ERR_NOMEM;
-	host = &hosts[idx];
-	mini_mem_set(host, 0, sizeof(*host));
-	host->pdev = pdev;
-	MINI_ATOMIC_RUNTIME_INIT(&host->ref_count, 0);
-	ret = hal_i2s_bus_host_init(&host->hal_host, idx, host_cfg);
-	if (ret != MINI_OK) {
-		MINI_IGNORE_RESULT(mini_slot_release(&host_pool, idx));
-		return ret;
-	}
-	ret = bus_controller_bind_full(pdev, BUS_TYPE_I2S, &ops, host);
-	if (ret != MINI_OK) {
-		MINI_IGNORE_RESULT(hal_i2s_bus_host_deinit(&host->hal_host));
-		MINI_IGNORE_RESULT(mini_slot_release(&host_pool, idx));
-		return ret;
-	}
-	MT_LOG_INFO(tag, "host init OK: %s", device_get_name(pdev));
-	return MINI_OK;
+	struct i2s_bus_host *host = (struct i2s_bus_host *)host_obj;
+	return hal_i2s_bus_host_deinit(&host->hal_host);
 }
 
-/**
- * @brief 反初始化 I2S host 并释放对象池槽位
- * @param[in] pdev host device 指针
- * @return 成功返回 MINI_OK, BUSY 返回 MINI_ERR_BUSY, 失败返回负数错误码
- */
-static mt_err_t i2s_host_deinit_impl(struct device *pdev)
+static mt_err_t i2s_open_hw_cb(void *client_obj)
 {
-	struct i2s_bus_host *host;
-	int		     idx, ret;
-	if (!pdev)
-		return MINI_ERR_INVAL;
-	host = host_from_dev(pdev);
+	struct i2s_bus_client *client = (struct i2s_bus_client *)client_obj;
+	struct i2s_bus_host   *host   = i2s_client_host(client);
+	mt_err_t	       ret;
+
 	if (!host)
 		return MINI_ERR_NODEV;
-	if (MINI_ATOMIC_LOAD(&host->ref_count, MINI_SEQ_CST) != 0)
-		return MINI_ERR_BUSY;
-	idx = (int)(host - hosts);
-	bus_controller_unbind(pdev);
-	ret = hal_i2s_bus_host_deinit(&host->hal_host);
-	if (ret == MINI_OK) {
-		mini_mem_set(host, 0, sizeof(*host));
-		MINI_IGNORE_RESULT(mini_slot_release(&host_pool, idx));
-	}
+
+	ret = hal_i2s_dev_init(&client->hal_i2s_dev, &host->hal_host, &client->cfg);
+	if (ret != MINI_OK)
+		return ret;
+	ret = hal_i2s_dev_hw_open(&client->hal_i2s_dev);
+	if (ret != MINI_OK)
+		MINI_IGNORE_RESULT(hal_i2s_dev_deinit(&client->hal_i2s_dev));
 	return ret;
 }
 
-/**
- * @brief 查询 I2S host 总线角色 (master/slave)
- * @param[in] pdev host 或 client device 指针
- * @return master 返回 bus_role 值, 失败返回 -1
- */
-static int i2s_host_role_impl(struct device *pdev)
+static mt_err_t i2s_close_hw_cb(void *client_obj)
 {
-	struct bus_controller *ctlr = NULL;
-	struct i2s_bus_host   *host;
-	if (!pdev)
-		return -1;
-	if (bus_controller_get(pdev, &ctlr) == MINI_OK && ctlr)
-		host = ctlr->hw_ctx;
-	else if (bus_controller_of(pdev, &ctlr) == MINI_OK && ctlr)
-		host = ctlr->hw_ctx;
-	else
-		return -1;
-	if (!host)
-		return -1;
-	return (int)host->hal_host.cfg.bus_role;
-}
-
-/**
- * @brief 注册 I2S client 并增加 host 引用计数
- * @param[in] pdev client device 指针
- * @param[in] cfg client 配置 (struct hal_i2s_device_config*)
- * @param[out] out 输出 client 私有上下文指针
- * @return 成功返回 MINI_OK, 失败返回负数错误码
- */
-static mt_err_t i2s_client_register_impl(struct device *pdev, const void *cfg, void **out)
-{
-	const struct hal_i2s_device_config *config = cfg;
-	struct bus_controller		   *ctlr;
-	struct i2s_bus_host		   *host;
-	struct i2s_bus_client		   *client;
-	int				    id;
-
-	if (!pdev || !cfg || !out)
-		return MINI_ERR_INVAL;
-	if (bus_controller_of(pdev, &ctlr) != MINI_OK)
-		return MINI_ERR_NODEV;
-	host = ctlr->hw_ctx;
-	if (!host)
-		return MINI_ERR_IO;
-	id = (int)board_dev_find(device_get_name(pdev));
-	if (id < 0 || id >= DEV_ID_COUNT)
-		return MINI_ERR_INVAL;
-	client = &clients[id];
-	if (client->pdev) {
-		if (client->pdev != pdev)
-			return MINI_ERR_BUSY;
-		*out = client;
-		return MINI_OK;
-	}
-	mini_mem_set(client, 0, sizeof(*client));
-	client->pdev = pdev;
-	client->host = host;
-	client->cfg  = *config;
-	(void)MINI_ATOMIC_FETCH_ADD(&host->ref_count, 1, MINI_SEQ_CST);
-	*out = client;
+	struct i2s_bus_client *client = (struct i2s_bus_client *)client_obj;
+	MINI_IGNORE_RESULT(hal_i2s_dev_hw_close(&client->hal_i2s_dev));
+	MINI_IGNORE_RESULT(hal_i2s_dev_deinit(&client->hal_i2s_dev));
 	return MINI_OK;
-}
-
-/**
- * @brief 注销 I2S client 并递减 host 引用计数
- * @param[in] pdev client device 指针
- */
-static void i2s_client_unregister_impl(struct device *pdev)
-{
-	struct i2s_bus_client *client = client_from_dev(pdev);
-	if (!client)
-		return;
-	if (client->hw_open)
-		MINI_IGNORE_RESULT(i2s_bus_close(pdev));
-	if (client->host)
-		(void)MINI_ATOMIC_FETCH_SUB(&client->host->ref_count, 1, MINI_SEQ_CST);
-	mini_mem_set(client, 0, sizeof(*client));
 }
 
 mt_err_t i2s_bus_host_init(struct device *pdev, const struct hal_i2s_bus_config *cfg)
 {
-	return i2s_host_init_impl(pdev, cfg);
+	mt_err_t ret =
+		bus_host_register(&i2s_host_pool, pdev, BUS_TYPE_I2S, i2s_hal_init_cb, cfg, NULL);
+	if (ret == MINI_OK && pdev)
+		MT_LOG_INFO(tag, "host init OK: %s", device_get_name(pdev));
+	return ret;
 }
 
 mt_err_t i2s_bus_host_deinit(struct device *pdev)
 {
-	return i2s_host_deinit_impl(pdev);
+	return bus_host_unregister(&i2s_host_pool, pdev, BUS_TYPE_I2S, i2s_hal_deinit_cb);
 }
 
 int i2s_bus_host_role(struct device *pdev)
 {
-	return i2s_host_role_impl(pdev);
+	struct bus_host_desc *desc;
+	struct i2s_bus_host  *host;
+
+	if (!pdev)
+		return -1;
+
+	desc = bus_host_from_dev(pdev, BUS_TYPE_I2S);
+	if (!desc)
+		desc = bus_host_of_child(pdev, BUS_TYPE_I2S);
+	if (!desc)
+		return -1;
+
+	host = (struct i2s_bus_host *)desc;
+	return (int)host->hal_host.cfg.bus_role;
 }
 
 mt_err_t i2s_bus_client_register(struct device *pdev, const struct hal_i2s_device_config *cfg,
 				 struct i2s_bus_client **out)
 {
-	return i2s_client_register_impl(pdev, cfg, (void **)out);
-}
+	struct i2s_bus_client *client = NULL;
+	mt_err_t	       ret;
 
-void i2s_bus_client_unregister(struct device *pdev)
-{
-	i2s_client_unregister_impl(pdev);
-}
+	if (!pdev || !cfg || !out)
+		return MINI_ERR_INVAL;
 
-mt_err_t i2s_bus_open(struct device *pdev)
-{
-	struct i2s_bus_client *client = client_from_dev(pdev);
-	int		       ret;
-
-	if (!client || !client->host)
-		return MINI_ERR_NODEV;
-	if (client->hw_open)
-		return MINI_OK;
-
-	ret = hal_i2s_dev_init(&client->hal_i2s_dev, &client->host->hal_host, &client->cfg);
-	if (ret != MINI_OK)
-		return ret;
-	ret = hal_i2s_dev_hw_open(&client->hal_i2s_dev);
+	ret = bus_client_register(&i2s_client_pool, pdev, BUS_TYPE_I2S,
+				  (struct bus_client_desc **)&client);
 	if (ret != MINI_OK)
 		return ret;
 
-	client->hw_open = 1;
+	client->cfg = *cfg;
+	*out	    = client;
 	return MINI_OK;
 }
 
-mt_err_t i2s_bus_close(struct device *pdev)
+void i2s_bus_client_unregister(struct i2s_bus_client *client)
 {
-	struct i2s_bus_client *client = client_from_dev(pdev);
-	if (!client)
-		return MINI_ERR_NODEV;
-	if (!client->hw_open)
-		return MINI_OK;
-	MINI_IGNORE_RESULT(hal_i2s_dev_hw_close(&client->hal_i2s_dev));
-	MINI_IGNORE_RESULT(hal_i2s_dev_deinit(&client->hal_i2s_dev));
-	client->hw_open = 0;
-	return MINI_OK;
+	bus_client_unregister(&i2s_client_pool, client ? &client->base : NULL, i2s_close_hw_cb);
 }
 
-mt_err_t i2s_bus_transfer(struct device *pdev, const uint16_t *tx, uint16_t *rx, size_t samples,
-			  uint32_t timeout_ms, uint32_t xfer_mode)
+mt_err_t i2s_bus_open(struct i2s_bus_client *client)
 {
-	struct i2s_bus_client *client = client_from_dev(pdev);
-	if (!client || !client->hw_open)
+	return bus_client_open_hw(client ? &client->base : NULL, i2s_open_hw_cb);
+}
+
+mt_err_t i2s_bus_close(struct i2s_bus_client *client)
+{
+	return bus_client_close_hw(client ? &client->base : NULL, i2s_close_hw_cb);
+}
+
+mt_err_t i2s_bus_transfer(struct i2s_bus_client *client, const uint16_t *tx, uint16_t *rx,
+			  size_t samples, uint32_t timeout_ms, uint32_t xfer_mode)
+{
+	if (!client || !client->base.host || !client->base.hw_open)
 		return MINI_ERR_NODEV;
 	return hal_i2s_sync(&client->hal_i2s_dev, tx, rx, samples, timeout_ms, xfer_mode);
 }
 
-mt_err_t i2s_bus_transfer_async(struct device *pdev, const uint16_t *tx, uint16_t *rx,
+static void i2s_async_hal_cb(struct hal_i2s_dev *hal_dev, const void *trans, void *userdata)
+{
+	MINI_IGNORE_RESULT(hal_dev);
+	bus_async_bridge_complete(userdata, trans);
+}
+
+mt_err_t i2s_bus_transfer_async(struct i2s_bus_client *client, const uint16_t *tx, uint16_t *rx,
 				size_t samples, void (*cb)(struct device *, const void *, void *),
 				void  *userdata)
 {
-	struct i2s_bus_client *client = client_from_dev(pdev);
-	MINI_IGNORE_RESULT(cb);
-	MINI_IGNORE_RESULT(userdata);
-	if (!client || !client->hw_open)
+	struct bus_async_bridge *bridge;
+	mt_err_t		 ret;
+
+	if (!client || !client->base.host || !client->base.hw_open)
 		return MINI_ERR_NODEV;
-	return hal_i2s_transfer_async(&client->hal_i2s_dev, tx, rx, samples, NULL, NULL);
+
+	if (!cb)
+		return hal_i2s_transfer_async(&client->hal_i2s_dev, tx, rx, samples, NULL, NULL);
+
+	bridge = bus_async_bridge_claim(i2s_bridge_pool[client->base.slot_idx], I2S_MAX_ASYNC);
+	if (!bridge)
+		return MINI_ERR_BUSY;
+
+	bus_async_bridge_bind(bridge, client->base.pdev, cb, userdata);
+
+	ret = hal_i2s_transfer_async(&client->hal_i2s_dev, tx, rx, samples, i2s_async_hal_cb,
+				     bridge);
+	if (ret != MINI_OK)
+		bus_async_bridge_release(bridge);
+	return ret;
 }
 
-mt_err_t i2s_bus_transfer_poll(struct device *pdev, uint32_t timeout_ms)
+mt_err_t i2s_bus_transfer_poll(struct i2s_bus_client *client, uint32_t timeout_ms)
 {
-	struct i2s_bus_client *client = client_from_dev(pdev);
-	if (!client || !client->hw_open)
+	if (!client || !client->base.host || !client->base.hw_open)
 		return MINI_ERR_NODEV;
 	return hal_i2s_transfer_poll(&client->hal_i2s_dev, timeout_ms);
 }
 
-mt_err_t i2s_bus_set_dma_irq_mode(struct device *pdev, uint32_t irq_mode)
+mt_err_t i2s_bus_set_dma_irq_mode(struct i2s_bus_client *client, uint32_t irq_mode)
 {
-	struct i2s_bus_client *client = client_from_dev(pdev);
-	if (!client || !client->hw_open)
+	if (!client || !client->base.host || !client->base.hw_open)
 		return MINI_ERR_NODEV;
 	return hal_i2s_set_dma_irq_mode(&client->hal_i2s_dev, irq_mode);
 }
 
-mt_err_t i2s_bus_get_dma_irq_mode(struct device *pdev, uint32_t *irq_mode)
+mt_err_t i2s_bus_get_dma_irq_mode(struct i2s_bus_client *client, uint32_t *irq_mode)
 {
-	struct i2s_bus_client *client = client_from_dev(pdev);
-	if (!client || !client->hw_open)
+	if (!client || !client->base.host || !client->base.hw_open)
 		return MINI_ERR_NODEV;
 	return hal_i2s_get_dma_irq_mode(&client->hal_i2s_dev, irq_mode);
 }
 
-mt_err_t i2s_bus_dma_circ_start(struct device *pdev, int tx_enable, int rx_enable)
+mt_err_t i2s_bus_dma_circ_start(struct i2s_bus_client *client, int tx_enable, int rx_enable)
 {
-	struct i2s_bus_client *client = client_from_dev(pdev);
-	if (!client || !client->hw_open)
+	if (!client || !client->base.host || !client->base.hw_open)
 		return MINI_ERR_NODEV;
 	return hal_i2s_dma_circ_start(&client->hal_i2s_dev, tx_enable, rx_enable);
 }
 
-mt_err_t i2s_bus_dma_circ_stop(struct device *pdev)
+mt_err_t i2s_bus_dma_circ_stop(struct i2s_bus_client *client)
 {
-	struct i2s_bus_client *client = client_from_dev(pdev);
-	if (!client || !client->hw_open)
+	if (!client || !client->base.host || !client->base.hw_open)
 		return MINI_ERR_NODEV;
 	return hal_i2s_dma_circ_stop(&client->hal_i2s_dev);
 }
 
-mt_err_t i2s_bus_dma_circ_write(struct device *pdev, const uint16_t *data, uint32_t samples)
+mt_err_t i2s_bus_dma_circ_write(struct i2s_bus_client *client, const uint16_t *data,
+				uint32_t samples)
 {
-	struct i2s_bus_client *client = client_from_dev(pdev);
-	if (!client || !client->hw_open)
+	if (!client || !client->base.host || !client->base.hw_open)
 		return MINI_ERR_NODEV;
 	return hal_i2s_dma_circ_write(&client->hal_i2s_dev, data, samples);
 }
 
-mt_err_t i2s_bus_dma_circ_read(struct device *pdev, uint16_t *data, uint32_t samples)
+mt_err_t i2s_bus_dma_circ_read(struct i2s_bus_client *client, uint16_t *data, uint32_t samples)
 {
-	struct i2s_bus_client *client = client_from_dev(pdev);
-	if (!client || !client->hw_open)
+	if (!client || !client->base.host || !client->base.hw_open)
 		return MINI_ERR_NODEV;
 	return hal_i2s_dma_circ_read(&client->hal_i2s_dev, data, samples);
 }

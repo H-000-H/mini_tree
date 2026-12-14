@@ -32,7 +32,7 @@
 | `-1 .. -63` | common / stack | all `MINI_ERR_*` in `status.h`; `-28 .. -63` reserved for growth |
 | `-64 .. -511` | subsystem (32 codes per slot, 14 slots) | 0 net / 1 fs / 2 ota / 3 log / 4 system / 5 driver / 6..13 reserved |
 
-- Magnitude cap `MINI_ERR_MAX` (`511`) — `0` plus 511 error codes = 512 slots; `ERR_PTR` encodes as `ERR_SECTION_BASE + magnitude`, which still fits the address range reserved by `error_symbols.ld`, so the linker script is unchanged.
+- Magnitude cap `MINI_ERR_MAX` (`511`) — `0` plus 511 error codes = 512 slots; `ERR_PTR` encodes as `ERR_BASE + magnitude` using compile-time `ERR_BASE` in `status.h`, requiring no linker script.
 - Private codes come from `MINI_ERR_SUBSYS(base, idx)` (`base` = `MINI_ERR_SUBSYS_*_BASE`, `idx` 0..31; a larger index spills into the next slot) or from `MINI_ERR_BUILD(mag)` directly; `mini_err_sector_of()` / `mini_err_is_subsys()` / `mini_err_is_driver()` classify them and `mini_err_subsys_slot_of()` returns the slot number.
 - Driver/board no longer owns a dedicated range: it is slot 5 (`-224 .. -255`) of the subsystem sector, which `mini_err_is_driver()` detects; it stays mutually exclusive with `mini_err_is_subsys()`.
 - `mini_err_to_str()` yields log-friendly strings (`core/src/status.c`; dropped entirely by the linker when unreferenced).

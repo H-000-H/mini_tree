@@ -105,9 +105,9 @@ struct device_node {
  * init/open/close/ioctl/suspend/resume 返回 mt_err_t;
  * write/read 返回 int (已传输字节数或负 MINI_ERR_*, 混合契约) */
 struct file_operations {
-	mt_err_t (*init)(struct device *pdev);		     /**< 设备初始化 */
-	mt_err_t (*open)(struct device *pdev, uint32_t flags); /**< 打开设备 (flags 见 DEV_O_*) */
-	mt_err_t (*close)(struct device *pdev);		     /**< 关闭设备 */
+	mt_err_t (*init)(struct device *pdev);		     /**< 设备初始化 (可选; 与 open 均为空时 probe 后自动就绪) */
+	mt_err_t (*open)(struct device *pdev, uint32_t flags); /**< 打开设备 (可选, flags 见 DEV_O_*) */
+	mt_err_t (*close)(struct device *pdev);		     /**< 关闭设备 (可选, NULL 时仅切换状态) */
 	int (*write)(struct device *pdev, const void *buffer, size_t len,
 		     uint32_t timeout_ms); /**< 写数据: 已写字节数或负数 MINI_ERR_* (混合契约) */
 	int (*read)(struct device *pdev, void *buffer, size_t len,
@@ -127,6 +127,7 @@ struct device {
 	mini_mutex_t	    *lock; /**< per-device 递归锁 (mini_mutex_create_static_recursive) */
 	struct dev_lifecycle lc;   /**< 驱动 I/O 生命周期 (probe 时 device_lc_bind) */
 	void		    *platform_data; /**< board 层注入的静态数据, probe 前设置 */
+	void		    *bus_host;	    /**< 控制器设备挂接的总线 host 描述符 (O(1) 绑定) */
 	const char	    *magic;	    /**< 设备魔数 ("<模块名>-mini-tree-device",
 					       用于验证设备类型)find_by_label不强制检验提供给上层自检验设备类型*/
 };

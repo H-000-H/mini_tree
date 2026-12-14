@@ -73,6 +73,10 @@ MINI_STATIC_INLINE mt_err_t vfs_gpio_toggle(struct vfs_gpio_arg *vfs_arg)
 	return hal_gpio_fast_toggle(vfs_arg->obj);
 }
 
+struct device;
+mt_err_t vfs_gpio_probe(struct device *pdev) MINI_WARN_UNUSED_RESULT;
+mt_err_t vfs_gpio_remove(struct device *pdev) MINI_WARN_UNUSED_RESULT;
+
 #ifdef __cplusplus
 }
 #endif

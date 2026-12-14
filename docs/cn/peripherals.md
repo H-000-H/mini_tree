@@ -26,16 +26,22 @@
 
 | 外设 | HAL 路径 | 后端 / 依赖 |
 | :--- | :--- | :--- |
-| GPIO | `hal/gpio/hal_gpio.{h,c}` | `hal/amp`（多核时） |
+| GPIO | `hal/gpio/hal_gpio.{h,c}` | 经 `vfs/gpio` 暴露 |
 | UART | `hal/uart/hal_uart.{h,c}` | 依赖 `bus/uart` |
 | SPI | `hal/spi/hal_spi.{h,c}` | 依赖 `bus/spi` |
 | I2C | `hal/i2c/hal_i2c.{h,c}` | 依赖 `bus/i2c` |
-| TIM | `hal/tim/hal_tim.{h,c}` | 通用定时 |
-| ADC | `hal/adc/hal_adc.{h,c}` | 经 `vfs/adc` 暴露 |
-| WDT | `hal/wdt/hal_wdt.{h,c}` | `system` 的 WDT 组 |
-| AMP | `hal/amp/hal_amp.{h,c}` | 多核消息 / 启动 |
+| CAN | `hal/can/hal_can.{h,c}` | 依赖 `bus/can` |
+| I2S | `hal/i2s/hal_i2s.{h,c}` | 依赖 `bus/i2s` |
+| USB | `hal/usb/hal_usb.{h,c}` | 依赖 `bus/usb` |
+| TIM / PWM | `hal/tim/hal_tim.{h,c}` | 经 `vfs/tim` 暴露 |
+| ADC / DAC / OPA | `hal/{adc,dac,opa}/hal_*.{h,c}` | 经 `vfs/{adc,dac,opa}` 暴露 |
+| RTC / IWDG / WWDG | `hal/{rtc,iwdg,wwdg}/hal_*.{h,c}` | 经 `vfs/{rtc,iwdg,wwdg}` 暴露 |
+| Flash | `hal/flash/hal_flash.{h,c}` | 经 `vfs/flash` + `system/flash_bridge` 服务日志/OTA |
+| Ethernet | `hal/eth/hal_eth.{h,c}` | 经 `vfs/eth`（二层帧），lwIP 走 `net/port/ethif` |
+| RNG / CRC | `hal/{rng,crc}/hal_*.{h,c}` | **HAL-Only**（不走 VFS；TLS 自动优先调用 `hal_rng_read`） |
+| AMP / Platform Safety | `hal/amp/hal_amp.{h,c}` · `hal/system/hal_platform_safety.{h,c}` | **HAL-Only**（多核/中断/安全停机） |
 
-> 所有 HAL 提供 weak 空实现，无板级即可编过。
+> 所有 HAL 提供 weak 空实现，无板级即可编过；且每份 HAL `.c` 函数内均附 `@note 平台内部约定`。
 
 ---
 
@@ -43,23 +49,22 @@
 
 | 外设 | VFS 路径 | 依赖 |
 | :--- | :--- | :--- |
-| UART 设备 | `vfs/uart/vfs-uart.{c,h}` | `hal/uart` + `bus/uart` |
-| ADC 设备 | `vfs/adc/vfs-adc.c` | `hal/adc` |
-| SPI 从设备 | `vfs/spi/vfs-spi.{c,h}` | `hal/spi` + `bus/spi` |
-| I2C 从设备 | `vfs/i2c/vfs-i2c.{c,h}` | `hal/i2c` + `bus/i2c` |
-| USB 设备/主机 | `vfs/usb/vfs-usb.{c,h}` | TinyUSB（`mini_tree_register(LIB tinyusb <本地路径>)`） |
-
-> VFS 层驱动（`vfs/`）因池重置需显式再绑定（见 [driver_guide.md](driver_guide.md) §7）。
+| GPIO / TIM / RTC / IWDG / WWDG | `vfs/{gpio,tim,rtc,iwdg,wwdg}/` | 对应 `hal/*` |
+| ADC / DAC / OPA | `vfs/{adc,dac,opa}/` | 对应 `hal/*`（`vfs-opa` 演示可选 `open`/`close` = `NULL`） |
+| Flash | `vfs/flash/vfs-flash.{c,h}` | `hal/flash`（并由 `flash_bridge` 桥接 `mini-log` / `mini-ota`） |
+| Ethernet | `vfs/eth/vfs-eth.{c,h}` | `hal/eth`（零 lwIP 依赖） |
+| UART / SPI / I2C / CAN / I2S | `vfs/{uart,spi,i2c,can,i2s}/` | `hal/*` + `bus/*`（O(1) 客户端句柄） |
+| USB 设备/主机 | `vfs/usb/vfs-usb.{c,h}` | TinyUSB + `bus/usb` |
 
 ---
 
 ## 4. Bus 矩阵
 
-| 总线 | Bus 路径 | 控制器抽象 |
+> 所有总线共用的池分配、类型校验、引用计数与异步桥接统一收敛在 [board/src/bus.c](../../board/src/bus.c)，对外暴露强类型 `struct xxx_bus_client *` 句柄。
+
+| 总线 | Bus 路径 | 说明 |
 | :--- | :--- | :--- |
-| UART | `bus/uart/uart_bus.{c,h}` | 控制器表 + 端口注册 |
-| SPI | `bus/spi/spi_bus.{c,h}` | 控制器表 + 片选 |
-| I2C | `bus/i2c/i2c_bus.{c,h}` | 控制器表 + 地址 |
+| UART / SPI / I2C / CAN / I2S / USB | `bus/{uart,spi,i2c,can,i2s,usb}/` | 统一挂载 `board/src/bus.c` 生命周期，无虚表与 `strcmp` |
 
 ---
 

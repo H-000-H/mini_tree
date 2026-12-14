@@ -95,7 +95,7 @@ Condensed map below; full TOC in [docs/README.md](README.md).
 | Coding | [service_spec](service_spec.md) · [peripherals](peripherals.md) · [runtime_services](runtime_services.md) · [can_hook](can_hook.md) · [fast_path](fast_path.md) · [api_compatibility](api_compatibility.md) |
 | Diagnostics | [debug_monitor](debug_monitor.md) · [problem_summary](problem_summary.md) |
 | Selection | [design_decisions](design_decisions.md) · [references](references.md) |
-| Index | [file_index](file_index.md) · [roadmap](roadmap.md) · [todolist](todolist.md) |
+| Index | [file_index](file_index.md) · [roadmap](roadmap.md) |
 | Tools | [tools_guide](../tools_guide.md) |
 
 ---

@@ -50,6 +50,9 @@ struct mini_mutex {
 	mini_mutex_type_t type;	 /**< 创建期绑定, 运行期不变 */
 	MINI_ATOMIC_UINT  lock;	 /**< 持有标志 (0 = 空闲) */
 	MINI_ATOMIC_UINT  depth; /**< 递归深度 */
+#if CONFIG_CPU_CORES > 1
+	MINI_ATOMIC_UINT  owner; /**< 持锁核心 ID (UINT32_MAX = 无) */
+#endif
 };
 
 _Static_assert(sizeof(struct mini_mutex) <= MINI_MUTEX_STORAGE_SIZE,
@@ -65,6 +68,9 @@ static mt_err_t mini_mutex_init(struct mini_mutex *mutex, mini_mutex_type_t type
 	mutex->type = type;
 	MINI_ATOMIC_STORE(&mutex->lock, 0U, MINI_RELEASE);
 	MINI_ATOMIC_STORE(&mutex->depth, 0U, MINI_RELEASE);
+#if CONFIG_CPU_CORES > 1
+	MINI_ATOMIC_STORE(&mutex->owner, UINT32_MAX, MINI_RELEASE);
+#endif
 	return MINI_OK;
 }
 
@@ -72,13 +78,16 @@ static mt_err_t mini_mutex_init(struct mini_mutex *mutex, mini_mutex_type_t type
 static mt_err_t mini_mutex_try_acquire(struct mini_mutex *mutex)
 {
 #if CONFIG_CPU_CORES > 1
+	uint32_t core	  = (uint32_t)hal_cpu_get_id();
 	uint32_t expected = 0;
 	if (MINI_ATOMIC_CAS(&mutex->lock, &expected, 1, MINI_ACQUIRE, MINI_RELAXED)) {
+		MINI_ATOMIC_STORE(&mutex->owner, core, MINI_RELAXED);
 		MINI_ATOMIC_STORE(&mutex->depth, 1, MINI_RELAXED);
 		return MINI_OK;
 	}
 
-	if (mutex->type == MINI_MUTEX_RECURSIVE) {
+	if (mutex->type == MINI_MUTEX_RECURSIVE &&
+	    MINI_ATOMIC_LOAD(&mutex->owner, MINI_RELAXED) == core) {
 		uint32_t depth = MINI_ATOMIC_LOAD(&mutex->depth, MINI_RELAXED);
 		if (depth == 0U)
 			return MINI_ERR_BUSY;
@@ -179,6 +188,10 @@ mt_err_t mini_mutex_unlock(mini_mutex_t *mtx)
 	struct mini_mutex *mutex = (struct mini_mutex *)mtx;
 
 #if CONFIG_CPU_CORES > 1
+	uint32_t core = (uint32_t)hal_cpu_get_id();
+	if (MINI_ATOMIC_LOAD(&mutex->owner, MINI_RELAXED) != core)
+		return MINI_ERR_IO;
+
 	uint32_t depth = MINI_ATOMIC_LOAD(&mutex->depth, MINI_RELAXED);
 	if (depth == 0U)
 		return MINI_ERR_IO;
@@ -189,6 +202,7 @@ mt_err_t mini_mutex_unlock(mini_mutex_t *mtx)
 	}
 
 	MINI_ATOMIC_STORE(&mutex->depth, 0U, MINI_RELAXED);
+	MINI_ATOMIC_STORE(&mutex->owner, UINT32_MAX, MINI_RELAXED);
 	MINI_ATOMIC_STORE(&mutex->lock, 0U, MINI_RELEASE);
 	return MINI_OK;
 #else
@@ -220,8 +234,11 @@ void mini_mutex_destroy(mini_mutex_t *mtx)
 
 	/* 裸机忙等锁没有等待队列, 清状态即可 (对齐 mini-os 的 delete_static 语义) */
 	struct mini_mutex *mutex = (struct mini_mutex *)mtx;
-	MINI_ATOMIC_STORE(&mutex->lock, 0U, MINI_RELEASE);
 	MINI_ATOMIC_STORE(&mutex->depth, 0U, MINI_RELEASE);
+#if CONFIG_CPU_CORES > 1
+	MINI_ATOMIC_STORE(&mutex->owner, UINT32_MAX, MINI_RELEASE);
+#endif
+	MINI_ATOMIC_STORE(&mutex->lock, 0U, MINI_RELEASE);
 }
 
 /* -------------------------------------------------------------------------- */
@@ -379,13 +396,14 @@ mini_pre_execution(MINI_PRE_EXEC_PRIO_QUEUE_POOL) static void mini_queue_pool_bo
 	MINI_IGNORE_RESULT(mini_slot_init(&queue_pool_ctrl, queue_used, MINI_BARE_QUEUE_POOL_SIZE));
 }
 
-/* 句柄 -> 池下标 (同时校验该槽位确实被占用) */
+/* 句柄 -> 池下标 (同时通过位图校验该槽位确实被占用) */
 static int mini_queue_index_of(mini_queue_t *queue)
 {
 	if (!queue)
 		return -1;
 	int idx = (int)((struct mini_queue *)queue - queues);
-	if (idx < 0 || idx >= MINI_BARE_QUEUE_POOL_SIZE || !queue_used[idx])
+	if (idx < 0 || idx >= MINI_BARE_QUEUE_POOL_SIZE ||
+	    !mini_slot_is_used(&queue_pool_ctrl, idx))
 		return -1;
 	return idx;
 }

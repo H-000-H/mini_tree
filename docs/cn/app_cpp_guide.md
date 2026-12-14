@@ -20,7 +20,7 @@
    - [推荐](#推荐)
    - [少用](#少用)
    - [非必要不用](#非必要不用)
-   - [禁止（仓规）](#禁止仓规)
+   - [核心约束（仓规）](#核心约束仓规)
 
 ---
 
@@ -80,7 +80,7 @@
 ### 非必要不用
 
 - **非必要不用 `std::function`** — 可能分配；简单回调优先函数指针或短 lambda
-- **非必要禁止递归** — MCU 栈小，递归深度不可控易栈溢出；改为迭代或显式栈
+- **非必要避免递归** — MCU 栈小，递归深度不可控易栈溢出；优先迭代或显式栈
 - **非必要不用深度拷贝** — 深拷贝耗栈/耗时；优先引用、移动、string_view/span
 - **非必要别走巨复杂 cpp 语法** — 可读性差、工具链差异大、体积膨胀；保持简单可审查子集
 - **非必要不用 shared_ptr 等堆智能指针** — 仍可能堆；用引用/句柄/对象池
@@ -88,21 +88,25 @@
 - **非必要不做热路径狂打日志** — 抖动；ISR 禁止重活与格式化
 - **非必要不用 thread_local 大对象** — BSS/栈压力，生命周期难控
 
-### 禁止（仓规）
+### 核心约束（仓规）
 
-- **禁止异常** — 异常表占 Flash，嵌入式常关 EH；统一用 status/错误码
-- **禁止 rtti** — `typeid`/`dynamic_cast` 占空间；用静态类型与 variant/枚举
-- **禁止应用层 goto** — 破坏结构化控制流；用函数拆分与状态机
-- **禁止 `new`/`delete`** — 堆不确定、碎片化；用静态存储、`std::array` 或对象池
-- **禁止 `malloc`/`free`/`realloc`** — 同堆问题；全部静态或池化
-- **禁止应用层直接调 `hal_*` 或厂商 SDK** — 破坏分层；业务代码建议走 device/VFS/EventBus，需要 OS 能力时直接用内核原生 API（应用层不在中间件强制范围内）
-- **禁止 ISR 里 mutex/malloc/打印/重逻辑** — fast_path 红线，易死锁与抖动
-- **开启 `DEVICE_WARN_UNUSED_RESULT` 后禁止忽略 `device_*` 返回值** — 该开关默认关闭（应用层可宽松）；开启后忽略 `device_open/read/write/ioctl` 返回值会报警。底层 HAL/bus 的 `MINI_WARN_UNUSED_RESULT` 默认开启始终强制，确需忽略用 `MINI_IGNORE_RESULT()`
-- **禁止 C 风格 VLA** — 栈大小运行期不定，易溢出
-- **禁止依赖未定义行为** — 未初始化/越界难复现
-- **禁止头文件放非 inline 重定义实体** — ODR 与代码膨胀
-- **禁止业务直调 `xTaskCreate` 等内核 API** — 统一 `mini_task_*`，便于换 OS 后端
-- **禁止散落 magic number** — 走 Kconfig/config.h 或命名常量
+- **关闭异常与 RTTI** — 嵌入式通常关闭 EH/RTTI，统一用错误码与静态类型
+- **禁止堆分配（普通 `new`/`delete`、`malloc`/`free`）** — 避免碎片与不确定延迟；请用静态存储、`std::array`、对象池或静态缓冲 + placement `new`
+- **不写单例（`getInstance()`）；推荐静态缓冲 + placement `new`（`new (buffer) ClassName(...)`）**：
+  - 单例会让模块间产生隐式强耦合，依赖不透明；用 `alignas(T)` 静态缓冲配合 placement `new`，在系统就绪后通过构造函数显式传入依赖即可（零堆分配、无耦合）：
+    ```cpp
+    #include <new>
+
+    alignas(AppService) static uint8_t app_service_buf[sizeof(AppService)];
+
+    void app_start(struct device *uart_dev)
+    {
+        auto *service = new (app_service_buf) AppService(uart_dev);
+        service->run();
+    }
+    ```
+- **ISR 内不做阻塞/打印/重逻辑** — 仅置位或投递事件，耗时处理放线程/主循环
+- **应用层不直调 `hal_*` 或厂商 SDK** — 外设访问走 `device`/VFS/EventBus，OS 能力直接用内核原生 API
 
 ---
 

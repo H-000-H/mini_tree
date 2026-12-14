@@ -61,6 +61,12 @@ struct i2c_trans_result_arg {
 	size_t	*trans_len; /**< 输出: 实际接收字节数 */
 };
 
+mt_err_t vfs_i2c_priv_probe_master(struct device *pdev) MINI_WARN_UNUSED_RESULT;
+mt_err_t vfs_i2c_priv_probe_slave(struct device *pdev) MINI_WARN_UNUSED_RESULT;
+mt_err_t vfs_i2c_priv_remove(struct device *pdev) MINI_WARN_UNUSED_RESULT;
+mt_err_t i2c_vfs_probe(struct device *pdev) MINI_WARN_UNUSED_RESULT;
+mt_err_t i2c_vfs_remove(struct device *pdev) MINI_WARN_UNUSED_RESULT;
+
 #ifdef __cplusplus
 }
 #endif

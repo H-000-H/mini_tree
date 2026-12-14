@@ -86,12 +86,6 @@ static mt_err_t vfs_gpio_open(struct device *pdev, uint32_t flags)
 				return ret;
 			}
 		}
-		ret = hal_gpio_irq_enable(&priv->obj);
-		if (ret != MINI_OK) {
-			MINI_IGNORE_RESULT(hal_gpio_deinit(&priv->obj));
-			dev_lc_open_abort(lc);
-			return ret;
-		}
 	}
 
 	dev_lc_open_end(lc);
@@ -122,7 +116,6 @@ static mt_err_t vfs_gpio_close(struct device *pdev)
 		return last;
 
 	if (last) {
-		MINI_IGNORE_RESULT(hal_gpio_irq_disable(&priv->obj));
 		MINI_IGNORE_RESULT(hal_gpio_deinit(&priv->obj));
 	}
 
@@ -259,7 +252,7 @@ static const struct file_operations gpio_fops = {
  * @param[in] pdev 设备对象指针
  * @return 成功返回 MINI_OK, 失败返回负数错误码
  */
-static mt_err_t vfs_gpio_probe(struct device *pdev)
+MINI_WEAK mt_err_t vfs_gpio_probe(struct device *pdev)
 {
 	struct vfs_gpio_priv *priv;
 	int		      port_val = 0, pin_val = 0, clk_val = 0;
@@ -345,7 +338,7 @@ err_pool:
  * @param[in] pdev 设备对象指针
  * @return 成功返回 MINI_OK, 失败返回负数错误码
  */
-static mt_err_t vfs_gpio_remove(struct device *pdev)
+MINI_WEAK mt_err_t vfs_gpio_remove(struct device *pdev)
 {
 	struct vfs_gpio_priv *priv;
 	struct dev_lifecycle *lc;
@@ -376,4 +369,4 @@ static mt_err_t vfs_gpio_remove(struct device *pdev)
 	return MINI_OK;
 }
 
-DRIVER_REGISTER(gpios, "mt-gpios", vfs_gpio_probe, vfs_gpio_remove)
+DRIVER_REGISTER_WEAK(gpios, "mt-gpios", vfs_gpio_probe, vfs_gpio_remove)

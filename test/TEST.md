@@ -98,7 +98,7 @@ cmake --build test/build/fw-bare -j
 ```
 
 产物：`test/build/fw-bare/mini_tree_test.elf`。
-链接脚本 `test/board/linker/stm32h743.ld` + 仓库根的 `error_symbols.ld`。
+链接脚本 `test/board/linker/stm32h743.ld`。
 
 ### 3. 在 Renode 里跑
 
@@ -114,6 +114,10 @@ cd <repo-root>/test
   -e 'emulation CreateUARTHub "uartHub"' \
   -e 'connector Connect sysbus.usart2 uartHub' \
   -e 'connector Connect sysbus.usart3 uartHub' \
+  -e 'emulation CreateSwitch "ethSwitch"' \
+  -e 'connector Connect ethernet ethSwitch' \
+  -e 'emulation CreateNetworkServer "ethHost" "192.168.100.100"' \
+  -e 'connector Connect ethHost ethSwitch' \
   -e 'sysbus.spi4.spiClient EnqueueValue 0xA5' \
   -e 'sysbus.spi4.spiClient EnqueueValue 0x5A' \
   -e 'sysbus.spi4.spiClient EnqueueValue 0x3C' \

@@ -12,6 +12,7 @@
 #define COMPILER_COMPAT_H
 
 #include "compiler_inline.h"
+#include "mini_arch.h"
 #include <stddef.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -503,14 +504,7 @@ MINI_STATIC_INLINE void auto_free_ptr(void *ptr)
  * @note  平台无关的 WFI 封装: Cortex-M 用 __WFI, RISCV 用 wfi;
  *        调用方需保证随后确有中断到达, 否则 CPU 睡死.
  */
-#if defined(__CORTEX_M0) || defined(__CORTEX_M0PLUS) || defined(__CORTEX_M3) || \
-	defined(__CORTEX_M4) || defined(__CORTEX_M4F) || defined(__CORTEX_M7)
-#define MINI_WFI() __WFI()
-#elif defined(__riscv)
-#define MINI_WFI() __asm__ volatile("wfi")
-#else
-#define MINI_WFI() ((void)0)
-#endif
+#define MINI_WFI() arch_wfi()
 
 /* -------------------------------------------------------------------------- */
 /* 内存操作封装 */
@@ -953,27 +947,9 @@ inline const std::atomic<T> *mini_atomic_cast(const T *p)
 
 #if MINI_ATOMIC_IRQ_SOFT_ATOMIC
 
-/* 软件原子: PRIMASK (ARM) / mstatus.MIE (RISC-V M 模式) 关中断临界区 */
-#if defined(__riscv)
-#define MINI_ATOMIC_IRQ_SAVE()                           \
-	__extension__({                                  \
-		unsigned long _mini_at_ms;               \
-		__asm__ volatile("csrrc %0, mstatus, %1" \
-				 : "=r"(_mini_at_ms)     \
-				 : "rK"(0x8)             \
-				 : "memory");            \
-		_mini_at_ms;                             \
-	})
-#define MINI_ATOMIC_IRQ_RESTORE(x) __asm__ volatile("csrw mstatus, %0" ::"r"(x) : "memory")
-#else
-#define MINI_ATOMIC_IRQ_SAVE()                                                              \
-	__extension__({                                                                     \
-		unsigned long _mini_at_pm;                                                  \
-		__asm__ volatile("mrs %0, primask\ncpsid i" : "=r"(_mini_at_pm)::"memory"); \
-		_mini_at_pm;                                                                \
-	})
-#define MINI_ATOMIC_IRQ_RESTORE(x) __asm__ volatile("msr primask, %0" ::"r"(x) : "memory")
-#endif
+/* 软件原子: 调用 arch_irq_save/restore 真汇编原语关中断临界区 */
+#define MINI_ATOMIC_IRQ_SAVE()	   arch_irq_save()
+#define MINI_ATOMIC_IRQ_RESTORE(x) arch_irq_restore((x))
 
 #define MINI_ATOMIC_SOFT_STORE(p, v, m) (*(p) = (v))
 #define MINI_ATOMIC_SOFT_LOAD(p, m) (*(p))

@@ -252,7 +252,7 @@ function(mini_tree_collect)
         "${MINI_TREE_SOURCE_DIR}/drivers/*/include"
         "${MINI_TREE_SOURCE_DIR}/vfs/*"
         "${MINI_TREE_SOURCE_DIR}/bus/*")
-    set(_scan_dirs ${_drivers} ${_in_tree})
+    set(_scan_dirs ${_in_tree} ${_drivers})
     if(NOT MINI_TREE_USB)
         list(FILTER _scan_dirs EXCLUDE REGEX "/usb$")
     endif()
@@ -442,7 +442,7 @@ function(mini_tree_codegen MODE)
 
     # Keep the command line short on Windows by scanning in-tree relative paths.
     set(_scan_args "")
-    foreach(_dir IN LISTS MINI_TREE_SCAN_DIRS)
+    foreach(_dir IN LISTS MINI_TREE_SCAN_DIRS MINI_TREE_SCAN_FILES)
         if(IS_ABSOLUTE "${_dir}" AND "${_dir}" MATCHES "^${MINI_TREE_SOURCE_DIR}/")
             file(RELATIVE_PATH _rel "${MINI_TREE_SOURCE_DIR}" "${_dir}")
             list(APPEND _scan_args "${_rel}")
@@ -453,6 +453,27 @@ function(mini_tree_codegen MODE)
 
     file(GLOB _dtc_py "${MINI_TREE_SOURCE_DIR}/tools/dts/dtc_lite/*.py")
     file(GLOB_RECURSE _bindings "${MINI_TREE_BINDINGS_DIR}/*.h")
+
+    # Configure 期先生成一次板级表与 dt_used_drivers.txt，保证首次构建即可按 DTS 裁剪源码
+    execute_process(
+        COMMAND "${Python3_EXECUTABLE}" "${MINI_TREE_SOURCE_DIR}/tools/dts/dtc-lite.py"
+                "${MINI_TREE_DTS}" "${_board_dir}" ${_dtc_args}
+                --include-file "${_dtc_inc_file}" ${_scan_args}
+        WORKING_DIRECTORY "${MINI_TREE_SOURCE_DIR}"
+        RESULT_VARIABLE _dtc_rc
+        OUTPUT_VARIABLE _dtc_stdout
+        ERROR_VARIABLE _dtc_stderr)
+    if(NOT _dtc_rc EQUAL 0)
+        message(FATAL_ERROR "dtc-lite.py failed (rc=${_dtc_rc}):\n${_dtc_stdout}${_dtc_stderr}")
+    endif()
+
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+        "${MINI_TREE_SOURCE_DIR}/tools/dts/dtc-lite.py"
+        ${_dtc_py}
+        ${MINI_TREE_DTS_FILES}
+        ${MINI_TREE_DTSI_FILES}
+        ${_bindings}
+        ${MINI_TREE_SCAN_DEPS})
 
     add_custom_command(
         OUTPUT ${_board_srcs} ${_board_hdrs} "${_board_used}"
@@ -480,8 +501,9 @@ endfunction()
 # ---------------------------------------------------------------------------
 # mini_tree_common_sources()
 #
-# HAL / board / core / system plus the portable vfs and bus drivers.  Board
-# projects append their own product drivers on top of MINI_TREE_DRIVER_SRCS.
+# HAL / board / core / system / common utilities.
+# DTS-driven drivers (vfs / bus / product drivers) are resolved separately by
+# mini_tree_driver_sources() from dt_used_drivers.txt.
 # ---------------------------------------------------------------------------
 function(mini_tree_common_sources)
     set(_hal
@@ -496,10 +518,14 @@ function(mini_tree_common_sources)
         "${MINI_TREE_SOURCE_DIR}/hal/wwdg/hal_wwdg.c"
         "${MINI_TREE_SOURCE_DIR}/hal/adc/hal_adc.c"
         "${MINI_TREE_SOURCE_DIR}/hal/dac/hal_dac.c"
+        "${MINI_TREE_SOURCE_DIR}/hal/flash/hal_flash.c"
+        "${MINI_TREE_SOURCE_DIR}/hal/eth/hal_eth.c"
+        "${MINI_TREE_SOURCE_DIR}/hal/rng/hal_rng.c"
+        "${MINI_TREE_SOURCE_DIR}/hal/crc/hal_crc.c"
+        "${MINI_TREE_SOURCE_DIR}/hal/opa/hal_opa.c"
         "${MINI_TREE_SOURCE_DIR}/hal/tim/hal_tim.c"
         "${MINI_TREE_SOURCE_DIR}/hal/amp/hal_amp.c"
-        "${MINI_TREE_SOURCE_DIR}/hal/system/hal_platform_safety.c"
-        "${MINI_TREE_SOURCE_DIR}/hal/system/hal_systick.c")
+        "${MINI_TREE_SOURCE_DIR}/hal/system/hal_platform_safety.c")
 
     set(_board
         "${MINI_TREE_SOURCE_DIR}/board/src/board_device.c"
@@ -515,6 +541,8 @@ function(mini_tree_common_sources)
         "${MINI_TREE_SOURCE_DIR}/core/src/mini_slot.c"
         "${MINI_TREE_SOURCE_DIR}/core/src/mini_time.c"
         "${MINI_TREE_SOURCE_DIR}/core/src/status.c"
+        "${MINI_TREE_SOURCE_DIR}/algorithm/buffer/circle_fifo_buffer.c"
+        "${MINI_TREE_SOURCE_DIR}/algorithm/buffer/double_buffer.c"
         "${MINI_TREE_SOURCE_DIR}/mini-log/src/log.c"
         "${MINI_TREE_SOURCE_DIR}/mini-log/src/crc.c"
         "${MINI_TREE_SOURCE_DIR}/mini-log/src/mini_log_port.c")
@@ -522,40 +550,91 @@ function(mini_tree_common_sources)
         list(APPEND _core "${MINI_TREE_SOURCE_DIR}/core/src/event_bus.c")
     endif()
 
-    set(_driver
-        "${MINI_TREE_SOURCE_DIR}/vfs/gpio/vfs-gpio.c"
-        "${MINI_TREE_SOURCE_DIR}/vfs/spi/vfs-spi.c"
-        "${MINI_TREE_SOURCE_DIR}/vfs/uart/vfs-uart.c"
-        "${MINI_TREE_SOURCE_DIR}/vfs/i2c/vfs-i2c.c"
-        "${MINI_TREE_SOURCE_DIR}/vfs/tim/vfs-tim.c"
-        "${MINI_TREE_SOURCE_DIR}/vfs/adc/vfs-adc.c"
-        "${MINI_TREE_SOURCE_DIR}/vfs/can/vfs-can.c"
-        "${MINI_TREE_SOURCE_DIR}/bus/spi/spi_bus.c"
-        "${MINI_TREE_SOURCE_DIR}/bus/uart/uart_bus.c"
-        "${MINI_TREE_SOURCE_DIR}/bus/i2c/i2c_bus.c"
-        "${MINI_TREE_SOURCE_DIR}/bus/can/can_bus.c"
-        "${MINI_TREE_SOURCE_DIR}/algorithm/buffer/circle_fifo_buffer.c"
-        "${MINI_TREE_SOURCE_DIR}/algorithm/buffer/double_buffer.c")
-
     set(_system "")
     if(MINI_TREE_SYSTEM)
         set(_system
             "${MINI_TREE_SOURCE_DIR}/system/src/system_init.c"
-            "${MINI_TREE_SOURCE_DIR}/system/src/safe_state.c")
+            "${MINI_TREE_SOURCE_DIR}/system/src/safe_state.c"
+            "${MINI_TREE_SOURCE_DIR}/system/src/flash_bridge.c")
     endif()
 
     if(MINI_TREE_USB)
-        list(APPEND _hal    "${MINI_TREE_SOURCE_DIR}/hal/usb/hal_usb.c")
-        list(APPEND _driver
-            "${MINI_TREE_SOURCE_DIR}/bus/usb/usb_bus.c"
-            "${MINI_TREE_SOURCE_DIR}/vfs/usb/vfs-usb.c")
+        list(APPEND _hal "${MINI_TREE_SOURCE_DIR}/hal/usb/hal_usb.c")
     endif()
 
     set(MINI_TREE_HAL_SRCS     "${_hal}"    PARENT_SCOPE)
     set(MINI_TREE_BOARD_SRCS   "${_board}"  PARENT_SCOPE)
     set(MINI_TREE_CORE_SRCS    "${_core}"   PARENT_SCOPE)
-    set(MINI_TREE_DRIVER_SRCS  "${_driver}" PARENT_SCOPE)
     set(MINI_TREE_SYSTEM_SRCS  "${_system}" PARENT_SCOPE)
+endfunction()
+
+# ---------------------------------------------------------------------------
+# mini_tree_driver_sources(<out_var>)
+#
+# Resolves in-tree vfs/bus/product drivers strictly from dt_used_drivers.txt
+# (generated by dtc-lite.py), plus explicit Kconfig runtime hooks.
+# Also sets MINI_TREE_EXTERNAL_DRIVER_SRCS in the caller's scope for any
+# matched sources outside MINI_TREE_SOURCE_DIR.
+# ---------------------------------------------------------------------------
+function(mini_tree_driver_sources OUT_VAR)
+    file(GLOB _all_in_tree
+        "${MINI_TREE_SOURCE_DIR}/vfs/*/*.c"
+        "${MINI_TREE_SOURCE_DIR}/bus/*/*.c"
+        "${MINI_TREE_SOURCE_DIR}/drivers/*/src/*.c")
+    if(NOT MINI_TREE_USB)
+        list(FILTER _all_in_tree EXCLUDE REGEX "/(vfs|bus)/usb/")
+    endif()
+
+    set(_used_file "${MINI_TREE_BOARD_GEN_DIR}/dt_used_drivers.txt")
+    set(_selected "")
+    set(_external "")
+
+    if(EXISTS "${_used_file}")
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_used_file}")
+        file(STRINGS "${_used_file}" _used)
+        set(_used_norm "")
+        foreach(_u IN LISTS _used)
+            if(_u)
+                file(TO_CMAKE_PATH "${_u}" _u_cmake)
+                list(APPEND _used_norm "${_u_cmake}")
+            endif()
+        endforeach()
+
+        set(_in_tree_norm "")
+        foreach(_src IN LISTS _all_in_tree)
+            get_filename_component(_src_real "${_src}" REALPATH)
+            file(TO_CMAKE_PATH "${_src_real}" _src_cmake)
+            list(APPEND _in_tree_norm "${_src_cmake}")
+            if(_src_cmake IN_LIST _used_norm)
+                list(APPEND _selected "${_src}")
+            endif()
+        endforeach()
+
+        foreach(_u IN LISTS _used_norm)
+            if(NOT (_u IN_LIST _in_tree_norm))
+                list(APPEND _external "${_u}")
+            endif()
+        endforeach()
+    else()
+        set(_selected ${_all_in_tree})
+    endif()
+
+    # 运行时非 DTS 显式引用补齐:
+    # - bare + xtask 调度器会调 vfs_tim_get_hal_dev()
+    # - CONFIG_USB 启用时 system_init.c 会调 usb_bus_task()
+    if(MINI_OS_DEFINE STREQUAL "CONFIG_OS_BARE" AND MINI_TREE_XTASK)
+        list(APPEND _selected "${MINI_TREE_SOURCE_DIR}/vfs/tim/vfs-tim.c")
+    endif()
+    if(MINI_TREE_USB)
+        list(APPEND _selected
+            "${MINI_TREE_SOURCE_DIR}/bus/usb/usb_bus.c"
+            "${MINI_TREE_SOURCE_DIR}/bus/usb/usb_net_cb.c")
+    endif()
+
+    list(REMOVE_DUPLICATES _selected)
+    list(REMOVE_DUPLICATES _external)
+    set(${OUT_VAR} "${_selected}" PARENT_SCOPE)
+    set(MINI_TREE_EXTERNAL_DRIVER_SRCS "${_external}" PARENT_SCOPE)
 endfunction()
 
 # Include directories shared by every target in the tree.
@@ -573,6 +652,7 @@ function(mini_tree_includes OUT_VAR)
         "${MINI_TREE_SOURCE_DIR}/board/include"
         "${MINI_TREE_SOURCE_DIR}/board/define/vfs"
         "${MINI_TREE_SOURCE_DIR}/core/include"
+        "${MINI_TREE_SOURCE_DIR}/arch/include"
         "${MINI_TREE_SOURCE_DIR}/system/include"
         "${MINI_TREE_SOURCE_DIR}/algorithm/buffer"
         "${MINI_TREE_SOURCE_DIR}/mini-log/inc"

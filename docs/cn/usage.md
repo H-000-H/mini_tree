@@ -95,7 +95,7 @@
 | 编码 | [service_spec](service_spec.md) · [peripherals](peripherals.md) · [runtime_services](runtime_services.md) · [can_hook](can_hook.md) · [fast_path](fast_path.md) · [api_compatibility](api_compatibility.md) |
 | 诊断 | [debug_monitor](debug_monitor.md) · [problem_summary](problem_summary.md) |
 | 选型 | [design_decisions](design_decisions.md) · [references](references.md) |
-| 索引 | [file_index](file_index.md) · [roadmap](roadmap.md) · [todolist](todolist.md) |
+| 索引 | [file_index](file_index.md) · [roadmap](roadmap.md) |
 | 工具 | [tools_guide](../tools_guide.md) |
 
 ---

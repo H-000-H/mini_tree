@@ -235,9 +235,10 @@ MINI_STATIC_INLINE unsigned mini_err_subsys_slot_of(int err)
  */
 const char *mini_err_to_str(int err);
 
-/* 指针的特殊处理 */
-extern const char ERR_SECTION_BASE;
-#define ERR_BASE ((uintptr_t)&ERR_SECTION_BASE)
+/* 指针的特殊处理: 取地址空间最高 4KB 作为错误码编码区 (支持 32/64 位及外部宏覆盖) */
+#ifndef ERR_BASE
+#define ERR_BASE ((uintptr_t)(-(intptr_t)4096))
+#endif
 
 MINI_STATIC_INLINE void *ERR_PTR(int err)
 {

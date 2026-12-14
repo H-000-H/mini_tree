@@ -272,27 +272,3 @@ mt_err_t hal_gpio_set_af_mode(hal_gpio_dev_t *pdev, uint32_t af)
 	MINI_IGNORE_RESULT(hal_gpio_set_af(pdev, af));
 	return hal_gpio_set_mode(pdev, GPIO_MODE_AF);
 }
-
-/*============================================================================*/
-/* 中断路由                                                                   */
-/*============================================================================*/
-
-/* EXTI 线到 NVIC 的映射属于中断层（DTS 里描述），这里只登记请求 */
-mt_err_t hal_gpio_irq_enable(hal_gpio_dev_t *pdev)
-{
-	if (!pdev || !pdev->is_used)
-		return MINI_ERR_INVAL;
-
-	/* 槽位合法性由中断层在 register 时校验，这里只登记请求 */
-	pdev->cfg.intr = 1u;
-	return MINI_OK;
-}
-
-mt_err_t hal_gpio_irq_disable(hal_gpio_dev_t *pdev)
-{
-	if (!pdev || !pdev->is_used)
-		return MINI_ERR_INVAL;
-
-	pdev->cfg.intr = 0u;
-	return MINI_OK;
-}

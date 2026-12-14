@@ -64,6 +64,10 @@ MINI_STATIC_INLINE mt_err_t vfs_read_dma_adc_value(hal_adc_device *pdev, uint16_
 #define ADC_CMD_READ_VALUE (ADC_CMD_BASE + 6)
 #define ADC_CMD_COUNT 6
 
+struct device;
+mt_err_t vfs_adc_probe(struct device *pdev) MINI_WARN_UNUSED_RESULT;
+mt_err_t vfs_adc_remove(struct device *pdev) MINI_WARN_UNUSED_RESULT;
+
 /* -------------------------------------------------------------------------- */
 /* 隔离毒杀机制：防止非内核/非VFS层文件越权绕过总线控制直接调用底层 HAL 慢路径 */
 /* -------------------------------------------------------------------------- */

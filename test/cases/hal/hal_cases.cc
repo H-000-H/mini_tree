@@ -295,16 +295,9 @@ namespace test
                 check("null set_pull", hal_gpio_set_pull(nullptr, 0u) == MINI_ERR_INVAL);
                 check("null set_speed", hal_gpio_set_speed(nullptr, 0u) == MINI_ERR_INVAL);
                 check("null set_output_type", hal_gpio_set_output_type(nullptr, 0u) == MINI_ERR_INVAL);
-                check("null irq_enable", hal_gpio_irq_enable(nullptr) == MINI_ERR_INVAL);
 
                 check("inactive init rejected", hal_gpio_init(&idle) == MINI_ERR_INVAL);
                 check("inactive set_mode rejected", hal_gpio_set_mode(&idle, kModeOutput) == MINI_ERR_INVAL);
-                check("inactive irq_enable rejected", hal_gpio_irq_enable(&idle) == MINI_ERR_INVAL);
-
-                check("irq_enable sets flag",
-                      (hal_gpio_irq_enable(&pb14_) == MINI_OK) && (pb14_.cfg.intr == 1u));
-                check("irq_disable clears flag",
-                      (hal_gpio_irq_disable(&pb14_) == MINI_OK) && (pb14_.cfg.intr == 0u));
             }
 
             hal_gpio_dev_t pa5_{};

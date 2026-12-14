@@ -38,6 +38,10 @@ struct rtc_wakeup_arg {
 	uint32_t seconds; /**< 唤醒倒计时秒数 */
 };
 
+struct device;
+mt_err_t vfs_rtc_probe(struct device *pdev) MINI_WARN_UNUSED_RESULT;
+mt_err_t vfs_rtc_remove(struct device *pdev) MINI_WARN_UNUSED_RESULT;
+
 #ifdef __cplusplus
 }
 #endif

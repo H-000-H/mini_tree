@@ -12,6 +12,7 @@
 
 #include "hal_amp.h"
 #include "hal_platform_safety.h"
+#include "mini_arch.h"
 #include "mini_backend.h"
 #include "mini_critical.h"
 #include <stddef.h>
@@ -59,7 +60,7 @@ void enter_safe_state(const char *reason)
 	mini_irq_disable();
 
 	while (1)
-		__asm__ volatile("nop");
+		arch_nop();
 }
 
 /**

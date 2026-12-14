@@ -413,6 +413,8 @@ namespace test
             check("UART: reopen after close", device_open(dev, 0) == MINI_OK);
             check("UART: write after reopen OK", device_write(dev, &byte, 1u, kTimeoutMs) == MINI_OK);
             check("UART: final close", device_close(dev) == MINI_OK);
+            /* uart1_client 为测试串口, 测完 close 后需恢复打开以便后续日志输出 */
+            MINI_IGNORE_RESULT(device_open(dev, 0));
         }
 
         /* SPI：短参数、关闭后写、重开后可传 */
@@ -709,6 +711,9 @@ namespace test
                       device_ioctl(dev, UART_CMD_TRANSFER, &arg, sizeof(arg), kTimeoutMs) != MINI_OK);
             });
             check("UART: open for negative tests", opened);
+            struct device* uart_dev = device_find_by_label("uart1_client");
+            if (!IS_ERR_OR_NULL(uart_dev))
+                MINI_IGNORE_RESULT(device_open(uart_dev, 0));
         }
 
         void spi_negative()

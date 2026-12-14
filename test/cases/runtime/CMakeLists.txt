@@ -2,6 +2,7 @@ set(RUNTIME_CASES_COMPONENT_NAME runtime_cases_component)
 
 set(RUNTIME_CASES_COMPONENT_SRC
     ${CMAKE_CURRENT_SOURCE_DIR}/runtime_cases.cc
+    ${CMAKE_CURRENT_SOURCE_DIR}/bug_regression_case.cc
 )
 
 set(RUNTIME_CASES_COMPONENT_INC

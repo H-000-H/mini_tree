@@ -205,7 +205,7 @@ err_pool:
  * @param[in] pdev 设备对象指针
  * @return 成功返回 MINI_OK, 失败返回负数错误码
  */
-static mt_err_t vfs_i2c_priv_probe_master(struct device *pdev)
+MINI_WEAK mt_err_t vfs_i2c_priv_probe_master(struct device *pdev)
 {
 	return vfs_i2c_priv_probe_impl(pdev, I2C_BUS_ROLE_MASTER);
 }
@@ -215,7 +215,7 @@ static mt_err_t vfs_i2c_priv_probe_master(struct device *pdev)
  * @param[in] pdev 设备对象指针
  * @return 成功返回 MINI_OK, 失败返回负数错误码
  */
-static mt_err_t vfs_i2c_priv_probe_slave(struct device *pdev)
+MINI_WEAK mt_err_t vfs_i2c_priv_probe_slave(struct device *pdev)
 {
 	return vfs_i2c_priv_probe_impl(pdev, I2C_BUS_ROLE_SLAVE);
 }
@@ -225,7 +225,7 @@ static mt_err_t vfs_i2c_priv_probe_slave(struct device *pdev)
  * @param[in] pdev 设备对象指针
  * @return 成功返回 MINI_OK, 失败返回负数错误码
  */
-static mt_err_t vfs_i2c_priv_remove(struct device *pdev)
+MINI_WEAK mt_err_t vfs_i2c_priv_remove(struct device *pdev)
 {
 	struct vfs_i2c_priv  *priv;
 	struct dev_lifecycle *lc;
@@ -273,6 +273,7 @@ static mt_err_t vfs_i2c_priv_remove(struct device *pdev)
 /** @brief I2C Client 运行时对象 (静态池, 含 fops + 设备配置 + 传输模式) */
 struct i2c_vfs_client {
 	struct file_operations	     ops;	/**< VFS 操作表 */
+	struct i2c_bus_client	    *bus_cli;	/**< O(1) 总线客户端句柄 */
 	struct hal_i2c_device_config cfg;	/**< 设备配置 (DTSI 直投) */
 	int			     role;	/**< 角色 (MASTER/SLAVE) */
 	uint32_t		     xfer_mode; /**< I2C_XFER_*; write/read 默认 AUTO */
@@ -300,15 +301,17 @@ mini_pre_execution(MINI_PRE_EXEC_PRIO_DRIVER_POOL) static void i2c_vfs_client_po
  */
 static mt_err_t i2c_vfs_open(struct device *pdev, uint32_t flags)
 {
-	struct dev_lifecycle *lc;
-	int		      first;
-	int		      ret;
+	struct i2c_vfs_client *priv;
+	struct dev_lifecycle  *lc;
+	int		       first;
+	int		       ret;
 
 	MINI_IGNORE_RESULT(flags);
 	if (!pdev || !pdev->ops)
 		return MINI_ERR_INVAL;
 
-	lc = device_lc(pdev);
+	priv = container_of(pdev->ops, struct i2c_vfs_client, ops);
+	lc   = device_lc(pdev);
 	if (IS_ERR(lc))
 		return PTR_ERR(lc);
 
@@ -318,7 +321,7 @@ static mt_err_t i2c_vfs_open(struct device *pdev, uint32_t flags)
 
 	ret = MINI_OK;
 	if (first == 1) {
-		ret = i2c_bus_open(pdev);
+		ret = i2c_bus_open(priv->bus_cli);
 		if (ret != MINI_OK)
 			dev_lc_open_abort(lc);
 	}
@@ -334,13 +337,15 @@ static mt_err_t i2c_vfs_open(struct device *pdev, uint32_t flags)
  */
 static mt_err_t i2c_vfs_close(struct device *pdev)
 {
-	struct dev_lifecycle *lc;
-	int		      last;
+	struct i2c_vfs_client *priv;
+	struct dev_lifecycle  *lc;
+	int		       last;
 
 	if (!pdev || !pdev->ops)
 		return MINI_ERR_INVAL;
 
-	lc = device_lc(pdev);
+	priv = container_of(pdev->ops, struct i2c_vfs_client, ops);
+	lc   = device_lc(pdev);
 	if (IS_ERR(lc))
 		return PTR_ERR(lc);
 
@@ -349,7 +354,7 @@ static mt_err_t i2c_vfs_close(struct device *pdev)
 		return last;
 
 	if (last)
-		MINI_IGNORE_RESULT(i2c_bus_close(pdev));
+		MINI_IGNORE_RESULT(i2c_bus_close(priv->bus_cli));
 	dev_lc_close_end(lc);
 	return MINI_OK;
 }
@@ -390,10 +395,11 @@ static int i2c_vfs_write(struct device *pdev, const void *buffer, size_t len, ui
 	}
 
 	if (priv->role == I2C_BUS_ROLE_MASTER)
-		ret = i2c_bus_write(pdev, (const uint8_t *)buffer, len, timeout_ms,
+		ret = i2c_bus_write(priv->bus_cli, (const uint8_t *)buffer, len, timeout_ms,
 				    priv->xfer_mode);
 	else
-		ret = i2c_bus_slave_sync(pdev, (const uint8_t *)buffer, NULL, len, timeout_ms);
+		ret = i2c_bus_slave_sync(priv->bus_cli, (const uint8_t *)buffer, NULL, len,
+					 timeout_ms);
 
 	dev_lc_io_end(lc);
 	return ret;
@@ -435,9 +441,10 @@ static int i2c_vfs_read(struct device *pdev, void *buffer, size_t len, uint32_t 
 	}
 
 	if (priv->role == I2C_BUS_ROLE_MASTER)
-		ret = i2c_bus_read(pdev, (uint8_t *)buffer, len, timeout_ms, priv->xfer_mode);
+		ret = i2c_bus_read(priv->bus_cli, (uint8_t *)buffer, len, timeout_ms,
+				   priv->xfer_mode);
 	else
-		ret = i2c_bus_slave_sync(pdev, NULL, (uint8_t *)buffer, len, timeout_ms);
+		ret = i2c_bus_slave_sync(priv->bus_cli, NULL, (uint8_t *)buffer, len, timeout_ms);
 
 	dev_lc_io_end(lc);
 	return ret;
@@ -476,7 +483,7 @@ static mt_err_t i2c_cmd_transfer(struct device *pdev, void *arg, size_t arg_len,
 	if (mode > I2C_XFER_DMA)
 		return MINI_ERR_INVAL;
 
-	return i2c_bus_transfer(pdev, ta->tx, ta->rx, ta->len, timeout_ms, mode);
+	return i2c_bus_transfer(priv->bus_cli, ta->tx, ta->rx, ta->len, timeout_ms, mode);
 }
 
 /**
@@ -539,9 +546,12 @@ static mt_err_t i2c_cmd_queue_tx(struct device *pdev, void *arg, size_t arg_len,
 				 uint32_t timeout_ms)
 {
 	const struct i2c_queue_arg *qa = (const struct i2c_queue_arg *)arg;
-	if (!qa || arg_len < sizeof(*qa) || !qa->data || qa->len == 0)
+	struct i2c_vfs_client	   *priv;
+
+	if (!pdev || !pdev->ops || !qa || arg_len < sizeof(*qa) || !qa->data || qa->len == 0)
 		return MINI_ERR_INVAL;
-	return i2c_bus_slave_queue_tx(pdev, qa->data, qa->len, timeout_ms);
+	priv = container_of(pdev->ops, struct i2c_vfs_client, ops);
+	return i2c_bus_slave_queue_tx(priv->bus_cli, qa->data, qa->len, timeout_ms);
 }
 
 /**
@@ -556,9 +566,12 @@ static mt_err_t i2c_cmd_get_trans_result(struct device *pdev, void *arg, size_t 
 					 uint32_t timeout_ms)
 {
 	const struct i2c_trans_result_arg *tra = (const struct i2c_trans_result_arg *)arg;
-	if (!tra || arg_len < sizeof(*tra))
+	struct i2c_vfs_client		  *priv;
+
+	if (!pdev || !pdev->ops || !tra || arg_len < sizeof(*tra))
 		return MINI_ERR_INVAL;
-	return i2c_bus_slave_get_trans_result(pdev, tra->data, tra->len, tra->trans_len,
+	priv = container_of(pdev->ops, struct i2c_vfs_client, ops);
+	return i2c_bus_slave_get_trans_result(priv->bus_cli, tra->data, tra->len, tra->trans_len,
 					      timeout_ms);
 }
 
@@ -648,7 +661,7 @@ static mt_err_t i2c_vfs_parse_dts(struct device *pdev, struct hal_i2c_device_con
  * @param[in] pdev 设备对象指针
  * @return 成功返回 MINI_OK, 失败返回负数错误码
  */
-static mt_err_t i2c_vfs_probe(struct device *pdev)
+MINI_WEAK mt_err_t i2c_vfs_probe(struct device *pdev)
 {
 	struct i2c_vfs_client *priv;
 	struct i2c_bus_client *bus_cli;
@@ -685,11 +698,12 @@ static mt_err_t i2c_vfs_probe(struct device *pdev)
 	if (ret != MINI_OK)
 		goto err_pool;
 
-	priv->ops = i2c_vfs_fops;
-	pdev->ops = &priv->ops;
+	priv->bus_cli = bus_cli;
+	priv->ops     = i2c_vfs_fops;
+	pdev->ops     = &priv->ops;
 
 	if (device_set_priv(pdev, priv) != MINI_OK) {
-		i2c_bus_client_unregister(pdev);
+		i2c_bus_client_unregister(priv->bus_cli);
 		ret = MINI_ERR_IO;
 		goto err_pool;
 	}
@@ -711,7 +725,7 @@ err_pool:
  * @param[in] pdev 设备对象指针
  * @return 成功返回 MINI_OK, 失败返回负数错误码
  */
-static mt_err_t i2c_vfs_remove(struct device *pdev)
+MINI_WEAK mt_err_t i2c_vfs_remove(struct device *pdev)
 {
 	struct i2c_vfs_client *priv;
 	struct dev_lifecycle  *lc;
@@ -734,14 +748,15 @@ static mt_err_t i2c_vfs_remove(struct device *pdev)
 		return MINI_ERR_IO;
 	}
 
-	i2c_bus_client_unregister(pdev);
+	i2c_bus_client_unregister(priv->bus_cli);
 	mini_mem_set(priv, 0, sizeof(*priv));
 	MINI_IGNORE_RESULT(mini_slot_release(&client_pool_ctrl, pool_idx));
 	dev_lc_remove_finish(lc);
 	return MINI_OK;
 }
 
-DRIVER_REGISTER(i2c_host_master, "mt-i2c-master", vfs_i2c_priv_probe_master, vfs_i2c_priv_remove)
-DRIVER_REGISTER(i2c_host_slave, "mt-i2c-slave", vfs_i2c_priv_probe_slave, vfs_i2c_priv_remove)
-DRIVER_REGISTER(i2c_vfs_master, "mt-i2c-master-client", i2c_vfs_probe, i2c_vfs_remove)
-DRIVER_REGISTER(i2c_vfs_slave, "mt-i2c-slave-client", i2c_vfs_probe, i2c_vfs_remove)
+DRIVER_REGISTER_WEAK(i2c_host_master, "mt-i2c-master", vfs_i2c_priv_probe_master,
+		     vfs_i2c_priv_remove)
+DRIVER_REGISTER_WEAK(i2c_host_slave, "mt-i2c-slave", vfs_i2c_priv_probe_slave, vfs_i2c_priv_remove)
+DRIVER_REGISTER_WEAK(i2c_vfs_master, "mt-i2c-master-client", i2c_vfs_probe, i2c_vfs_remove)
+DRIVER_REGISTER_WEAK(i2c_vfs_slave, "mt-i2c-slave-client", i2c_vfs_probe, i2c_vfs_remove)

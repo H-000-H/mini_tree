@@ -29,7 +29,10 @@
 
 - `safe_state` + 可选 WDT（IWDG）
 - probe 期 `board_safety_register_shutdown`
-- `ERR_PTR` + `error_symbols.ld`
+- `ERR_PTR`（`status.h` 编译期 `ERR_BASE`，无需链接脚本）
+- 统一总线生命周期（`board/src/bus.c`）+ O(1) 客户端句柄（无 `bus_controller_ops` 虚表与 `strcmp`）
+- `file_operations.open`/`init`/`close` 可选化（`NULL` 时 `probe` 后自动就绪）
+- `flash_bridge`（`system/include/flash_bridge.h`）：`mini-log` 与 `mini-ota` 统一经 `vfs-flash` 的 `FLASH_CMD_*` ioctl 转发到底层唯一一份 `hal_flash`
 
 ---
 

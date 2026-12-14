@@ -16,7 +16,7 @@
 #include "compiler_compat.h"
 #include "config.h"
 #include "hal_amp.h"
-#include "hal_systick.h"
+#include "mini_arch.h"
 #include "mini_backend.h"
 #include "mini_slot.h"
 #include <rthw.h>
@@ -71,7 +71,7 @@ mini_pre_execution(MINI_PRE_EXEC_PRIO_SCHEDULER) static void mini_backend_kernel
 /* 板级硬件与 SysTick 钩子: 默认按 DTS 主频初始化 Cortex-M SysTick, 板级可强符号覆盖 */
 MINI_WEAK void rt_hw_board_init(void)
 {
-	MINI_IGNORE_RESULT(hal_systick_init(RT_TICK_PER_SECOND));
+	MINI_IGNORE_RESULT(arch_tick_init(RT_TICK_PER_SECOND));
 }
 
 MINI_WEAK void board_systick_start(void)
@@ -299,7 +299,9 @@ mt_err_t mini_sem_wait(mini_sem_t *sem, uint32_t timeout_ms)
 		return MINI_ERR_INVAL;
 
 	struct mini_sem *obj = (struct mini_sem *)sem;
-	if (!obj->inited || hal_is_in_isr())
+	if (!obj->inited)
+		return MINI_ERR_INVAL;
+	if (hal_is_in_isr())
 		return MINI_ERR_ISR;
 
 	return rt_sem_take(&obj->sem, mini_timeout_to_ticks(timeout_ms)) == RT_EOK
@@ -336,7 +338,7 @@ bool mini_sem_post_from_isr(mini_sem_t *sem, bool *px_yield_required)
 
 void mini_sem_destroy(mini_sem_t *sem)
 {
-	if (!sem)
+	if (!sem || hal_is_in_isr())
 		return;
 
 	struct mini_sem *obj = (struct mini_sem *)sem;
@@ -516,7 +518,7 @@ mt_err_t mini_task_create_handle(const char *name, uint32_t stack_size, uint32_t
 /* -------------------------------------------------------------------------- */
 /* RT-Thread 的 tick 语义属于后端：进中断 → 加 tick → 出中断。
  * 放在库里，板级不用再抄一遍，也不用 include rtthread.h。 */
-void SysTick_Handler(void)
+MINI_WEAK void SysTick_Handler(void)
 {
 	rt_interrupt_enter();
 	rt_tick_increase();

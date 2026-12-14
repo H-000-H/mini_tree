@@ -19,7 +19,7 @@
 | `.config` | feature-trim dotfile |
 | `compile_flags.txt` / `.clangd` | clangd compilation database |
 | `.clang-format` · `.clang-format-ignore` · layered `.clang-tidy` | code style: formatting + naming rules; suggested at app layer, enforced below |
-| `error_symbols.ld` | `ERR_SECTION_BASE` |
+| `porting/` | Unified porting hub, `template/`, and `CHECKLIST.md` |
 | `LICENSE` / `NOTICE` | Apache-2.0 full text / third-party attribution |
 | `.gitignore` | build artifacts & local IDE noise (aligned with platform repos) |
 | `README.md` / `CHANGELOG.md` / `CONTRIBUTING.md` | entry, changelog, contributing (kept at root per OSS convention) |
@@ -35,7 +35,7 @@
 | :--- | :--- |
 | `include/device.h` | device model, properties, lock-holding VFS wrappers |
 | `include/driver.h` | `DRIVER_REGISTER`, `board_driver_probe_all` |
-| `include/bus.h` | bus controller abstraction |
+| `include/bus.h` | Unified bus lifecycle / pool / async bridge (`bus.c`) |
 | `include/dev_lifecycle.h` | driver I/O lifecycle |
 | `include/board_config.h` | capacity macro aggregation, `dt_config_gen` / `config.h` |
 | `src/board_device.c` | device instances and lookup |
@@ -58,7 +58,7 @@ Naming convention:
 - VFS: `vfs/<name>/vfs-<name>.{c,h}`
 - Bus: `bus/<name>/<name>_bus.{c,h}`
 
-Also: `hal/amp`, `hal/system`, `hal/paths.cmake`.
+Also: `hal/amp`, `hal/rng`, `hal/crc`, `hal/opa`, `hal/eth`, `hal/system`, `hal/paths.cmake`.
 
 ---
 
@@ -74,7 +74,7 @@ Also: `hal/amp`, `hal/system`, `hal/paths.cmake`.
 | `core/include/mini_backend.h` | the unified interface master header |
 | `core/src/mini_backend_{bare,mini_os,freertos,rtthread}.c` | four backends |
 | `bh/work_queue.{c,h}` | VIRQ |
-| `system/` | init, wdt, safe_state (system layer, pure C) |
+| `system/` | init, safe_state, `flash_bridge` (forwards log/ota via `vfs-flash` ioctl, pure C) |
 | `lib/sys_cmd/` | standalone C++ command dispatcher submodule (`CONFIG_SYS_CMD`, off by default) |
 | `time_slice/task/xtask*.{c,h}` | bare-metal scheduler |
 
@@ -97,18 +97,17 @@ Also: `hal/amp`, `hal/system`, `hal/paths.cmake`.
 
 ## net/ (Network Protocol Stack Glue)
 
-> Most subdirectories are gitignored; only MQTT / TCP / transport adapter / PPP netif / USB netif are committed.
-
 | Path | Description |
 | :--- | :--- |
-| `port/mqtt/mqtt_client.{c,h}` | coreMQTT v5 thin wrapper, `NET_*` error codes |
-| `port/mqtt/core_mqtt_config.h` | coreMQTT configuration header |
-| `port/tcp/tcp_client.{c,h}` | TCP client (FIFO + async send + connection state machine) |
-| `port/tcp/tcp_server.{c,h}` | TCP server |
-| `port/transport_glue/transport_glue.{c,h}` | `network_transport_*` adapter, bridges tcp_client to coreMQTT `int32_t` signatures |
-| `port/net_error.h` | `NET_OK` / `NET_ERR_*` error code system |
+| `port/ethif/ethif.{c,h}` | On-chip Ethernet lwIP netif adapter (`net -> vfs/eth -> hal_eth`) |
 | `port/pppif/pppif.{c,h}` | PPP netif adapter for lwIP |
 | `port/usb/usbethif.{c,h}` | TinyUSB CDC-NCM/RNDIS netif adapter for lwIP |
+| `port/tcp/tcp_client.{c,h}` · `tcp_server.{c,h}` | TCP client & server |
+| `port/tls/tls_client.{c,h}` | mbedTLS `altcp_tls` client (prefers `hal_rng_read`) |
+| `port/http/` · `port/https/` | coreHTTP v3 plain/TLS clients |
+| `port/mqtt/` · `port/mqtts/` · `port/mqtt_broker/` | coreMQTT v5 client / MQTTS / lightweight broker |
+| `port/transport_glue/transport_glue.{c,h}` | `network_transport_*` adapter |
+| `port/net_error.h` | `NET_OK` / `NET_ERR_*` error code system |
 
 ---
 

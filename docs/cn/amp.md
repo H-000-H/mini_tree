@@ -67,7 +67,7 @@ AMP 属于**可选积木**（与安全类模块同类，见 [runtime_services.md
 | `hal_cpu_baremetal_entry` | 从核裸机入口（常由从核镜像调用） |
 | `hal_cpu_get_id` | 当前核 ID |
 | `hal_cpu_emergency_stop_all_cores` | 紧急停：单核关中断；双核还须挂起对端 |
-| `hal_is_in_isr` / `hal_irq_*` | ISR 检测与 NVIC（Cortex-M inline；RISC-V 等平台覆盖） |
+| `hal_is_in_isr` / `hal_irq_*` | ISR 检测与控制器使能/优先级（`hal_amp.c` weak 默认 Cortex-M NVIC；RISC-V PFIC/PLIC 等平台强覆盖） |
 
 中间件 weak 默认为空/桩；**真机必须平台强符号**（至少 `emergency_stop` 与 `get_id` 有合理行为）。
 
@@ -124,4 +124,4 @@ AMP 属于**可选积木**（与安全类模块同类，见 [runtime_services.md
 ## 相关文档
 
 - [device_tree_porting.md](device_tree_porting.md) · [backend_switching.md](backend_switching.md) · [design_decisions.md](design_decisions.md)
-- [runtime_services.md](runtime_services.md) · [todolist.md](todolist.md)（AMP 样例跟踪）
+- [runtime_services.md](runtime_services.md) · [roadmap.md](roadmap.md)（AMP 样例跟踪）

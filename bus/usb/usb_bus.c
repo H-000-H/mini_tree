@@ -1,313 +1,152 @@
 /**
  * @file usb_bus.c
  * @author H-000-H
- * @brief usb bus 实现
- * @note USB BUS 实现 — host/client 池 + TinyUSB 粘合 (usb_tusb_port)
- * @note 静态池: usb_hosts[HOST_MAX] + usb_clients[DEV_ID_COUNT]
- * @note 数据流: VFS → usb_bus_* → hal_usb_* / usb_tusb_* / usb_net_frame_*
+ * @brief USB 总线 bus 层实现 (委托 bus.c 统一生命周期 + O(1) 句柄快路径)
  * @copyright SPDX-License-Identifier: Apache-2.0
  */
 
 #include "usb_bus.h"
 
-#include "board_devtable.h"
+#include "board_define_usb.h"
 #include "bus.h"
 #include "compiler_compat.h"
 #include "device.h"
 #include "hal_usb.h"
-#include "mini_slot.h"
 #include "mini_time.h"
 #include "status.h"
 #include "system_log.h"
 #include "usb_tusb_port.h"
 
-#define USB_BUS_HOST_MAX 1
+#define USB_BUS_HOST_MAX ((USB_VFS_PRIV_COUNT) > 0 ? (USB_VFS_PRIV_COUNT) : 1)
+#define USB_BUS_CLIENT_MAX ((USB_VFS_CLIENT_COUNT) > 0 ? (USB_VFS_CLIENT_COUNT) : 1)
 
+/** @brief USB host 运行时描述符 (首成员嵌入 bus_host_desc) */
 struct usb_bus_host {
-	struct device	       *pdev;
-	struct hal_usb_bus_host hal_host;
-	MINI_ATOMIC_INT		ref_count;
+	struct bus_host_desc	base;	  /**< 公共生命周期基类 */
+	struct hal_usb_bus_host hal_host; /**< 嵌入 HAL host */
 	int			tusb_inited;
 	uint8_t			rhport;
 };
 
+/** @brief USB client 运行时描述符 (首成员嵌入 bus_client_desc) */
 struct usb_bus_client {
-	struct device	     *pdev;
-	struct usb_bus_host  *host;
-	enum usb_client_class cls;
-	int		      hw_open;
+	struct bus_client_desc base; /**< 公共 client 基类 */
+	enum usb_client_class  cls;  /**< CDC / ECM / HID */
 };
 
 static struct usb_bus_host   usb_hosts[USB_BUS_HOST_MAX];
 static uint8_t		     usb_host_used[USB_BUS_HOST_MAX];
-static mini_slot_t	     usb_host_pool_ctrl;
-static struct usb_bus_client usb_clients[DEV_ID_COUNT];
-static struct usb_bus_host  *irq_host;
-static const char *const     tag = "usb_bus";
+static struct bus_pool	     usb_host_pool;
 
-/** host 池初始化 (mini_pre_execution 阶段, 供 device 池复用) */
+static struct usb_bus_client usb_clients[USB_BUS_CLIENT_MAX];
+static uint8_t		     usb_client_used[USB_BUS_CLIENT_MAX];
+static struct bus_pool	     usb_client_pool;
+
+static struct usb_bus_host *irq_host;
+static const char *const    tag = "usb_bus";
+
 mini_pre_execution(MINI_PRE_EXEC_PRIO_RES_POOL) static void usb_bus_pool_init(void)
 {
-	MINI_IGNORE_RESULT(mini_slot_init(&usb_host_pool_ctrl, usb_host_used, USB_BUS_HOST_MAX));
+	bus_pool_init(&usb_host_pool, usb_hosts, usb_host_used, sizeof(usb_hosts[0]),
+		      USB_BUS_HOST_MAX);
+	bus_pool_init(&usb_client_pool, usb_clients, usb_client_used, sizeof(usb_clients[0]),
+		      USB_BUS_CLIENT_MAX);
 }
 
-/**
- * @brief 通过 device 查找 USB host 实例 (线性扫描池)
- * @param[in] pdev device 指针
- * @return host 实例指针; 未找到返回 NULL
- */
-static struct usb_bus_host *usb_host_from_device(struct device *pdev)
+MINI_STATIC_INLINE struct usb_bus_host *usb_client_host(const struct usb_bus_client *client)
 {
-	for (int index = 0; index < USB_BUS_HOST_MAX; index++)
-		if (mini_slot_is_used(&usb_host_pool_ctrl, index) && usb_hosts[index].pdev == pdev)
-			return &usb_hosts[index];
-	return NULL;
+	return (client && client->base.host) ? (struct usb_bus_host *)client->base.host : NULL;
 }
 
-/**
- * @brief 通过 device 查找 USB client 实例 (按 device ID 索引)
- * @param[in] pdev device 指针
- * @return client 实例指针; 未找到返回 NULL
- */
-static struct usb_bus_client *usb_client_from_device(struct device *pdev)
+static mt_err_t usb_hal_init_cb(void *host_obj, int hw_idx, const void *cfg)
 {
-	int id = (int)board_dev_find(device_get_name(pdev));
-	if (id < 0 || id >= DEV_ID_COUNT || !usb_clients[id].pdev)
-		return NULL;
-	return &usb_clients[id];
-}
+	struct usb_bus_host		*host	  = (struct usb_bus_host *)host_obj;
+	const struct hal_usb_bus_config *host_cfg = (const struct hal_usb_bus_config *)cfg;
+	mt_err_t			 ret;
 
-static mt_err_t usb_host_init_impl(struct device *pdev, const void *cfg);
-static mt_err_t usb_host_deinit_impl(struct device *pdev);
-static int	usb_host_role_impl(struct device *pdev);
-static mt_err_t usb_client_register_impl(struct device *pdev, const void *cfg, void **out);
-static void	usb_client_unregister_impl(struct device *pdev);
-
-static const struct bus_controller_ops usb_controller_ops = {
-	.init		   = usb_host_init_impl,
-	.deinit		   = usb_host_deinit_impl,
-	.role		   = usb_host_role_impl,
-	.client_register   = usb_client_register_impl,
-	.client_unregister = usb_client_unregister_impl,
-};
-
-/**
- * @brief USB 主机初始化实现: 解析 cfg + 池分配 + 绑定 controller_ops
- * @param[in] pdev host device 指针
- * @param[in] cfg host 配置指针
- * @return 成功返回 MINI_OK, 池耗尽返回 MINI_ERR_NOMEM, 失败返回负数错误码
- */
-static mt_err_t usb_host_init_impl(struct device *pdev, const void *cfg)
-{
-	const struct hal_usb_bus_config *host_cfg;
-	struct usb_bus_host		*host;
-	int				 idx, ret;
-
-	if (!pdev || !cfg)
-		return MINI_ERR_INVAL;
-
-	host_cfg = (const struct hal_usb_bus_config *)cfg;
-	if (usb_host_from_device(pdev))
-		return MINI_OK;
-
-	idx = mini_slot_claim(&usb_host_pool_ctrl);
-	if (idx < 0)
-		return MINI_ERR_NOMEM;
-
-	host = &usb_hosts[idx];
-	mini_mem_set(host, 0, sizeof(*host));
-	host->pdev   = pdev;
+	MINI_IGNORE_RESULT(hw_idx);
 	host->rhport = (uint8_t)host_cfg->rhport;
-	MINI_ATOMIC_RUNTIME_INIT(&host->ref_count, 0);
 
 	ret = hal_usb_bus_host_init(&host->hal_host, host_cfg);
 	if (ret != MINI_OK)
-		goto fail_pool;
+		return ret;
 
 	if (usb_tusb_init(host->rhport) != MINI_OK) {
 		MINI_IGNORE_RESULT(hal_usb_bus_host_deinit(&host->hal_host));
-		ret = MINI_ERR_IO;
-		goto fail_pool;
+		return MINI_ERR_IO;
 	}
+
 	host->tusb_inited = 1;
 	irq_host	  = host;
 	MINI_IGNORE_RESULT(hal_usb_irq_enable(&host->hal_host));
-
-	ret = bus_controller_bind_full(pdev, BUS_TYPE_USB, &usb_controller_ops, host);
-	if (ret != MINI_OK) {
-		MINI_IGNORE_RESULT(hal_usb_irq_disable(&host->hal_host));
-		irq_host = NULL;
-		MINI_IGNORE_RESULT(hal_usb_bus_host_deinit(&host->hal_host));
-		goto fail_pool;
-	}
-
-	MT_LOG_INFO(tag, "host init OK rhport=%u", (unsigned)host->rhport);
 	return MINI_OK;
+}
 
-fail_pool:
-	mini_mem_set(host, 0, sizeof(*host));
-	MINI_IGNORE_RESULT(mini_slot_release(&usb_host_pool_ctrl, idx));
-	return ret;
+static mt_err_t usb_hal_deinit_cb(void *host_obj)
+{
+	struct usb_bus_host *host = (struct usb_bus_host *)host_obj;
+
+	MINI_IGNORE_RESULT(hal_usb_irq_disable(&host->hal_host));
+	if (irq_host == host)
+		irq_host = NULL;
+	host->tusb_inited = 0;
+	return hal_usb_bus_host_deinit(&host->hal_host);
 }
 
 mt_err_t usb_bus_host_init(struct device *pdev, const struct hal_usb_bus_config *cfg)
 {
-	return usb_host_init_impl(pdev, cfg);
-}
-
-/**
- * @brief USB 主机反初始化实现: 校验 ref_count + 解绑 + 释放池槽
- * @param[in] pdev host device 指针
- * @return 成功返回 MINI_OK, 引用未归零返回 MINI_ERR_BUSY, 未找到返回 MINI_ERR_NODEV
- */
-static mt_err_t usb_host_deinit_impl(struct device *pdev)
-{
-	struct usb_bus_host *host;
-	int		     idx, ret;
-
-	if (!pdev)
-		return MINI_ERR_INVAL;
-	host = usb_host_from_device(pdev);
-	if (!host)
-		return MINI_ERR_NODEV;
-	if (MINI_ATOMIC_LOAD(&host->ref_count, MINI_SEQ_CST) != 0)
-		return MINI_ERR_BUSY;
-
-	idx = (int)(host - usb_hosts);
-	bus_controller_unbind(pdev);
-	if (irq_host == host)
-		irq_host = NULL;
-	ret = hal_usb_bus_host_deinit(&host->hal_host);
-	if (ret == MINI_OK) {
-		mini_mem_set(host, 0, sizeof(*host));
-		MINI_IGNORE_RESULT(mini_slot_release(&usb_host_pool_ctrl, idx));
-	}
+	mt_err_t ret =
+		bus_host_register(&usb_host_pool, pdev, BUS_TYPE_USB, usb_hal_init_cb, cfg, NULL);
+	if (ret == MINI_OK && cfg)
+		MT_LOG_INFO(tag, "host init OK rhport=%u", (unsigned)cfg->rhport);
 	return ret;
 }
 
 mt_err_t usb_bus_host_deinit(struct device *pdev)
 {
-	return usb_host_deinit_impl(pdev);
-}
-
-/**
- * @brief USB 主机角色查询实现 (USB 固定为 host, 恒返回 0)
- * @param[in] pdev host device 指针
- * @return 0 (USB 恒为主机角色)
- */
-static int usb_host_role_impl(struct device *pdev)
-{
-	MINI_IGNORE_RESULT(pdev);
-	return 0;
-}
-
-/**
- * @brief USB client 注册实现: 校验主机 + 绑定 client (按 device ID 索引)
- * @param[in] pdev client device 指针
- * @param[in] cfg 客户端类配置 (enum usb_client_class*)
- * @param[out] out 回传已绑定 client 指针
- * @return 成功返回 MINI_OK, 占用冲突返回 MINI_ERR_BUSY, 参数非法返回 MINI_ERR_INVAL
- */
-static mt_err_t usb_client_register_impl(struct device *pdev, const void *cfg, void **out)
-{
-	struct bus_controller	    *ctlr;
-	struct usb_bus_host	    *host;
-	struct usb_bus_client	    *client;
-	const enum usb_client_class *pcls;
-	int			     id;
-
-	if (!pdev || !out || !cfg)
-		return MINI_ERR_INVAL;
-	pcls = (const enum usb_client_class *)cfg;
-
-	if (bus_controller_of(pdev, &ctlr) != MINI_OK)
-		return MINI_ERR_NODEV;
-	host = (struct usb_bus_host *)ctlr->hw_ctx;
-	if (!host)
-		return MINI_ERR_IO;
-
-	id = (int)board_dev_find(device_get_name(pdev));
-	if (id < 0 || id >= DEV_ID_COUNT)
-		return MINI_ERR_INVAL;
-
-	client = &usb_clients[id];
-	if (client->pdev) {
-		if (client->pdev != pdev)
-			return MINI_ERR_BUSY;
-		*out = client;
-		return MINI_OK;
-	}
-
-	mini_mem_set(client, 0, sizeof(*client));
-	client->pdev = pdev;
-	client->host = host;
-	client->cls  = *pcls;
-	(void)MINI_ATOMIC_FETCH_ADD(&host->ref_count, 1, MINI_SEQ_CST);
-	*out = client;
-	return MINI_OK;
+	return bus_host_unregister(&usb_host_pool, pdev, BUS_TYPE_USB, usb_hal_deinit_cb);
 }
 
 mt_err_t usb_bus_client_register(struct device *pdev, enum usb_client_class cls,
 				 struct usb_bus_client **out)
 {
-	return usb_client_register_impl(pdev, &cls, (void **)out);
-}
+	struct usb_bus_client *client = NULL;
+	mt_err_t	       ret;
 
-/**
- * @brief USB client 注销实现: 释放 client 槽并递减主机引用
- * @param[in] pdev client device 指针
- */
-static void usb_client_unregister_impl(struct device *pdev)
-{
-	struct usb_bus_client *client = usb_client_from_device(pdev);
-	struct usb_bus_host   *host;
+	if (!pdev || !out)
+		return MINI_ERR_INVAL;
 
-	if (!client)
-		return;
-	if (client->hw_open) {
-		MINI_IGNORE_RESULT(usb_bus_close(pdev));
-		client->hw_open = 0;
-	}
-	host = client->host;
-	if (host)
-		(void)MINI_ATOMIC_FETCH_SUB(&host->ref_count, 1, MINI_SEQ_CST);
-	mini_mem_set(client, 0, sizeof(*client));
-}
+	ret = bus_client_register(&usb_client_pool, pdev, BUS_TYPE_USB,
+				  (struct bus_client_desc **)&client);
+	if (ret != MINI_OK)
+		return ret;
 
-void usb_bus_client_unregister(struct device *pdev)
-{
-	usb_client_unregister_impl(pdev);
-}
-
-mt_err_t usb_bus_open(struct device *pdev)
-{
-	struct usb_bus_client *usb_client = usb_client_from_device(pdev);
-	if (!usb_client)
-		return MINI_ERR_NODEV;
-	usb_client->hw_open = 1;
+	client->cls = cls;
+	*out	    = client;
 	return MINI_OK;
 }
 
-mt_err_t usb_bus_close(struct device *pdev)
+void usb_bus_client_unregister(struct usb_bus_client *client)
 {
-	struct usb_bus_client *usb_client = usb_client_from_device(pdev);
-	if (!usb_client)
-		return MINI_ERR_NODEV;
-	usb_client->hw_open = 0;
-	return MINI_OK;
+	bus_client_unregister(&usb_client_pool, client ? &client->base : NULL, NULL);
 }
 
-mt_err_t usb_bus_resolve_xfer_mode(struct device *client_or_host, uint32_t xfer_mode)
+mt_err_t usb_bus_open(struct usb_bus_client *client)
 {
-	struct usb_bus_host   *host = usb_host_from_device(client_or_host);
-	struct usb_bus_client *client;
+	return bus_client_open_hw(client ? &client->base : NULL, NULL);
+}
 
-	if (!host) {
-		client = usb_client_from_device(client_or_host);
-		if (!client || !client->host)
-			return MINI_ERR_NODEV;
-		host = client->host;
-	}
+mt_err_t usb_bus_close(struct usb_bus_client *client)
+{
+	return bus_client_close_hw(client ? &client->base : NULL, NULL);
+}
+
+mt_err_t usb_bus_resolve_xfer_mode(struct usb_bus_client *client, uint32_t xfer_mode)
+{
+	struct usb_bus_host *host = usb_client_host(client);
+
+	if (!host)
+		return MINI_ERR_NODEV;
 	return hal_usb_resolve_xfer_mode(&host->hal_host, xfer_mode);
 }
 
@@ -317,19 +156,19 @@ void usb_bus_task(void)
 		usb_tusb_task();
 }
 
-int usb_bus_cdc_write(struct device *pdev, const void *buf, size_t len, uint32_t timeout_ms,
-		      uint32_t xfer_mode)
+int usb_bus_cdc_write(struct usb_bus_client *client, const void *buf, size_t len,
+		      uint32_t timeout_ms, uint32_t xfer_mode)
 {
-	struct usb_bus_client *usb_client = usb_client_from_device(pdev);
-	uint32_t	       start;
-	size_t		       done = 0;
-	int		       mode;
+	uint32_t start;
+	size_t	 done = 0U;
+	int	 mode;
 
-	MINI_IGNORE_RESULT(timeout_ms);
-	if (!usb_client || usb_client->cls != USB_CLIENT_CDC || !buf)
+	if (!client || client->cls != USB_CLIENT_CDC || !buf)
 		return MINI_ERR_INVAL;
+	if (!client->base.hw_open)
+		return MINI_ERR_NODEV;
 
-	mode = usb_bus_resolve_xfer_mode(pdev, xfer_mode);
+	mode = usb_bus_resolve_xfer_mode(client, xfer_mode);
 	if (mode < 0)
 		return mode;
 
@@ -342,29 +181,28 @@ int usb_bus_cdc_write(struct device *pdev, const void *buf, size_t len, uint32_t
 			usb_tusb_cdc_write((const uint8_t *)buf + done, (uint32_t)(len - done));
 		usb_tusb_cdc_write_flush();
 		done += result;
-		if (done >= len)
+		if (done >= len || timeout_ms == 0U || result == 0U)
 			break;
 		usb_tusb_task();
-		if (timeout_ms && (mini_time_ms() - start) >= timeout_ms)
-			break;
-		if (result == 0)
+		if ((mini_time_ms() - start) >= timeout_ms)
 			break;
 	}
 	return (int)done;
 }
 
-int usb_bus_cdc_read(struct device *pdev, void *buf, size_t len, uint32_t timeout_ms,
+int usb_bus_cdc_read(struct usb_bus_client *client, void *buf, size_t len, uint32_t timeout_ms,
 		     uint32_t xfer_mode)
 {
-	struct usb_bus_client *usb_client = usb_client_from_device(pdev);
-	uint32_t	       start;
-	size_t		       done = 0;
-	int		       mode;
+	uint32_t start;
+	size_t	 done = 0U;
+	int	 mode;
 
-	if (!usb_client || usb_client->cls != USB_CLIENT_CDC || !buf)
+	if (!client || client->cls != USB_CLIENT_CDC || !buf)
 		return MINI_ERR_INVAL;
+	if (!client->base.hw_open)
+		return MINI_ERR_NODEV;
 
-	mode = usb_bus_resolve_xfer_mode(pdev, xfer_mode);
+	mode = usb_bus_resolve_xfer_mode(client, xfer_mode);
 	if (mode < 0)
 		return mode;
 
@@ -378,70 +216,69 @@ int usb_bus_cdc_read(struct device *pdev, void *buf, size_t len, uint32_t timeou
 				break;
 		} else {
 			usb_tusb_task();
-			if (timeout_ms == 0)
-				break;
-			if ((mini_time_ms() - start) >= timeout_ms)
+			if (timeout_ms == 0U || (mini_time_ms() - start) >= timeout_ms)
 				break;
 		}
 	}
 	return (int)done;
 }
 
-int usb_bus_ecm_write(struct device *pdev, const void *frame, size_t len, uint32_t timeout_ms,
-		      uint32_t xfer_mode)
+int usb_bus_ecm_write(struct usb_bus_client *client, const void *frame, size_t len,
+		      uint32_t timeout_ms, uint32_t xfer_mode)
 {
-	struct usb_bus_client *usb_client = usb_client_from_device(pdev);
-	int		       mode;
+	int mode;
 
 	MINI_IGNORE_RESULT(timeout_ms);
-	if (!usb_client || usb_client->cls != USB_CLIENT_ECM || !frame || !len)
+	if (!client || client->cls != USB_CLIENT_ECM || !frame || len == 0U)
 		return MINI_ERR_INVAL;
+	if (!client->base.hw_open)
+		return MINI_ERR_NODEV;
 
-	mode = usb_bus_resolve_xfer_mode(pdev, xfer_mode);
+	mode = usb_bus_resolve_xfer_mode(client, xfer_mode);
 	if (mode < 0)
 		return mode;
 
 	return usb_net_frame_push_tx(frame, len);
 }
 
-int usb_bus_ecm_read(struct device *pdev, void *frame, size_t len, uint32_t timeout_ms,
+int usb_bus_ecm_read(struct usb_bus_client *client, void *frame, size_t len, uint32_t timeout_ms,
 		     uint32_t xfer_mode)
 {
-	struct usb_bus_client *usb_client = usb_client_from_device(pdev);
-	uint32_t	       start;
-	int		       result, mode;
+	uint32_t start;
+	int	 result, mode;
 
-	if (!usb_client || usb_client->cls != USB_CLIENT_ECM || !frame || !len)
+	if (!client || client->cls != USB_CLIENT_ECM || !frame || len == 0U)
 		return MINI_ERR_INVAL;
+	if (!client->base.hw_open)
+		return MINI_ERR_NODEV;
 
-	mode = usb_bus_resolve_xfer_mode(pdev, xfer_mode);
+	mode = usb_bus_resolve_xfer_mode(client, xfer_mode);
 	if (mode < 0)
 		return mode;
 
 	start = mini_time_ms();
 	for (;;) {
 		result = usb_net_frame_pop_rx(frame, len);
-		if (result > 0)
+		if (result != 0)
 			return result;
 		usb_tusb_task();
-		if (timeout_ms == 0)
-			return MINI_ERR_TIMEOUT;
-		if ((mini_time_ms() - start) >= timeout_ms)
+		if (timeout_ms == 0U || (mini_time_ms() - start) >= timeout_ms)
 			return MINI_ERR_TIMEOUT;
 	}
 }
 
-int usb_bus_hid_write(struct device *pdev, const void *report, size_t len, uint32_t timeout_ms,
-		      uint32_t xfer_mode)
+int usb_bus_hid_write(struct usb_bus_client *client, const void *report, size_t len,
+		      uint32_t timeout_ms, uint32_t xfer_mode)
 {
-	struct usb_bus_client *usb_client = usb_client_from_device(pdev);
-	int		       mode;
+	int mode;
 
 	MINI_IGNORE_RESULT(timeout_ms);
-	if (!usb_client || usb_client->cls != USB_CLIENT_HID || !report || !len)
+	if (!client || client->cls != USB_CLIENT_HID || !report || len == 0U)
 		return MINI_ERR_INVAL;
+	if (!client->base.hw_open)
+		return MINI_ERR_NODEV;
 
-	mode = usb_bus_resolve_xfer_mode(pdev, xfer_mode);
+	mode = usb_bus_resolve_xfer_mode(client, xfer_mode);
 	if (mode < 0)
 		return mode;
 

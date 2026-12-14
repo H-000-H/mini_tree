@@ -23,7 +23,7 @@ set(CMAKE_C_FLAGS "${CPU_FLAGS} -Os -g -ffunction-sections -fdata-sections -fno-
 set(CMAKE_CXX_FLAGS "${CMAKE_C_FLAGS} -std=c++17 -fno-exceptions -fno-rtti -fno-threadsafe-statics -fno-use-cxa-atexit")
 set(CMAKE_ASM_FLAGS "${CPU_FLAGS} -g")
 set(CMAKE_EXE_LINKER_FLAGS
-    "${CPU_FLAGS} -T${CMAKE_CURRENT_LIST_DIR}/board/linker/stm32h743.ld -T${MT_ROOT}/error_symbols.ld \
+    "${CPU_FLAGS} -T${CMAKE_CURRENT_LIST_DIR}/board/linker/stm32h743.ld \
      -Wl,--gc-sections --specs=nano.specs --specs=nosys.specs -nostartfiles -Wl,-e,Reset_Handler")
 
 set(MT_BUILD "" CACHE PATH "mini-tree library build directory")

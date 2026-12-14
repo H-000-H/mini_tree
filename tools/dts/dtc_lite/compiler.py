@@ -60,6 +60,7 @@ class DTSCompiler:
         self.chosen_map: Dict[str, DtsNode] = {}
         self.device_list: List[DtsNode] = []
         self.driver_map: Dict[str, Tuple[str, str, str]] = {}
+        self._driver_strength: Dict[str, bool] = {}
         self.interrupt_controllers: Dict[str, Tuple[DtsNode, int]] = {}
         self.device_irq_info: List[List[Tuple[int, int, int]]] = []
         self._macros: Dict[str, str] = {}
@@ -783,25 +784,36 @@ class DTSCompiler:
 
     def _scan_drivers(self) -> None:
         pattern = re.compile(
-            r'DRIVER_REGISTER\s*\(\s*(\w+)\s*,\s*"([^"]+)"\s*,\s*(\w+)\s*,\s*(\w+)\s*\)'
+            r'(DRIVER_REGISTER_WEAK|DRIVER_REGISTER)\s*\(\s*(\w+)\s*,\s*"([^"]+)"\s*,\s*(\w+)\s*,\s*(\w+)\s*\)'
         )
-        for drv_dir in self.driver_dirs:
-            drv_root = Path(drv_dir)
-            if not drv_root.is_dir():
+        for drv_entry in self.driver_dirs:
+            drv_root = Path(drv_entry)
+            if drv_root.is_file():
+                candidates = [drv_root]
+            elif drv_root.is_dir():
+                candidates = sorted(drv_root.rglob('*'))
+            else:
                 continue
-            for path in drv_root.rglob('*'):
+            for path in candidates:
                 if not path.is_file() or path.suffix not in ('.c', '.h', '.cpp', '.hpp'):
                     continue
                 if path.stat().st_size > 1024 * 1024:
                     continue
                 try:
-                    content = path.read_text(encoding='utf-8')
+                    content = strip_comments_keep_lines(path.read_text(encoding='utf-8'))
+                    resolved_path = path.resolve().as_posix()
                     for m in pattern.finditer(content):
-                        drv_name, compat = m.group(1), m.group(2)
+                        reg_macro, drv_name, compat = m.group(1), m.group(2), m.group(3)
+                        is_strong = reg_macro == 'DRIVER_REGISTER'
+                        prev_strong = self._driver_strength.get(compat)
+                        # 强注册永远覆盖弱注册；同强度时后扫描者覆盖先扫描者（外部/上层目录排在内置之后）
+                        if prev_strong is True and not is_strong:
+                            continue
+                        self._driver_strength[compat] = is_strong
                         self.driver_map[compat] = (
                             f"board_driver_probe_{drv_name}",
                             f"board_driver_remove_{drv_name}",
-                            str(path),
+                            resolved_path,
                         )
                 except Exception:
                     pass

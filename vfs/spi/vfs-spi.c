@@ -252,7 +252,7 @@ err_pool:
  * @param[in] pdev 设备对象指针
  * @return 成功返回 MINI_OK, 失败返回负数错误码
  */
-static mt_err_t vfs_spi_priv_probe_master(struct device *pdev)
+MINI_WEAK mt_err_t vfs_spi_priv_probe_master(struct device *pdev)
 {
 	return vfs_spi_priv_probe_impl(pdev, SPI_BUS_ROLE_MASTER);
 }
@@ -262,7 +262,7 @@ static mt_err_t vfs_spi_priv_probe_master(struct device *pdev)
  * @param[in] pdev 设备对象指针
  * @return 成功返回 MINI_OK, 失败返回负数错误码
  */
-static mt_err_t vfs_spi_priv_probe_slave(struct device *pdev)
+MINI_WEAK mt_err_t vfs_spi_priv_probe_slave(struct device *pdev)
 {
 	return vfs_spi_priv_probe_impl(pdev, SPI_BUS_ROLE_SLAVE);
 }
@@ -272,7 +272,7 @@ static mt_err_t vfs_spi_priv_probe_slave(struct device *pdev)
  * @param[in] pdev 设备对象指针
  * @return 成功返回 MINI_OK, 失败返回负数错误码
  */
-static mt_err_t vfs_spi_priv_remove(struct device *pdev)
+MINI_WEAK mt_err_t vfs_spi_priv_remove(struct device *pdev)
 {
 	struct vfs_spi_priv  *priv;
 	struct dev_lifecycle *lc;
@@ -321,6 +321,7 @@ static mt_err_t vfs_spi_priv_remove(struct device *pdev)
 
 struct spi_vfs_client {
 	struct file_operations	     ops;	/**< VFS 操作表 */
+	struct spi_bus_client	    *bus_cli;	/**< O(1) 总线客户端句柄 */
 	struct hal_spi_device_config cfg;	/**< 设备配置 (DTSI 直投) */
 	int			     role;	/**< SPI_BUS_ROLE_MASTER / SLAVE, probe 时设置 */
 	uint32_t		     xfer_mode; /**< SPI_XFER_*; write/read 默认 AUTO, ioctl 可改 */
@@ -351,15 +352,17 @@ mini_pre_execution(MINI_PRE_EXEC_PRIO_DRIVER_POOL) static void spi_vfs_client_po
  */
 static mt_err_t spi_vfs_open(struct device *pdev, uint32_t flags)
 {
-	struct dev_lifecycle *lc;
-	int		      first;
-	int		      ret;
+	struct spi_vfs_client *priv;
+	struct dev_lifecycle  *lc;
+	int		       first;
+	int		       ret;
 
 	MINI_IGNORE_RESULT(flags);
 	if (!pdev || !pdev->ops)
 		return MINI_ERR_INVAL;
 
-	lc = device_lc(pdev);
+	priv = container_of(pdev->ops, struct spi_vfs_client, ops);
+	lc   = device_lc(pdev);
 	if (IS_ERR(lc))
 		return PTR_ERR(lc);
 
@@ -369,7 +372,7 @@ static mt_err_t spi_vfs_open(struct device *pdev, uint32_t flags)
 
 	ret = MINI_OK;
 	if (first == 1) {
-		ret = spi_bus_open(pdev);
+		ret = spi_bus_open(priv->bus_cli);
 		if (ret != MINI_OK)
 			dev_lc_open_abort(lc);
 	}
@@ -387,13 +390,15 @@ static mt_err_t spi_vfs_open(struct device *pdev, uint32_t flags)
  */
 static mt_err_t spi_vfs_close(struct device *pdev)
 {
-	struct dev_lifecycle *lc;
-	int		      last;
+	struct spi_vfs_client *priv;
+	struct dev_lifecycle  *lc;
+	int		       last;
 
 	if (!pdev || !pdev->ops)
 		return MINI_ERR_INVAL;
 
-	lc = device_lc(pdev);
+	priv = container_of(pdev->ops, struct spi_vfs_client, ops);
+	lc   = device_lc(pdev);
 	if (IS_ERR(lc))
 		return PTR_ERR(lc);
 
@@ -402,7 +407,7 @@ static mt_err_t spi_vfs_close(struct device *pdev)
 		return last;
 
 	if (last)
-		MINI_IGNORE_RESULT(spi_bus_close(pdev));
+		MINI_IGNORE_RESULT(spi_bus_close(priv->bus_cli));
 
 	dev_lc_close_end(lc);
 	return MINI_OK;
@@ -447,10 +452,11 @@ static int spi_vfs_write(struct device *pdev, const void *buffer, size_t len, ui
 	}
 
 	if (priv->role == SPI_BUS_ROLE_MASTER)
-		ret = spi_bus_transfer(pdev, (const uint8_t *)buffer, NULL, len, timeout_ms,
-				       priv->xfer_mode);
+		ret = spi_bus_transfer(priv->bus_cli, (const uint8_t *)buffer, NULL, len,
+				       timeout_ms, priv->xfer_mode);
 	else
-		ret = spi_bus_slave_sync(pdev, (const uint8_t *)buffer, NULL, len, timeout_ms);
+		ret = spi_bus_slave_sync(priv->bus_cli, (const uint8_t *)buffer, NULL, len,
+					 timeout_ms);
 
 	dev_lc_io_end(lc);
 	return ret;
@@ -492,10 +498,10 @@ static int spi_vfs_read(struct device *pdev, void *buffer, size_t len, uint32_t 
 	}
 
 	if (priv->role == SPI_BUS_ROLE_MASTER)
-		ret = spi_bus_transfer(pdev, NULL, (uint8_t *)buffer, len, timeout_ms,
+		ret = spi_bus_transfer(priv->bus_cli, NULL, (uint8_t *)buffer, len, timeout_ms,
 				       priv->xfer_mode);
 	else
-		ret = spi_bus_slave_sync(pdev, NULL, (uint8_t *)buffer, len, timeout_ms);
+		ret = spi_bus_slave_sync(priv->bus_cli, NULL, (uint8_t *)buffer, len, timeout_ms);
 
 	dev_lc_io_end(lc);
 	return ret;
@@ -535,7 +541,7 @@ static mt_err_t spi_cmd_transfer(struct device *pdev, void *arg, size_t arg_len,
 	if (mode > SPI_XFER_DMA)
 		return MINI_ERR_INVAL;
 
-	return spi_bus_transfer(pdev, ta->tx, ta->rx, ta->len, timeout_ms, mode);
+	return spi_bus_transfer(priv->bus_cli, ta->tx, ta->rx, ta->len, timeout_ms, mode);
 }
 
 /**
@@ -598,14 +604,17 @@ static mt_err_t spi_cmd_transfer_async(struct device *pdev, void *arg, size_t ar
 				       uint32_t timeout_ms)
 {
 	const struct spi_transfer_async_arg *aa = (const struct spi_transfer_async_arg *)arg;
+	struct spi_vfs_client		    *priv;
 
 	MINI_IGNORE_RESULT(timeout_ms);
-	if (!pdev || !aa || arg_len < sizeof(*aa) || aa->len == 0)
+	if (!pdev || !pdev->ops || !aa || arg_len < sizeof(*aa) || aa->len == 0)
 		return MINI_ERR_INVAL;
 	if (!aa->tx && !aa->rx)
 		return MINI_ERR_INVAL;
 
-	return spi_bus_transfer_async(pdev, aa->tx, aa->rx, aa->len, aa->cb, aa->userdata);
+	priv = container_of(pdev->ops, struct spi_vfs_client, ops);
+	return spi_bus_transfer_async(priv->bus_cli, aa->tx, aa->rx, aa->len, aa->cb,
+				      aa->userdata);
 }
 
 /**
@@ -619,11 +628,14 @@ static mt_err_t spi_cmd_transfer_async(struct device *pdev, void *arg, size_t ar
 static mt_err_t spi_cmd_async_wait(struct device *pdev, void *arg, size_t arg_len,
 				   uint32_t timeout_ms)
 {
+	struct spi_vfs_client *priv;
+
 	MINI_IGNORE_RESULT(arg);
 	MINI_IGNORE_RESULT(arg_len);
-	if (!pdev)
+	if (!pdev || !pdev->ops)
 		return MINI_ERR_INVAL;
-	return spi_bus_transfer_poll(pdev, timeout_ms);
+	priv = container_of(pdev->ops, struct spi_vfs_client, ops);
+	return spi_bus_transfer_poll(priv->bus_cli, timeout_ms);
 }
 
 /**
@@ -638,9 +650,12 @@ static mt_err_t spi_cmd_queue_tx(struct device *pdev, void *arg, size_t arg_len,
 				 uint32_t timeout_ms)
 {
 	const struct spi_queue_arg *qa = (const struct spi_queue_arg *)arg;
-	if (!qa || arg_len < sizeof(*qa) || !qa->data || qa->len == 0)
+	struct spi_vfs_client	   *priv;
+
+	if (!pdev || !pdev->ops || !qa || arg_len < sizeof(*qa) || !qa->data || qa->len == 0)
 		return MINI_ERR_INVAL;
-	return spi_bus_slave_queue_tx(pdev, qa->data, qa->len, timeout_ms);
+	priv = container_of(pdev->ops, struct spi_vfs_client, ops);
+	return spi_bus_slave_queue_tx(priv->bus_cli, qa->data, qa->len, timeout_ms);
 }
 
 /**
@@ -655,9 +670,12 @@ static mt_err_t spi_cmd_get_trans_result(struct device *pdev, void *arg, size_t 
 					 uint32_t timeout_ms)
 {
 	const struct spi_trans_result_arg *tra = (const struct spi_trans_result_arg *)arg;
-	if (!tra || arg_len < sizeof(*tra))
+	struct spi_vfs_client		  *priv;
+
+	if (!pdev || !pdev->ops || !tra || arg_len < sizeof(*tra))
 		return MINI_ERR_INVAL;
-	return spi_bus_slave_get_trans_result(pdev, tra->data, tra->len, tra->trans_len,
+	priv = container_of(pdev->ops, struct spi_vfs_client, ops);
+	return spi_bus_slave_get_trans_result(priv->bus_cli, tra->data, tra->len, tra->trans_len,
 					      timeout_ms);
 }
 
@@ -778,7 +796,7 @@ static mt_err_t spi_vfs_parse_dts(struct device *pdev, struct hal_spi_device_con
  * @param[in] pdev 设备对象指针
  * @return 成功返回 MINI_OK, 失败返回负数错误码
  */
-static mt_err_t spi_vfs_probe(struct device *pdev)
+MINI_WEAK mt_err_t spi_vfs_probe(struct device *pdev)
 {
 	struct spi_vfs_client *priv;
 	struct spi_bus_client *bus_cli;
@@ -815,11 +833,12 @@ static mt_err_t spi_vfs_probe(struct device *pdev)
 	if (ret != MINI_OK)
 		goto err_pool;
 
-	priv->ops = spi_vfs_fops;
-	pdev->ops = &priv->ops;
+	priv->bus_cli = bus_cli;
+	priv->ops     = spi_vfs_fops;
+	pdev->ops     = &priv->ops;
 
 	if (device_set_priv(pdev, priv) != MINI_OK) {
-		spi_bus_client_unregister(pdev);
+		spi_bus_client_unregister(priv->bus_cli);
 		ret = MINI_ERR_IO;
 		goto err_pool;
 	}
@@ -845,7 +864,7 @@ err_pool:
  * @param[in] pdev 设备对象指针
  * @return 成功返回 MINI_OK, 失败返回负数错误码
  */
-static mt_err_t spi_vfs_remove(struct device *pdev)
+MINI_WEAK mt_err_t spi_vfs_remove(struct device *pdev)
 {
 	struct spi_vfs_client *priv;
 	struct dev_lifecycle  *lc;
@@ -869,7 +888,7 @@ static mt_err_t spi_vfs_remove(struct device *pdev)
 		return MINI_ERR_IO;
 	}
 
-	spi_bus_client_unregister(pdev);
+	spi_bus_client_unregister(priv->bus_cli);
 	mini_mem_set(priv, 0, sizeof(*priv));
 	MINI_IGNORE_RESULT(mini_slot_release(&client_pool_ctrl, pool_idx));
 
@@ -879,8 +898,9 @@ static mt_err_t spi_vfs_remove(struct device *pdev)
 /* -------------------------------------------------------------------------- */
 /*Driver Registration*/
 /* -------------------------------------------------------------------------- */
-DRIVER_REGISTER(spi_host_master, "mt-spi-master", vfs_spi_priv_probe_master, vfs_spi_priv_remove)
-DRIVER_REGISTER(spi_host_slave, "mt-spi-slave", vfs_spi_priv_probe_slave, vfs_spi_priv_remove)
-DRIVER_REGISTER(spi_vfs_master, "mt-spi-master-client", spi_vfs_probe, spi_vfs_remove)
-DRIVER_REGISTER(spi_vfs_slave, "mt-spi-slave-client", spi_vfs_probe, spi_vfs_remove)
+DRIVER_REGISTER_WEAK(spi_host_master, "mt-spi-master", vfs_spi_priv_probe_master,
+		     vfs_spi_priv_remove)
+DRIVER_REGISTER_WEAK(spi_host_slave, "mt-spi-slave", vfs_spi_priv_probe_slave, vfs_spi_priv_remove)
+DRIVER_REGISTER_WEAK(spi_vfs_master, "mt-spi-master-client", spi_vfs_probe, spi_vfs_remove)
+DRIVER_REGISTER_WEAK(spi_vfs_slave, "mt-spi-slave-client", spi_vfs_probe, spi_vfs_remove)
 /* -------------------------------------------------------------------------- */

@@ -45,6 +45,13 @@ struct usb_xfer_mode_arg {
 	uint32_t xfer_mode; /**< USB_XFER_AUTO / POLL / DMA */
 };
 
+mt_err_t vfs_usb_priv_probe(struct device *pdev) MINI_WARN_UNUSED_RESULT;
+mt_err_t vfs_usb_priv_remove(struct device *pdev) MINI_WARN_UNUSED_RESULT;
+mt_err_t usb_cdc_probe(struct device *pdev) MINI_WARN_UNUSED_RESULT;
+mt_err_t usb_ecm_probe(struct device *pdev) MINI_WARN_UNUSED_RESULT;
+mt_err_t usb_hid_probe(struct device *pdev) MINI_WARN_UNUSED_RESULT;
+mt_err_t usb_vfs_client_remove(struct device *pdev) MINI_WARN_UNUSED_RESULT;
+
 #ifdef __cplusplus
 }
 #endif

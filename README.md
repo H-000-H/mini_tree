@@ -1,174 +1,113 @@
-# mini_tree
+# mini-tree
 
-> 平台无关的嵌入式中间件：Linux 风格设备树与驱动模型，为裸机、mini-os、FreeRTOS、RT-Thread 提供一致的外设访问。OS 层不强制抽象，应用可直接使用各内核原生 API。
-
-> Platform-agnostic embedded middleware with a Linux-style device tree and driver model, providing consistent peripheral access on bare-metal, mini-os, FreeRTOS and RT-Thread. The OS layer is not forced; applications may use each kernel's native API directly.
+> Platform-agnostic embedded C middleware featuring a Linux-style device tree (`dtc-lite`), zero-allocation static driver model, unified bus lifecycle, and four selectable OS backends (bare-metal / `mini-os` / FreeRTOS / RT-Thread) — without forcing an OS abstraction layer on user applications.
 
 ---
 
-## 概述 / Overview
+## English
 
-- **设备树**：DTS/DTSI 由 `dtc-lite` 在编译期生成静态探测表，运行时无字符串匹配、无解析开销。
-- **硬件参数直注**：厂商宏直接展开进配置结构体，无中间枚举映射。
-- **分层隔离**：`app → board → vfs → bus → hal(weak) → vendor SDK`。
-- **两阶段启动**：`mini_tree_init()` 建立框架；随后二选一：
-  - `mini_tree_start()` — 只广播就绪，调度器/主循环由应用自己启动；
-  - `mini_tree_start_with_schedule()` — 框架接管：RTOS 后端自动启动内核调度器，裸机启动 xtask 并进入主循环。
-- **Two-phase boot**: `mini_tree_init()` prepares the framework; then either `mini_tree_start()` (you start the scheduler / main loop) or `mini_tree_start_with_schedule()` (the framework starts the backend scheduler, or the bare-metal xtask + super-loop).
-- **外部库全部显式注册**：内核和第三方库都由板级通过本地路径注册，mini-tree 不内置、不联网拉取。
+### 1. Overview
 
-- **Device tree**: DTS/DTSI compiled by `dtc-lite` into static probe tables; no runtime string matching.
-- **Direct hardware injection**: vendor macros expand into config structs without intermediate enum mapping.
-- **Layered isolation**: `app → board → vfs → bus → hal(weak) → vendor SDK`.
-- **Two-phase boot**: `mini_tree_init()` prepares the framework, `mini_tree_start()` unmasks IRQs and starts the scheduler; bare-metal returns and keeps the main loop yours.
-- **Explicit external libraries**: kernels and third-party libraries are registered by the board with local paths. Nothing is bundled or fetched.
+`mini-tree` separates hardware adaptation from driver logic and application code:
 
----
+- **Device Tree & Codegen (`tools/dts/dtc-lite.py`, `tools/kconfig/`)**: Parses board `.dts`/`.dtsi` files at configure time to generate `board_nodes.h`, `board_devtable.c`, `board_probe.c`, and Kconfig `config.h`, with zero runtime `strcmp` lookups.
+- **Unified Device & Driver Model (`board/`)**:
+  - Static device pool (`struct device` with `void *bus_host`) and lockless `dev_lifecycle` reference counting.
+  - Optional `file_operations.open` / `init` / `close`: simple peripherals that initialize in `probe()` can leave `open` and `close` as `NULL` and become `DEVICE_STATUS_RUNNING` automatically.
+  - Weak driver registration (`DRIVER_REGISTER_WEAK`) allows upper-layer boards to override or rename drivers without modifying in-tree VFS sources.
+- **Unified Bus Lifecycle (`board/src/bus.c`, `bus/*`)**:
+  - Shared host/client pool, parent-child bus type checks, idempotent pointer registration, exclusive/shared hardware refcounting, and critical-section-protected async bridges.
+  - Protocol buses (`spi`, `i2c`, `uart`, `can`, `i2s`, `usb`) expose O(1) typed `struct xxx_bus_client *` handles with no virtual-function table overhead.
+- **Thin HAL & Architecture Layer (`hal/`, `arch/`)**:
+  - Weak HAL stubs (`hal_*.c`) overridden by strong symbols in the board project.
+  - Real assembly primitives (`arch/arm/cortex-m/`, `arch/riscv/`, `arch/esp/`, `arch/stub/`) for critical sections, WFI, and tick hooks.
+- **Unified Flash Bridge (`system/include/flash_bridge.h`)**:
+  - Board ports implement a single `hal_flash` driver + DTS `mt-flash` partitions.
+  - `mini_log_flash_bind_dev()` and `mini_ota_flash_bind_devs()` forward `mini-log` and `mini-ota` operations directly through `vfs-flash` (`device_ioctl(FLASH_CMD_*)`).
+- **Zero Linker-Script Hack (`core/include/status.h`)**:
+  - `ERR_PTR` / `IS_ERR` / `PTR_ERR` encode errors in the top 4 KB via compile-time `ERR_BASE` (`(uintptr_t)(-(intptr_t)4096)`), requiring no `error_symbols.ld` or custom linker script symbols.
 
-## 外设覆盖 / Peripheral Coverage
+### 2. Directory Layout
 
-| 总线外设 / Bus-Based | 非总线外设 / Bus-Less | 仅 HAL / HAL-Only |
-|:---|:---|:---|
-| SPI、I2C、I2S、UART、CAN、USB | GPIO、ADC、DAC、TIM、RTC、IWDG、WWDG | AMP/CPU、Storage、Platform Safety、SDIO |
-
----
-
-## OS 后端 / OS Backends
-
-| 后端 / Backend | 说明 / Notes |
-|:---|:---|
-| 裸机 / Bare-metal（默认） | 协调式时间片 `XTASK_COOP`（轮询），也可选 `XTASK_NONE` / `XTASK_PREEMPT` |
-| mini-os | 仓内子模块 `lib/mini-os`（Cortex-M） |
-| FreeRTOS | 外部 FreeRTOS-Kernel，使用其顶层 CMake |
-| RT-Thread / RT-Thread Nano | 外部 RT-Thread 源码，自动识别标准版与 Nano |
-
-OS 由 `mini_tree_register(LIB ...)` 显式选择；**没有注册任何 RTOS 就是裸机**。Kconfig 只保留所选内核的特性开关（堆大小、事件组等），不再负责选择后端。
-
-The OS is selected explicitly with `mini_tree_register(LIB ...)`; **no registered RTOS means bare-metal**. Kconfig only configures features of the selected kernel (heap size, event groups, ...), not the backend choice.
-
----
-
-## 构建与注册 / Build & Registration
-
-`mini_tree_register()` 是唯一的注册入口，必须在 `add_subdirectory(mini_tree)`（ESP 下是 `project()`）之前调用。
-
-```cmake
-include("${MINI_TREE_DIR}/cmake/mini_tree.cmake")
-
-mini_tree_register(
-    # 设备树（DTS 必填；DTSI / BINDINGS_DIR 可省略，自动从 DTS 推导）
-    DTS             "${CMAKE_CURRENT_SOURCE_DIR}/board/dts/board.dts"
-    DTSI            "${CMAKE_CURRENT_SOURCE_DIR}/board/dtsi"
-    BINDINGS_DIR    "${CMAKE_CURRENT_SOURCE_DIR}/board/dt-bindings"
-
-    # OS 内核：注册哪个就用哪个；一个都不注册 = 裸机
-    LIB freertos    "/opt/FreeRTOS-Kernel"
-
-    # 其它第三方库：给出包含顶层 CMakeLists.txt 的本地目录
-    LIB cjson       "/opt/cJSON"
-
-    # 可选：额外驱动扫描目录 / 厂商头与宏
-    DRIVERS         "${CMAKE_CURRENT_SOURCE_DIR}/drivers"
-    VENDOR_INC_DIRS "/opt/vendor/include"
-    VENDOR_DEFINES  SOC_MY_CHIP=1)
-
-add_subdirectory("${MINI_TREE_DIR}" mini_tree)
-target_link_libraries(your_firmware PUBLIC mini_tree)
-```
-
-| 参数 | 必填 | 说明 |
-| :--- | :--- | :--- |
-| `DTS` | 是 | 板级入口 `.dts`；可传多个，第一个生效，其余作为依赖 |
-| `DTSI` | 否 | dtsi 文件或目录；缺省从 `DTS` 推导 `board/dtsi` 或同目录 |
-| `BINDINGS_DIR` | 否 | `dt-bindings/` 根；缺省推导 `board/dt-bindings`，再退回 mini-tree 自带 |
-| `LIB <name> <path-or-url>` | 否 | 可重复。本地目录直接使用；git URL 由 `tools/deps/fetch_deps.py` 在配置期拉取，`<url>#<ref>` 可指定分支 / 标签 / commit |
-| `DRIVERS` | 否 | vfs + 产品驱动统一扫描目录（同一套 `DRIVER_REGISTER`） |
-| `DRIVER_FILES` | 否 | 直接指定要扫描的源/头文件 |
-| `VENDOR_INC_DIRS` | 否 | dtc-lite 的厂商头 `-I` |
-| `VENDOR_DEFINES` | 否 | dtc-lite 的厂商宏 `-D` |
-
-`LIB` 的规则：
-
-- **OS 名称**：`freertos`、`rt-thread`、`rt-nano`、`mini-os`。没有注册任何 OS 就是裸机（默认 `XTASK_COOP` 轮询）。
-- **其它库**：自动 `add_subdirectory(<path>)`，然后链接它定义的 `<name>` 或 `<name>::<name>` target；两个都没有会直接报错。
-- **默认全本地**：不写 URL 时不联网、也不使用 FetchContent；只有显式传 git URL 才会拉取。
-- **拉取位置**：默认 `<调用方项目>/lib/<name>`（调用 `mini_tree_register()` 的那个 CMakeLists 所在目录，没有 `lib/` 会自动创建）；配置前设 `-DMINI_TREE_DEPS_DIR=<路径>` 可改到 `~/deps`、`/opt/deps`（Linux）或任意 Windows 目录。已存在会跳过，失败会直接报错。
-- 板级也可以把上面的调用写进一个文件，然后设置 `MINI_TREE_BOARD_PORT=<file.cmake>`。
-
-Common uses:
-
-```cmake
-# 裸机 + 最小构造
-mini_tree_register(DTS ".../board.dts")
-
-# FreeRTOS + 第三方库
-mini_tree_register(
-    DTS ".../board.dts"
-    LIB freertos "/opt/FreeRTOS-Kernel"
-    LIB cjson    "/opt/cJSON")
-
-# RT-Thread Nano
-mini_tree_register(
-    DTS ".../board.dts"
-    LIB rt-nano  "/opt/rt-thread-nano")
-```
-
----
-
-## 默认配置 / Defaults
-
-默认配置是最小构造：
-
-- 裸机后端（不注册任何 RTOS）
-- 协调式轮询调度器（`XTASK_COOP`）
-- 系统运行时、事件总线、USB、OTA、lwIP 等可选功能全部关闭
-
----
-
-## 内置内容 / What Stays In-Tree
-
-- `board/`、`core/`、`vfs/`、`bus/`、`hal/`、`system/`、`mini-log/`、`net/`
-- `lib/mini-os`、`lib/mini-ota`（git 子模块，特殊处理）
-- `tools/`、`cmake/`、Kconfig
-
-其它库（FreeRTOS、RT-Thread、lwIP、cJSON、LVGL、Mbed TLS、coreMQTT、coreHTTP、TinyUSB…）全部由板级注册本地路径。
-
----
-
-## ESP-IDF
-
-ESP-IDF 下由顶层工程直接注册，然后走组件构建：
-
-```cmake
-set(MINI_TREE_DIR "${CMAKE_CURRENT_LIST_DIR}/path/to/mini-tree")
-set(EXTRA_COMPONENT_DIRS ... "${MINI_TREE_DIR}" ...)
-
-include("${MINI_TREE_DIR}/cmake/mini_tree.cmake")
-mini_tree_register(
-    DTS "${CMAKE_CURRENT_LIST_DIR}/board/dts/board.dts")
-
-project(your_app)
-```
-
-ESP 使用 IDF 自带 FreeRTOS；IDF 头路径与 `CONFIG_IDF_TARGET_*` 由 `cmake/esp_idf.cmake` 自动处理。
-
----
-
-## 文档 / Documentation
-
-| 我想… / I want to… | 阅读 / Read |
+| Directory | Responsibility |
 | :--- | :--- |
-| 集成使用 / Integrate | [docs/en/getting_started.md](docs/en/getting_started.md) |
-| 板级移植 / Port a board | [docs/en/device_tree_porting.md](docs/en/device_tree_porting.md) |
-| 驱动指南 / Driver guide | [docs/en/driver_guide.md](docs/en/driver_guide.md) |
-| 架构设计 / Architecture | [docs/en/architecture.md](docs/en/architecture.md) |
-| 文件索引 / File index | [docs/en/file_index.md](docs/en/file_index.md) |
-| 跑集成测试 / Run tests | [test/TEST.md](test/TEST.md) |
+| `arch/` | Architecture assembly (`arch_asm.S`) & tick sources (`arm/cortex-m`, `riscv`, `esp`, `stub`) |
+| `core/` | Status codes (`status.h`), critical sections, time, slot bitmap (`mini_slot`), EventBus, and backend dispatch (`bare`, `mini_os`, `freertos`, `rtthread`) |
+| `hal/` | Weak hardware HAL contracts (`gpio`, `spi`, `i2c`, `uart`, `can`, `i2s`, `usb`, `tim`, `adc`, `dac`, `opa`, `rtc`, `iwdg`, `wwdg`, `flash`, `eth`, `rng`, `crc`, `amp`, `system`) |
+| `board/` | `device`, `dev_lifecycle`, `driver` probe/remove, unified `bus.c`, and DTS fragments (`board/dtsi/`) |
+| `bus/` | Protocol bus layers (`spi`, `i2c`, `uart`, `can`, `i2s`, `usb`) |
+| `vfs/` | Device VFS drivers (`file_operations` + `ioctl`) |
+| `system/` | Two-stage startup (`system_init`), safe shutdown (`safe_state`), and Flash bridge (`flash_bridge`) |
+| `porting/` | Unified porting entry ([porting/README.md](porting/README.md)), ready-to-copy [template/](porting/template/), and [CHECKLIST.md](porting/CHECKLIST.md) |
+| `lib/` | Optional in-tree submodules (`mini-os`, `mini-ota`, `sys_cmd`) |
+| `mini-log/` | Crash/console/flash ring logger |
+| `net/` | lwIP netif ports (`ethif`, `usbethif`, `pppif`), TCP, TLS, HTTP/HTTPS, MQTT/MQTTS/Broker glue |
+| `tools/` | `dtc-lite.py`, `kconfig/`, `gen_compile_db.py`, `gen_magic_defs.py` |
+| `docs/` | Detailed documentation ([English](docs/en/SUMMARY.md) / [Chinese](docs/cn/SUMMARY.md)) |
 
-中文文档 / Chinese docs: [docs/cn/README.md](docs/cn/README.md)
+### 3. Quick Integration (CMake)
+
+1. Copy [porting/template/](porting/template/) into your board project (`CMakeLists.txt`, `board/board_port.cmake`, `board/dts/board.dts`, `board/config/bare.config`, and required `hal/*.c` files).
+2. In your project `CMakeLists.txt`, set `MINI_TREE_BOARD_PORT` and `KCONFIG_DOT`, then `add_subdirectory(<path/to/mini-tree> _mini_tree)` and link `mini_tree`.
+3. In your `board_port.cmake`, register your DTS/DTSI and optional OS/libraries via `mini_tree_register(DTS ...)` / `mini_tree_register(LIB ...)`.
+4. Follow [porting/CHECKLIST.md](porting/CHECKLIST.md) to track your board bring-up progress.
+
+### 4. Documentation Index
+
+- English docs: [docs/en/SUMMARY.md](docs/en/SUMMARY.md) · [docs/en/getting_started.md](docs/en/getting_started.md) · [docs/en/architecture.md](docs/en/architecture.md) · [docs/en/device_tree_porting.md](docs/en/device_tree_porting.md)
+- Porting hub: [porting/README.md](porting/README.md) · [test/TEST.md](test/TEST.md)
 
 ---
 
-## 许可证 / License
+## 中文
 
-Apache-2.0（见 [LICENSE](LICENSE)）。外部库保留各自许可证；mini-os / mini-ota 见对应子模块。
+### 1. 概述
+
+`mini-tree` 是一个平台无关的嵌入式 C 中间件，采用 Linux 风格设备树（`dtc-lite`）与静态驱动模型，支持 **裸机 / mini-os / FreeRTOS / RT-Thread** 四种后端，同时不向应用层强加 OS 抽象层，也不绑定任何厂商 SDK：
+
+- **设备树与编译期代码生成（`tools/dts/dtc-lite.py`、`tools/kconfig/`）**：在 CMake 配置期解析板级 `.dts`/`.dtsi`，生成 `board_nodes.h`、`board_devtable.c`、`board_probe.c` 与 Kconfig `config.h`，运行期零 `strcmp` 查找。
+- **统一设备与驱动模型（`board/`）**：
+  - 静态设备池（`struct device` 内置 `void *bus_host` 宿主指针）与无锁 `dev_lifecycle` 引用计数。
+  - `file_operations.open` / `init` / `close` 均为可选：在 `probe()` 内即可完成初始化的常驻外设可直接留 `NULL`，probe 成功后自动进入 `DEVICE_STATUS_RUNNING`。
+  - 支持弱注册 `DRIVER_REGISTER_WEAK`，上层板级工程可随时强覆盖或自定义驱动名，无需改动库内 VFS 源码。
+- **统一总线生命周期（`board/src/bus.c`、`bus/*`）**：
+  - 公共的 host/client 池分配、父子总线类型校验、指针幂等注册、独占/共享硬件引用计数与临界区保护的异步桥接。
+  - 六条总线（`spi`、`i2c`、`uart`、`can`、`i2s`、`usb`）全部对外暴露强类型 O(1) 句柄 `struct xxx_bus_client *`，无虚表开销。
+- **薄 HAL 与架构汇编层（`hal/`、`arch/`）**：
+  - 全套弱符号 `hal_*.c` 供板级按需强覆盖。
+  - 独立汇编与节拍层（`arch/arm/cortex-m/`、`arch/riscv/`、`arch/esp/`、`arch/stub/`）统一提供临界区、WFI 与系统节拍接入。
+- **统一 Flash 转发层（`system/include/flash_bridge.h`）**：
+  - 板级只需移植唯一一份 `hal_flash` 并在 DTS 中声明 `mt-flash` 分区节点。
+  - 通过 `mini_log_flash_bind_dev()` 与 `mini_ota_flash_bind_devs()`，直接经由 `vfs-flash` 的 `device_ioctl(FLASH_CMD_*)` 转发给 `mini-log` 与 `mini-ota`。
+- **零链接脚本侵入（`core/include/status.h`）**：
+  - `ERR_PTR` / `IS_ERR` / `PTR_ERR` 直接在 C 头文件通过编译期常量 `ERR_BASE`（`((uintptr_t)(-(intptr_t)4096))`）编码，不再需要 `error_symbols.ld` 或外部链接符号。
+
+### 2. 目录结构
+
+| 目录 | 职责 |
+| :--- | :--- |
+| `arch/` | 架构汇编（`arch_asm.S`）与系统节拍源（`arm/cortex-m`、`riscv`、`esp`、`stub`） |
+| `core/` | 状态码（`status.h`）、临界区、时间、槽位位图（`mini_slot`）、EventBus 与四后端适配（`bare`/`mini_os`/`freertos`/`rtthread`） |
+| `hal/` | 弱符号硬件抽象契约（`gpio`、`spi`、`i2c`、`uart`、`can`、`i2s`、`usb`、`tim`、`adc`、`dac`、`opa`、`rtc`、`iwdg`、`wwdg`、`flash`、`eth`、`rng`、`crc`、`amp`、`system`） |
+| `board/` | `device`、`dev_lifecycle`、`driver` probe/remove、统一 `bus.c` 及共享 DTSI 片段（`board/dtsi/`） |
+| `bus/` | 协议总线层（`spi`、`i2c`、`uart`、`can`、`i2s`、`usb`） |
+| `vfs/` | 统一设备 VFS 驱动（`file_operations` + `ioctl`） |
+| `system/` | 两段式启动（`system_init`）、安全停机（`safe_state`）与 Flash 转发层（`flash_bridge`） |
+| `porting/` | 统一移植入口（[porting/README.md](porting/README.md)）、开箱模板（[template/](porting/template/)）与移植清单（[CHECKLIST.md](porting/CHECKLIST.md)） |
+| `lib/` | 可选仓内子模块（`mini-os`、`mini-ota`、`sys_cmd`） |
+| `mini-log/` | 故障/控制台/Flash 环形日志模块 |
+| `net/` | lwIP 网卡适配（`ethif`、`usbethif`、`pppif`）、TCP、TLS、HTTP/HTTPS、MQTT/MQTTS/Broker 胶水层 |
+| `tools/` | `dtc-lite.py`、`kconfig/`、`gen_compile_db.py`、`gen_magic_defs.py` |
+| `docs/` | 详细文档（[中文导航](docs/cn/SUMMARY.md) / [英文导航](docs/en/SUMMARY.md)） |
+
+### 3. 快速接入（CMake）
+
+1. 将 [porting/template/](porting/template/) 复制到新工程根目录（包含 `CMakeLists.txt`、`board/board_port.cmake`、`board/dts/board.dts`、`board/config/bare.config` 及所需 `hal/*.c` 强覆盖模板）。
+2. 在工程 `CMakeLists.txt` 中设置 `MINI_TREE_BOARD_PORT` 与 `KCONFIG_DOT`，`add_subdirectory(<mini-tree 路径> _mini_tree)` 并链接 `mini_tree`。
+3. 在 `board_port.cmake` 中通过 `mini_tree_register(DTS ...)` / `mini_tree_register(LIB ...)` 注册设备树与可选 OS/第三方库。
+4. 对照 [porting/CHECKLIST.md](porting/CHECKLIST.md) 逐项勾选推进移植。
+
+### 4. 文档导航
+
+- 中文文档：[docs/cn/SUMMARY.md](docs/cn/SUMMARY.md) · [docs/cn/getting_started.md](docs/cn/getting_started.md) · [docs/cn/architecture.md](docs/cn/architecture.md) · [docs/cn/device_tree_porting.md](docs/cn/device_tree_porting.md)
+- 移植中心：[porting/README.md](porting/README.md) · [test/TEST.md](test/TEST.md)

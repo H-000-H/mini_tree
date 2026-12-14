@@ -153,11 +153,8 @@ endif()
 
 mini_tree_codegen(esp)
 mini_tree_common_sources()
-
-file(GLOB _product_drv_srcs "${MINI_TREE_DIR}/drivers/*/src/*.c")
-list(APPEND MINI_TREE_DRIVER_SRCS
-    ${_product_drv_srcs}
-    "${MINI_TREE_DIR}/bh/work_queue.c")
+mini_tree_driver_sources(MINI_TREE_DRIVER_SRCS)
+list(APPEND MINI_TREE_DRIVER_SRCS "${MINI_TREE_DIR}/bh/work_queue.c")
 
 mini_tree_includes(MINI_TREE_INCLUDE_DIRS)
 list(APPEND MINI_TREE_INCLUDE_DIRS "${MINI_TREE_DIR}/ide/stubs")
@@ -174,6 +171,8 @@ endif()
 
 idf_component_register(
     SRCS
+        "${MINI_TREE_DIR}/arch/esp/arch_esp.c"
+        "${MINI_TREE_DIR}/arch/stub/arch_tick_stub.c"
         ${MINI_TREE_OS_SRCS}
         ${MINI_TREE_HAL_SRCS}
         ${MINI_TREE_BOARD_SRCS}
@@ -206,8 +205,4 @@ if(MINI_TREE_SYS_CMD)
     target_compile_options(${COMPONENT_LIB} PRIVATE
         $<$<COMPILE_LANGUAGE:CXX>:-fno-rtti>
         $<$<COMPILE_LANGUAGE:CXX>:-fno-exceptions>)
-endif()
-
-if(EXISTS "${MINI_TREE_DIR}/error_symbols.ld")
-    target_linker_script(${COMPONENT_LIB} INTERFACE "${MINI_TREE_DIR}/error_symbols.ld")
 endif()

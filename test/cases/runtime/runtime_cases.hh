@@ -15,6 +15,7 @@ namespace test
     TestCase& runtime_event_bus_case() noexcept;
     TestCase& runtime_bottom_half_case() noexcept;
     TestCase& runtime_net_api_case() noexcept;
+    TestCase& runtime_bug_regression_case() noexcept;
 } // namespace test
 
 #endif /* TEST_CASES_RUNTIME_CASES_HH */

@@ -124,38 +124,8 @@ endif()
 mini_tree_collect()
 mini_tree_codegen(kconfig)
 
-# Product drivers are only built for nodes that are actually active in the DTS.
-set(_product_drv_srcs "")
-file(GLOB _product_drv_all "${MINI_TREE_ROOT}/drivers/*/src/*.c")
-set(_product_drv_used "${MINI_TREE_BOARD_GEN_DIR}/dt_used_drivers.txt")
-if(EXISTS "${_product_drv_used}")
-    set(_used "")
-    file(STRINGS "${_product_drv_used}" _used)
-    if(_used)
-        foreach(_src IN LISTS _product_drv_all)
-            file(TO_CMAKE_PATH "${_src}" _src_cmake)
-            if(_src_cmake IN_LIST _used)
-                list(APPEND _product_drv_srcs "${_src}")
-            endif()
-        endforeach()
-    endif()
-else()
-    set(_product_drv_srcs ${_product_drv_all})
-endif()
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_product_drv_used}")
-
 mini_tree_common_sources()
-list(APPEND MINI_TREE_DRIVER_SRCS
-    ${_product_drv_srcs}
-    "${MINI_TREE_ROOT}/vfs/iwdg/vfs-iwdg.c"
-    "${MINI_TREE_ROOT}/vfs/wwdg/vfs-wwdg.c"
-    "${MINI_TREE_ROOT}/vfs/rtc/vfs-rtc.c"
-    "${MINI_TREE_ROOT}/vfs/dac/vfs-dac.c"
-    "${MINI_TREE_ROOT}/vfs/i2s/vfs-i2s.c"
-    "${MINI_TREE_ROOT}/bus/i2s/i2s_bus.c")
-if(MINI_TREE_USB)
-    list(APPEND MINI_TREE_DRIVER_SRCS "${MINI_TREE_ROOT}/bus/usb/usb_net_cb.c")
-endif()
+mini_tree_driver_sources(MINI_TREE_DRIVER_SRCS)
 if(MINI_OS_DEFINE STREQUAL "CONFIG_OS_BARE" AND _bare_mini_os_mem)
     list(APPEND MINI_TREE_CORE_SRCS "${MINI_TREE_ROOT}/lib/mini-os/src/memory.c")
 endif()
@@ -163,9 +133,29 @@ endif()
 mini_tree_includes(MINI_TREE_INCLUDE_DIRS)
 
 # ---------------------------------------------------------------------------
+# arch: 真汇编原语层 (按 Kconfig PLATFORM 选择对应 .S, 其余走 weak stub)
+# ---------------------------------------------------------------------------
+file(STRINGS "${KCONFIG_DOT}" _mini_arch_arm REGEX "^CONFIG_PLATFORM_ARM_CM[0-9A-Z]*=y$")
+file(STRINGS "${KCONFIG_DOT}" _mini_arch_riscv REGEX "^CONFIG_PLATFORM_RISCV=y$")
+if(_mini_arch_arm)
+    set(MINI_TREE_ARCH_SRCS
+        "${MINI_TREE_ROOT}/arch/arm/cortex-m/arch_asm.S"
+        "${MINI_TREE_ROOT}/arch/arm/cortex-m/arch_tick.c")
+elseif(_mini_arch_riscv)
+    set(MINI_TREE_ARCH_SRCS
+        "${MINI_TREE_ROOT}/arch/riscv/arch_asm.S"
+        "${MINI_TREE_ROOT}/arch/stub/arch_tick_stub.c")
+else()
+    set(MINI_TREE_ARCH_SRCS
+        "${MINI_TREE_ROOT}/arch/stub/arch_stub.c"
+        "${MINI_TREE_ROOT}/arch/stub/arch_tick_stub.c")
+endif()
+
+# ---------------------------------------------------------------------------
 # mini_tree target
 # ---------------------------------------------------------------------------
 add_library(mini_tree STATIC
+    ${MINI_TREE_ARCH_SRCS}
     ${MINI_TREE_HAL_SRCS}
     ${MINI_TREE_BOARD_SRCS}
     ${MINI_TREE_CORE_SRCS}
@@ -276,6 +266,7 @@ endif()
 if(MINI_TREE_LWIP)
     add_subdirectory(net)
     add_dependencies(mini_tree_net mini_tree_gen)
+    target_compile_definitions(mini_tree_net PRIVATE ${MINI_TREE_MAGIC_DEFINITIONS})
     target_link_libraries(mini_tree_net PUBLIC lib)
     target_link_libraries(mini_tree PUBLIC mini_tree_net)
 endif()

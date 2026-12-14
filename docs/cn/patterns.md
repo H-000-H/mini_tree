@@ -142,11 +142,11 @@ board_driver_probe_all()
   → xscheduler_start(): device_open → 取 hal_tim_device → VIRQ(tim,0) 注册
   → scheduler_tim_isr_top(): 清 update flag + x_scheduler_tick(+tick_delay)   ← ISR 内，仅此而已
 
-② 未配 chosen → 默认 SysTick（Cortex-M 架构标准件，零配置）
-  → hal_systick_init(DTC_GEN_TICK_RATE_HZ) 配置 SysTick（频率走 DTS，基址写死）
-  → SysTick_Handler → hal_systick_irq_handler() + x_scheduler_tick(+tick_delay)  ← ISR 内，仅此而已
+② 未配 chosen → 默认 `arch_tick`（Cortex-M 默认用 SysTick，零配置）
+  → arch_tick_init(DTC_GEN_TICK_RATE_HZ) 配置节拍源（频率走 DTS）
+  → SysTick_Handler / 节拍 ISR → arch_tick_irq_handler() + x_scheduler_tick(+tick_delay)  ← ISR 内，仅此而已
 
-非 ARM（RISC-V）无 SysTick，hal_systick_init 返回 NOTSUPP，RISC-V 板必须在 DTS 配 chosen。
+非 ARM（RISC-V）默认 `arch_tick_stub.c` 返回 NOTSUPP，需在 DTS 配 chosen 或由板级强覆盖 `arch_tick_init`。
 两条路都不可用时 xscheduler_start() 返回失败码（NOTSUPP / INVAL），调用方需自行处理。
 → mini_time_ms() 直接读 scheduler.tick_count                     ← 全局统一时钟
 ```

@@ -101,7 +101,7 @@ static mt_err_t vfs_wwdg_ioctl(struct device *pdev, int cmd, void *arg, size_t a
 	ret = dev_lc_io_begin(lc);
 	if (ret != MINI_OK)
 		return ret;
-	ret = (cmd == WWDG_CMD_FEED) ? hal_wwdg_feed(&priv->wwdg) : MINI_ERR_INVAL;
+	ret = ((uint32_t)cmd == WWDG_CMD_FEED) ? hal_wwdg_feed(&priv->wwdg) : MINI_ERR_INVAL;
 	dev_lc_io_end(lc);
 	return ret;
 }
@@ -117,7 +117,7 @@ static const struct file_operations fops = {
  * @param[in] pdev 设备对象指针
  * @return 成功返回 MINI_OK, 失败返回负数错误码
  */
-static mt_err_t vfs_wwdg_probe(struct device *pdev)
+MINI_WEAK mt_err_t vfs_wwdg_probe(struct device *pdev)
 {
 	struct hal_wwdg_config cfg = {
 		.window = 0x50, .counter = 0x7F, .prescaler = 1, .ewi_enable = 0
@@ -158,11 +158,11 @@ static mt_err_t vfs_wwdg_probe(struct device *pdev)
  * @param[in] pdev 设备对象指针
  * @return 成功返回 MINI_OK
  */
-static mt_err_t vfs_wwdg_remove(struct device *pdev)
+MINI_WEAK mt_err_t vfs_wwdg_remove(struct device *pdev)
 {
 	device_ops_unregister(pdev);
 	wwdg_priv_used = 0;
 	return MINI_OK;
 }
 
-DRIVER_REGISTER(vfs_wwdg, "mt-wwdg", vfs_wwdg_probe, vfs_wwdg_remove)
+DRIVER_REGISTER_WEAK(vfs_wwdg, "mt-wwdg", vfs_wwdg_probe, vfs_wwdg_remove)

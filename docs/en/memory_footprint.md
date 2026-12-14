@@ -17,7 +17,7 @@
 | `rodata` | read-only constants |
 | `data` | initialized globals |
 | `bss` | uninitialized globals (no flash cost) |
-| `err_section` | error symbol table (`ERR_SECTION_BASE`, see `error_symbols.ld`) — dedicated ROM area or RAM mirror |
+| `ERR_BASE` | compile-time constant in `status.h`; occupies zero Flash / RAM |
 | `*.noinit` | RAM not initialized by the runtime (WDT/RTC) |
 | `.log_*` | logging registry (removed when logging is off) |
 
@@ -144,7 +144,7 @@ Observations:
 2. Use `-Os` + `-ffunction-sections -fdata-sections -Wl,--gc-sections` (see §6.2) for dead-code elimination.
 3. Picking the `CONFIG_OS_BARE` backend (bare metal) is smallest, but you must implement scheduling yourself.
 4. Don't compile unused VFS / HAL: dependencies are driven by the CMake source set, so unreferenced ones never reach the binary.
-5. `err_section` only matters when a dedicated ROM area / diagnostics are genuinely required — keep the `error_symbols.ld` link then.
+5. `ERR_PTR` uses compile-time `ERR_BASE` in `status.h` (no linker script needed).
 
 ---
 

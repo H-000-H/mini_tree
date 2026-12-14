@@ -135,8 +135,9 @@ mt_err_t mini_slot_init(mini_slot_t *pool, volatile uint8_t *used_slots, size_t 
 	pool->used_slots = used_slots;
 	pool->slot_count = slot_count;
 
-	/* 调用方数组按 slot_count 字节提供, 全清零以保持初始化语义 */
-	for (size_t iter_index = 0; iter_index < slot_count; iter_index++)
+	/* 按位图字节数清零 (1 bit / 槽位, 避免按 slot_count 清零导致越界写) */
+	const size_t bytes = mini_slot_bitmap_bytes(slot_count);
+	for (size_t iter_index = 0; iter_index < bytes; iter_index++)
 		used_slots[iter_index] = 0;
 
 	mini_slot_mux_init(pool);

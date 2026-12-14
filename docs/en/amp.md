@@ -67,7 +67,7 @@ Header: `hal/amp/hal_amp.h`.
 | `hal_cpu_baremetal_entry` | Bare-metal entry on the secondary core (called by its image) |
 | `hal_cpu_get_id` | Current core ID |
 | `hal_cpu_emergency_stop_all_cores` | Emergency stop: disable IRQs on single-core; must also suspend the peer on dual-core |
-| `hal_is_in_isr` / `hal_irq_*` | ISR detection & NVIC (Cortex-M inline; overridden on RISC-V etc.) |
+| `hal_is_in_isr` / `hal_irq_*` | ISR detection & controller enable/priority (`hal_amp.c` weak default for Cortex-M NVIC; overridden on RISC-V PFIC/PLIC etc.) |
 
 Middleware weak stubs default to no-ops; **real hardware needs platform strong symbols** (at least `emergency_stop` and `get_id` behaving sensibly).
 
@@ -124,4 +124,4 @@ Platform sample projects (link scripts, secondary images) live outside this shel
 ## Related Documents
 
 - [device_tree_porting.md](device_tree_porting.md) · [backend_switching.md](backend_switching.md) · [design_decisions.md](design_decisions.md)
-- [runtime_services.md](runtime_services.md) · [todolist.md](todolist.md) (AMP sample tracking)
+- [runtime_services.md](runtime_services.md) · [roadmap.md](roadmap.md) (AMP sample tracking)

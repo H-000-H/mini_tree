@@ -46,6 +46,11 @@ struct can_rx_arg {
 	uint32_t	 fifo;
 };
 
+mt_err_t vfs_can_priv_probe(struct device *pdev) MINI_WARN_UNUSED_RESULT;
+mt_err_t vfs_can_priv_remove(struct device *pdev) MINI_WARN_UNUSED_RESULT;
+mt_err_t can_vfs_probe(struct device *pdev) MINI_WARN_UNUSED_RESULT;
+mt_err_t can_vfs_remove(struct device *pdev) MINI_WARN_UNUSED_RESULT;
+
 #ifdef __cplusplus
 }
 #endif

@@ -20,7 +20,7 @@
    - [Recommended](#recommended)
    - [Use Sparingly](#use-sparingly)
    - [Avoid Unless Necessary](#avoid-unless-necessary)
-   - [Forbidden (repo rules)](#forbidden-repo-rules)
+   - [Core Constraints (Repo Policy)](#core-constraints-repo-policy)
 
 ---
 
@@ -88,21 +88,25 @@ The repo does not ship a third-party C++ template library. Use native `std::` ty
 - **Avoid log spamming hot paths unless necessary** — jitter; ISR forbids heavy work and formatting
 - **Avoid large thread_local objects unless necessary** — BSS/stack pressure, hard-to-control lifetime
 
-### Forbidden (repo rules)
+### Core Constraints (Repo Policy)
 
-- **No exceptions** — exception tables cost Flash, embedded usually disables EH; use status/error codes uniformly
-- **No rtti** — `typeid`/`dynamic_cast` cost space; use static types and variant/enums
-- **No `goto` in application layer** — breaks structured control flow; use function拆分 and state machines
-- **No `new`/`delete`** — uncertain heap, fragmentation; use static storage, `std::array`, or object pools
-- **No `malloc`/`free`/`realloc`** — same heap issues; all static or pooled
-- **No direct `hal_*` or vendor SDK calls in application layer** — breaks layering; business code should use device/VFS/EventBus, and use native kernel APIs directly when OS capabilities are needed (app layer is outside the middleware's hard requirements)
-- **No mutex/malloc/print/heavy logic in ISR** — fast_path red line, deadlock and jitter prone
-- **No ignoring `device_*` return values once `DEVICE_WARN_UNUSED_RESULT` is enabled** — off by default for a relaxed app style; when enabled, ignoring `device_open/read/write/ioctl` warns. Internal HAL/bus `MINI_WARN_UNUSED_RESULT` stays on by default; use `MINI_IGNORE_RESULT()` if intentionally discarded
-- **No C-style VLA** — runtime-unbounded stack, overflow prone
-- **No relying on undefined behavior** — uninitialized/out-of-bounds is hard to reproduce
-- **No non-inline redefinition entities in headers** — ODR and code bloat
-- **No direct `xTaskCreate` etc. kernel API in business** — use `mini_task_*` uniformly, eases OS backend switch
-- **No scattered magic numbers** — use Kconfig/config.h or named constants
+- **Disable exceptions and RTTI** — embedded targets typically disable EH/RTTI; use error codes and static types
+- **No heap allocation (heap `new`/`delete`, `malloc`/`free`)** — use static storage, `std::array`, object pools, or static buffer + placement `new`
+- **Avoid singletons (`getInstance()`); prefer static buffer + placement `new` (`new (buffer) ClassName(...)`)**:
+  - Singletons create hidden tight coupling and obscure dependencies. Reserve an `alignas(T)` static buffer and construct in-place via placement `new` after init, injecting dependencies explicitly:
+    ```cpp
+    #include <new>
+
+    alignas(AppService) static uint8_t app_service_buf[sizeof(AppService)];
+
+    void app_start(struct device *uart_dev)
+    {
+        auto *service = new (app_service_buf) AppService(uart_dev);
+        service->run();
+    }
+    ```
+- **Keep ISRs short and non-blocking** — no mutex, malloc, formatting/print, or heavy work in ISR
+- **No direct `hal_*` or vendor SDK calls in app layer** — use `device`/VFS/EventBus for peripherals and native OS APIs when needed
 
 ---
 

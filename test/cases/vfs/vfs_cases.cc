@@ -15,6 +15,7 @@
 #include "vfs-adc.h"
 #include "vfs-can.h"
 #include "vfs-dac.h"
+#include "vfs-eth.h"
 #include "vfs-gpio.h"
 #include "vfs-iwdg.h"
 #include "vfs-rtc.h"
@@ -108,6 +109,7 @@ namespace vfs_core_detail
         test::check("coro: write UART via VFS",
                     device_write(g_uart, g_line, std::strlen(g_line), 20u) == MINI_OK);
         test::check("coro: close UART client", device_close(g_uart) == MINI_OK);
+        MINI_IGNORE_RESULT(device_open(g_uart, 0));
 
         PT_END(t);
         g_done = 1;
@@ -153,7 +155,7 @@ namespace test
     private:
         void node_shape()
         {
-            check_eq("device count matches DTS", static_cast<std::uint32_t>(board_dev_count()), 16u);
+            check_eq("device count matches DTS", static_cast<std::uint32_t>(board_dev_count()), 17u);
             check_eq("find uart by compat",
                      static_cast<std::uint32_t>(board_dev_find_by_compat("mt-uart")),
                      static_cast<std::uint32_t>(DEV_ID_UART_1));
@@ -204,7 +206,7 @@ namespace test
 
             const device_id_t* order = board_probe_order();
             check("probe order non-null", order != nullptr);
-            check_eq("probe order count=16", static_cast<std::uint32_t>(board_probe_order_count()), 16u);
+            check_eq("probe order count=17", static_cast<std::uint32_t>(board_probe_order_count()), 17u);
         }
 
         void drives_uart()
@@ -281,7 +283,7 @@ namespace test
         void run() override
         {
             check("device tree initialized", device_get_count() > 0);
-            check_eq("device count=16", static_cast<std::uint32_t>(device_get_count()), 16u);
+            check_eq("device count=17", static_cast<std::uint32_t>(device_get_count()), 17u);
             check("idempotent probe_all OK", board_driver_probe_all() == MINI_OK);
             check("find LED by label", device_find_by_label("gpio-led0") != nullptr);
             check("find UART client by label", device_find_by_label("uart1_client") != nullptr);
@@ -324,6 +326,7 @@ namespace test
             check("task: write UART via VFS",
                   device_write(uart, line, std::strlen(line), 20u) == MINI_OK);
             check("task: close UART client", device_close(uart) == MINI_OK);
+            MINI_IGNORE_RESULT(device_open(uart, 0));
             check("device priv bound", device_get_priv(led) != nullptr);
 #endif
         }
@@ -345,6 +348,7 @@ namespace test
             spi();
             i2c();
             can();
+            eth();
         }
 
     private:
@@ -530,6 +534,77 @@ namespace test
             check_eq("CAN: ID=0x321", static_cast<std::uint32_t>(arg.rx.can_id), 0x321u);
             check_eq("CAN: DLC=4", static_cast<std::uint32_t>(arg.rx.can_dlc), 4u);
             check("CAN: close", device_close(dev) == MINI_OK);
+        }
+
+        void eth()
+        {
+            using vfs_periph_detail::kTimeoutMs;
+
+            struct device* dev = device_find_by_label("eth0");
+            check("ETH: found", dev != nullptr);
+            if (!dev)
+                return;
+
+            check("ETH: open", device_open(dev, 0) == MINI_OK);
+
+            uint8_t mac[HAL_ETH_MAC_LEN]{};
+            check("ETH: GET_MAC OK",
+                  device_ioctl(dev, ETH_CMD_GET_MAC, mac, sizeof(mac), kTimeoutMs) == MINI_OK);
+            check("ETH: MAC matches DTS", mac[0] == 0x02u && mac[5] == 0x02u);
+
+            struct hal_eth_link_info link{};
+            check("ETH: GET_LINK OK",
+                  device_ioctl(dev, ETH_CMD_GET_LINK, &link, sizeof(link), kTimeoutMs) == MINI_OK);
+            check("ETH: PHY link UP", link.link_up);
+            check_eq("ETH: speed 100Mbps", static_cast<std::uint32_t>(link.speed_mbps), 100u);
+
+            /* 发送 ARP Request (who-has 192.168.100.100 tell 192.168.100.10) 到 Renode ethSwitch -> ethHost */
+            uint8_t arp_req[60]{};
+            for (int i = 0; i < 6; ++i)
+                arp_req[i] = 0xFFu;
+            for (int i = 0; i < 6; ++i)
+                arp_req[6 + i] = mac[i];
+            arp_req[12] = 0x08u;
+            arp_req[13] = 0x06u; /* EtherType: ARP */
+            arp_req[14] = 0x00u;
+            arp_req[15] = 0x01u; /* HTYPE: Ethernet */
+            arp_req[16] = 0x08u;
+            arp_req[17] = 0x00u; /* PTYPE: IPv4 */
+            arp_req[18] = 6u;    /* HLEN */
+            arp_req[19] = 4u;    /* PLEN */
+            arp_req[20] = 0x00u;
+            arp_req[21] = 0x01u; /* OPER: Request */
+            for (int i = 0; i < 6; ++i)
+                arp_req[22 + i] = mac[i];
+            arp_req[28] = 192u;
+            arp_req[29] = 168u;
+            arp_req[30] = 100u;
+            arp_req[31] = 10u; /* SPA: 192.168.100.10 */
+            arp_req[38] = 192u;
+            arp_req[39] = 168u;
+            arp_req[40] = 100u;
+            arp_req[41] = 100u; /* TPA: 192.168.100.100 */
+
+            check_eq("ETH: send ARP request",
+                     device_write(dev, arp_req, sizeof(arp_req), kTimeoutMs),
+                     static_cast<int>(sizeof(arp_req)));
+
+            uint8_t rx_buf[256]{};
+            bool    got_arp_reply = false;
+            for (std::uint32_t i = 0u; i < 2000u; ++i)
+            {
+                int n = device_read(dev, rx_buf, sizeof(rx_buf), 0u);
+                if (n >= 42 && rx_buf[12] == 0x08u && rx_buf[13] == 0x06u &&
+                    rx_buf[20] == 0x00u && rx_buf[21] == 0x02u &&
+                    rx_buf[28] == 192u && rx_buf[29] == 168u &&
+                    rx_buf[30] == 100u && rx_buf[31] == 100u)
+                {
+                    got_arp_reply = true;
+                    break;
+                }
+            }
+            check("ETH: received ARP reply from Renode host (192.168.100.100)", got_arp_reply);
+            check("ETH: close", device_close(dev) == MINI_OK);
         }
     };
 

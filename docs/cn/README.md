@@ -80,8 +80,7 @@
 | 文档 | 说明 |
 | :--- | :--- |
 | [file_index.md](file_index.md) | 源码导航 |
-| [roadmap.md](roadmap.md) | 路线图 |
-| [todolist.md](todolist.md) | 待办 |
+| [roadmap.md](roadmap.md) | 路线图与待办 |
 
 工具链说明见 [tools_guide.md](tools_guide.md)。贡献规约见 [../CONTRIBUTING.md](../CONTRIBUTING.md)。
 

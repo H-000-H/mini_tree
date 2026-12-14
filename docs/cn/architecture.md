@@ -62,7 +62,7 @@
 
 ### 1.1 层间契约
 
-| 边界 | 允许 | 禁止 |
+| 边界 | 推荐 | 建议避免 |
 | :--- | :--- | :--- |
 | App → board | `device_*`、业务 ioctl | `hal_*`、厂商头 |
 | vfs → bus | `*_bus_*` | 直接 `hal_*`（接口约定） |
@@ -102,8 +102,8 @@ DTSI 中 `#include <厂商头>` → `cpp` 展开 → 属性写成整数 → VFS 
 | SPI / UART / I2C / I2S | ✓ | ✓ | ✓ |
 | CAN / USB | ✓ | ✓ | ✓ |
 | ADC / DAC / TIM | ✓ | — | ✓ |
-| RTC / IWDG / WWDG | ✓ | — | ✓ |
-| AMP / storage / platform_safety | ✓ | — | — |
+| RTC / IWDG / WWDG / Flash | ✓ | — | ✓ |
+| AMP / platform_safety | ✓ | — | — |
 
 ---
 
@@ -156,7 +156,7 @@ device_read/write/ioctl
 ### 4.4 错误与指针
 
 - 返回值：`int`，`MINI_OK` 或负的 `MINI_ERR_*`
-- 特殊指针：`ERR_PTR` / `IS_ERR` / `PTR_ERR`（依赖 `error_symbols.ld` 的 `ERR_SECTION_BASE`）
+- 特殊指针：`ERR_PTR` / `IS_ERR` / `PTR_ERR`（基于 `status.h` 编译期常量 `ERR_BASE`，无需外部链接脚本）
 
 ---
 

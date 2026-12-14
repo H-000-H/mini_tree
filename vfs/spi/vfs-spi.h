@@ -82,6 +82,12 @@ struct spi_trans_result_arg {
 /** @} */
 /* -------------------------------------------------------------------------- */
 
+mt_err_t vfs_spi_priv_probe_master(struct device *pdev) MINI_WARN_UNUSED_RESULT;
+mt_err_t vfs_spi_priv_probe_slave(struct device *pdev) MINI_WARN_UNUSED_RESULT;
+mt_err_t vfs_spi_priv_remove(struct device *pdev) MINI_WARN_UNUSED_RESULT;
+mt_err_t spi_vfs_probe(struct device *pdev) MINI_WARN_UNUSED_RESULT;
+mt_err_t spi_vfs_remove(struct device *pdev) MINI_WARN_UNUSED_RESULT;
+
 #ifdef __cplusplus
 }
 #endif

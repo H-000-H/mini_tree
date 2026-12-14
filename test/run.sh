@@ -224,6 +224,10 @@ timeout "$RUN_TIMEOUT" "$RENODE" --disable-gui -P -1 --plain \
     -e 'emulation CreateUARTHub "uartHub"' \
     -e 'connector Connect sysbus.usart2 uartHub' \
     -e 'connector Connect sysbus.usart3 uartHub' \
+    -e 'emulation CreateSwitch "ethSwitch"' \
+    -e 'connector Connect ethernet ethSwitch' \
+    -e 'emulation CreateNetworkServer "ethHost" "192.168.100.100"' \
+    -e 'connector Connect ethHost ethSwitch' \
     -e 'sysbus.spi4.spiClient EnqueueValue 0xA5' \
     -e 'sysbus.spi4.spiClient EnqueueValue 0x5A' \
     -e 'sysbus.spi4.spiClient EnqueueValue 0x3C' \

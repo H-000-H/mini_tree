@@ -1,386 +1,195 @@
 /**
  * @file uart_bus.c
  * @author H-000-H
- * @brief uart bus 实现
- * @note UART BUS 实现 — UART 总线子系统 bus 层
- * @note 静态池: uart_hosts[HOST_MAX] (含 hal_uart_bus_host, ref_count) +
- * uart_clients[CLIENT_MAX]
- * @note 数据流: VFS → uart_bus_open/close/read/write/transfer → uart_client_from_device →
- * hal_uart_*
+ * @brief UART 总线 bus 层实现 (委托 bus.c 统一生命周期 + O(1) 句柄快路径)
  * @copyright SPDX-License-Identifier: Apache-2.0
  */
 
 #include "uart_bus.h"
 
-#include "board_config.h"
+#include "board_define_uart.h"
 #include "bus.h"
 #include "compiler_compat.h"
 #include "device.h"
-#include "driver.h"
-#include "mini_slot.h"
+#include "hal_uart.h"
 #include "status.h"
 #include "system_log.h"
 
-/* host 池 = DTS "mt-uart" 节点数 (缺省 1, dtc-lite 生成 DTC_GEN_COUNT_MT_UART) */
-/* include the dtc-lite generated truth table first: otherwise the default
-   value below conflicts with the real one (macro redefinition) */
-#if defined(__has_include)
-#if __has_include("dt_config_gen.h")
-#include "dt_config_gen.h"
-#endif
-#endif
-#ifndef DTC_GEN_COUNT_MT_UART
-#define DTC_GEN_COUNT_MT_UART 1
-#endif
-#define UART_BUS_HOST_MAX DTC_GEN_COUNT_MT_UART
+#define UART_BUS_HOST_MAX ((UART_VFS_PRIV_COUNT) > 0 ? (UART_VFS_PRIV_COUNT) : 1)
+#define UART_BUS_CLIENT_MAX ((UART_VFS_COUNT) > 0 ? (UART_VFS_COUNT) : 1)
 
-/* client 池 = DTS "mt-uart-client" 节点数 (缺省 1) */
-#ifndef DTC_GEN_COUNT_MT_UART_CLIENT
-#define DTC_GEN_COUNT_MT_UART_CLIENT 1
-#endif
-#define UART_BUS_CLIENT_MAX DTC_GEN_COUNT_MT_UART_CLIENT
-
-/** @brief UART host 运行时描述符 (静态池, HAL 嵌入 + atomic ref_count) */
+/** @brief UART host 运行时描述符 (首成员嵌入 bus_host_desc) */
 struct uart_bus_host {
-	struct device		*pdev;	    /**< 关联设备 */
-	struct hal_uart_bus_host hal_host;  /**< 嵌入 HAL host (非 vtable 指针) */
-	MINI_ATOMIC_INT		 ref_count; /**< atomic 无锁计数 */
+	struct bus_host_desc	 base;	   /**< 公共生命周期基类 */
+	struct hal_uart_bus_host hal_host; /**< 嵌入 HAL host */
 };
 
-/** @brief UART client 运行时描述符 (静态池, 按 client_id 索引) */
+/** @brief UART client 运行时描述符 (首成员嵌入 bus_client_desc) */
 struct uart_bus_client {
-	struct device	     *pdev; /**< 关联设备 */
-	struct uart_bus_host *host; /**< 所属 host */
+	struct bus_client_desc base;	/**< 公共 client 基类 */
+	struct hal_uart_dev    hal_dev; /**< HAL 设备对象 */
 };
 
 static struct uart_bus_host   uart_hosts[UART_BUS_HOST_MAX];
 static uint8_t		      uart_host_used[UART_BUS_HOST_MAX];
-static mini_slot_t	      uart_host_pool_ctrl;
+static struct bus_pool	      uart_host_pool;
+
 static struct uart_bus_client uart_clients[UART_BUS_CLIENT_MAX];
 static uint8_t		      uart_client_used[UART_BUS_CLIENT_MAX];
-static mini_slot_t	      uart_client_pool_ctrl;
-static const char *const      tag = "uart_bus";
+static struct bus_pool	      uart_client_pool;
 
-/**
- * @brief UART Host/Client 池启动初始化
- */
+static const char *const tag = "uart_bus";
+
 mini_pre_execution(MINI_PRE_EXEC_PRIO_RES_POOL) static void uart_bus_pool_init(void)
 {
-	MINI_IGNORE_RESULT(mini_slot_init(&uart_host_pool_ctrl, uart_host_used, UART_BUS_HOST_MAX));
-	MINI_IGNORE_RESULT(
-		mini_slot_init(&uart_client_pool_ctrl, uart_client_used, UART_BUS_CLIENT_MAX));
+	bus_pool_init(&uart_host_pool, uart_hosts, uart_host_used, sizeof(uart_hosts[0]),
+		      UART_BUS_HOST_MAX);
+	bus_pool_init(&uart_client_pool, uart_clients, uart_client_used, sizeof(uart_clients[0]),
+		      UART_BUS_CLIENT_MAX);
 }
 
-/* -------------------------------------------------------------------------- */
-/*Host Pool*/
-/* -------------------------------------------------------------------------- */
-/**
- * @brief 通过 device 指针查找对应的 uart_bus_host
- * @param[in] pdev host device 指针
- * @return 找到返回 host 指针, 未找到返回 NULL
- */
-static struct uart_bus_host *uart_host_from_device(struct device *pdev)
+MINI_STATIC_INLINE struct uart_bus_host *uart_client_host(const struct uart_bus_client *client)
 {
-	for (int index = 0; index < UART_BUS_HOST_MAX; index++)
-		if (mini_slot_is_used(&uart_host_pool_ctrl, index) &&
-		    uart_hosts[index].pdev == pdev)
-			return &uart_hosts[index];
-	return NULL;
+	return (client && client->base.host) ? (struct uart_bus_host *)client->base.host : NULL;
 }
 
-/* -------------------------------------------------------------------------- */
-/*Client Pool*/
-/* -------------------------------------------------------------------------- */
-/**
- * @brief 通过 device 指针查找对应的 uart_bus_client
- * @param[in] pdev client device 指针
- * @return 找到返回 client 指针, 未找到返回 NULL
- */
-static struct uart_bus_client *uart_client_from_device(struct device *pdev)
+static mt_err_t uart_hal_init_cb(void *host_obj, int hw_idx, const void *cfg)
 {
-	for (int index = 0; index < UART_BUS_CLIENT_MAX; index++)
-		if (mini_slot_is_used(&uart_client_pool_ctrl, index) &&
-		    uart_clients[index].pdev == pdev)
-			return &uart_clients[index];
-	return NULL;
+	struct uart_bus_host *host = (struct uart_bus_host *)host_obj;
+	MINI_IGNORE_RESULT(hw_idx);
+	return hal_uart_dev_init(&host->hal_host, (const struct hal_uart_config *)cfg);
 }
 
-/* -------------------------------------------------------------------------- */
-/*controller_ops (host 级操作)*/
-/* -------------------------------------------------------------------------- */
-static mt_err_t uart_host_init_impl(struct device *pdev, const void *cfg);
-static mt_err_t uart_host_deinit_impl(struct device *pdev);
-static int	uart_host_role_impl(struct device *pdev);
-static mt_err_t uart_client_register_impl(struct device *pdev, const void *cfg, void **out);
-static void	uart_client_unregister_impl(struct device *pdev);
-
-static const struct bus_controller_ops uart_controller_ops = {
-	.init		   = uart_host_init_impl,
-	.deinit		   = uart_host_deinit_impl,
-	.role		   = uart_host_role_impl,
-	.client_register   = uart_client_register_impl,
-	.client_unregister = uart_client_unregister_impl,
-};
-
-/* -------------------------------------------------------------------------- */
-/*Host API*/
-/* -------------------------------------------------------------------------- */
-/**
- * @brief host 初始化实现 (controller_ops.init): 分配 host 池, 调用 hal_uart_dev_init, 绑定
- * controller
- * @param[in] pdev controller device (host)
- * @param[in] cfg host 配置 (struct hal_uart_config*, VFS 从 DTSI 硬件直投填充, bus 零翻译透传)
- * @return 成功返回 MINI_OK, 失败返回 MINI_ERR_*
- */
-static mt_err_t uart_host_init_impl(struct device *pdev, const void *cfg)
+static mt_err_t uart_hal_deinit_cb(void *host_obj)
 {
-	const struct hal_uart_config *host_cfg = (const struct hal_uart_config *)cfg;
-	struct uart_bus_host	     *host;
-	int			      idx;
-	int			      ret;
-
-	if (!pdev || !host_cfg)
-		return MINI_ERR_INVAL;
-
-	if (uart_host_from_device(pdev))
-		return MINI_OK;
-
-	idx = mini_slot_claim(&uart_host_pool_ctrl);
-	if (idx < 0)
-		return MINI_ERR_NOMEM;
-
-	host = &uart_hosts[idx];
-	mini_mem_set(host, 0, sizeof(*host));
-	host->pdev = pdev;
-	MINI_ATOMIC_RUNTIME_INIT(&host->ref_count, 0);
-
-	/* HAL pdev 嵌入 host, 直接传对象指针, 零翻译透传 config */
-	ret = hal_uart_dev_init(&host->hal_host, host_cfg);
-	if (ret != MINI_OK) {
-		mini_mem_set(host, 0, sizeof(*host));
-		MINI_IGNORE_RESULT(mini_slot_release(&uart_host_pool_ctrl, idx));
-		return ret;
-	}
-
-	ret = bus_controller_bind_full(pdev, BUS_TYPE_UART, &uart_controller_ops, host);
-	if (ret != MINI_OK) {
-		mini_mem_set(host, 0, sizeof(*host));
-		MINI_IGNORE_RESULT(mini_slot_release(&uart_host_pool_ctrl, idx));
-		return ret;
-	}
-
-	MT_LOG_INFO(tag, "host init OK: %s uart=%lu baud=%lu", device_get_name(pdev),
-		    (unsigned long)host_cfg->uart, (unsigned long)host_cfg->baud_rate);
-	return MINI_OK;
-}
-
-/**
- * @brief host 反初始化实现 (controller_ops.deinit): 检查 ref_count, 解绑 controller, 释放池槽位
- * @param[in] pdev controller device (host)
- * @return 成功返回 MINI_OK, BUSY 返回 MINI_ERR_BUSY, 失败返回 MINI_ERR_*
- */
-static mt_err_t uart_host_deinit_impl(struct device *pdev)
-{
-	struct uart_bus_host *host;
-	int		      idx;
-
-	if (!pdev)
-		return MINI_ERR_INVAL;
-
-	host = uart_host_from_device(pdev);
-	if (!host)
-		return MINI_ERR_NODEV;
-
-	/* atomic 检查, BUSY 时不销毁 (对齐 SPI) */
-	if (MINI_ATOMIC_LOAD(&host->ref_count, MINI_SEQ_CST) > 0)
-		return MINI_ERR_BUSY;
-
-	bus_controller_unbind(pdev);
-
-	/* HAL close: 关闭 UART (如果已 open) */
+	struct uart_bus_host *host = (struct uart_bus_host *)host_obj;
 	if (host->hal_host.hw_inited)
-		MINI_IGNORE_RESULT(hal_uart_dev_hw_close(&host->hal_host));
-
-	idx = (int)(host - uart_hosts);
-	mini_mem_set(host, 0, sizeof(*host));
-	MINI_IGNORE_RESULT(mini_slot_release(&uart_host_pool_ctrl, idx));
+		return hal_uart_dev_hw_close(&host->hal_host);
 	return MINI_OK;
 }
 
-/**
- * @brief 查询 host 角色 (controller_ops.role, UART 无 master/slave 之分, 固定返回 0)
- * @param[in] pdev controller device (host)
- * @return 固定返回 0
- */
-static int uart_host_role_impl(struct device *pdev)
+static mt_err_t uart_host_open_cb(void *host_obj)
 {
-	MINI_IGNORE_RESULT(pdev);
-	return 0; /* UART 无 master/slave 之分 */
+	struct uart_bus_host *host = (struct uart_bus_host *)host_obj;
+	return hal_uart_dev_hw_open(&host->hal_host);
+}
+
+static mt_err_t uart_host_close_cb(void *host_obj)
+{
+	struct uart_bus_host *host = (struct uart_bus_host *)host_obj;
+	if (host->hal_host.hw_inited)
+		return hal_uart_dev_hw_close(&host->hal_host);
+	return MINI_OK;
+}
+
+static mt_err_t uart_client_close_cb(void *client_obj)
+{
+	struct uart_bus_client *client = (struct uart_bus_client *)client_obj;
+	client->hal_dev.hw_open	       = 0;
+	return bus_client_close_shared_hw(&client->base, uart_host_close_cb);
 }
 
 mt_err_t uart_bus_host_init(struct device *pdev, const struct hal_uart_config *cfg)
 {
-	return uart_host_init_impl(pdev, cfg);
+	mt_err_t ret = bus_host_register(&uart_host_pool, pdev, BUS_TYPE_UART, uart_hal_init_cb,
+					 cfg, NULL);
+	if (ret == MINI_OK && pdev && cfg) {
+		MT_LOG_INFO(tag, "host init OK: %s uart=%lu baud=%lu", device_get_name(pdev),
+			    (unsigned long)cfg->uart, (unsigned long)cfg->baud_rate);
+	}
+	return ret;
 }
 
 mt_err_t uart_bus_host_deinit(struct device *pdev)
 {
-	return uart_host_deinit_impl(pdev);
+	return bus_host_unregister(&uart_host_pool, pdev, BUS_TYPE_UART, uart_hal_deinit_cb);
 }
 
-/* -------------------------------------------------------------------------- */
-/*Client API*/
-/* -------------------------------------------------------------------------- */
-/**
- * @brief client 注册实现 (controller_ops.client_register): 分配 client, 绑定 host, 调用
- * hal_uart_dev_hw_open
- * @param[in] pdev client device
- * @param[in] cfg client 配置 (UART 无 per-client 配置, 此参数忽略)
- * @param[out] out 输出 client 私有上下文 (可 NULL)
- * @return 成功返回 MINI_OK, 失败返回 MINI_ERR_*
- */
-static mt_err_t uart_client_register_impl(struct device *pdev, const void *cfg, void **out)
+mt_err_t uart_bus_client_register(struct device *pdev, struct uart_bus_client **out)
 {
-	struct bus_controller  *ctlr;
-	struct uart_bus_host   *host;
-	struct uart_bus_client *cli;
-	int			idx;
-	int			ret;
+	struct uart_bus_client *client = NULL;
+	mt_err_t		ret;
 
-	MINI_IGNORE_RESULT(cfg);
-	if (!pdev)
+	if (!pdev || !out)
 		return MINI_ERR_INVAL;
 
-	if (uart_client_from_device(pdev))
-		return MINI_OK;
-
-	/* 通过 parent 查找 host (pdev = client → device_get_parent → host device → controllers →
-	 * hw_ctx) */
-	if (bus_controller_of(pdev, &ctlr) != MINI_OK)
-		return MINI_ERR_NODEV;
-	if (ctlr->type != BUS_TYPE_UART)
-		return MINI_ERR_NODEV;
-	host = (struct uart_bus_host *)ctlr->hw_ctx;
-	if (!host)
-		return MINI_ERR_IO;
-
-	idx = mini_slot_claim(&uart_client_pool_ctrl);
-	if (idx < 0)
-		return MINI_ERR_NOMEM;
-
-	cli = &uart_clients[idx];
-	mini_mem_set(cli, 0, sizeof(*cli));
-	cli->pdev = pdev;
-	cli->host = host;
-
-	/* HAL hw_open: 配置 UART + 引脚 (DTSI 硬件直投值) */
-	ret = hal_uart_dev_hw_open(&host->hal_host);
-	if (ret != MINI_OK) {
-		mini_mem_set(cli, 0, sizeof(*cli));
-		MINI_IGNORE_RESULT(mini_slot_release(&uart_client_pool_ctrl, idx));
+	ret = bus_client_register(&uart_client_pool, pdev, BUS_TYPE_UART,
+				  (struct bus_client_desc **)&client);
+	if (ret != MINI_OK)
 		return ret;
-	}
 
-	(void)MINI_ATOMIC_FETCH_ADD(&host->ref_count, 1,
-				    MINI_SEQ_CST); /* 对齐 spi: client_register +1 */
-
-	if (out)
-		*out = cli;
+	client->hal_dev.ctlr	= &uart_client_host(client)->hal_host;
+	client->hal_dev.hw_open = 0;
+	*out			= client;
 	return MINI_OK;
 }
 
-/**
- * @brief client 注销实现 (controller_ops.client_unregister): 关闭 UART, ref_count -1, 释放池槽位
- * @param[in] pdev client device
- */
-static void uart_client_unregister_impl(struct device *pdev)
+void uart_bus_client_unregister(struct uart_bus_client *client)
 {
-	struct uart_bus_client *cli;
-	struct uart_bus_host   *host;
-	int			prev;
-	int			idx;
+	bus_client_unregister(&uart_client_pool, client ? &client->base : NULL,
+			      uart_client_close_cb);
+}
 
-	cli = uart_client_from_device(pdev);
-	if (!cli)
-		return;
+mt_err_t uart_bus_open(struct uart_bus_client *client)
+{
+	struct uart_bus_host *host = uart_client_host(client);
+	mt_err_t	      ret;
 
-	host = cli->host;
+	if (!host)
+		return MINI_ERR_NODEV;
 
-	/* 多 client 共享同一 UART: 仅最后一个 unregister 时 hw_close */
-	if (host) {
-		prev = MINI_ATOMIC_FETCH_SUB(&host->ref_count, 1, MINI_SEQ_CST);
-		if (prev == 1 && host->hal_host.hw_inited)
-			MINI_IGNORE_RESULT(hal_uart_dev_hw_close(&host->hal_host));
+	ret = bus_client_open_shared_hw(&client->base, uart_host_open_cb);
+	if (ret == MINI_OK) {
+		client->hal_dev.ctlr	= &host->hal_host;
+		client->hal_dev.hw_open = 1;
 	}
-
-	idx = (int)(cli - uart_clients);
-	mini_mem_set(cli, 0, sizeof(*cli));
-	MINI_IGNORE_RESULT(mini_slot_release(&uart_client_pool_ctrl, idx));
+	return ret;
 }
 
-mt_err_t uart_bus_client_register(struct device *pdev)
+mt_err_t uart_bus_close(struct uart_bus_client *client)
 {
-	return uart_client_register_impl(pdev, NULL, NULL);
-}
-
-void uart_bus_client_unregister(struct device *pdev)
-{
-	uart_client_unregister_impl(pdev);
-}
-
-/* -------------------------------------------------------------------------- */
-/*I/O API (VFS 层调用)*/
-/* -------------------------------------------------------------------------- */
-mt_err_t uart_bus_open(struct device *pdev)
-{
-	struct uart_bus_client *cli = uart_client_from_device(pdev);
-	if (!cli || !cli->host)
+	if (!client || !client->base.host)
 		return MINI_ERR_NODEV;
-	return MINI_OK; /* ref_count 在 client_register/unregister 维护 */
+	client->hal_dev.hw_open = 0;
+	return bus_client_close_shared_hw(&client->base, uart_host_close_cb);
 }
 
-mt_err_t uart_bus_close(struct device *pdev)
+mt_err_t uart_bus_write(struct uart_bus_client *client, const uint8_t *data, size_t len,
+			uint32_t timeout_ms)
 {
-	struct uart_bus_client *cli = uart_client_from_device(pdev);
-	if (!cli || !cli->host)
+	if (!data || len == 0U)
+		return MINI_ERR_INVAL;
+	if (!client || !client->base.host || !client->base.hw_open)
 		return MINI_ERR_NODEV;
-	return MINI_OK; /* ref_count 在 client_register/unregister 维护 */
+
+	return hal_uart_write(&client->hal_dev, data, len, timeout_ms);
 }
 
-mt_err_t uart_bus_write(struct device *pdev, const uint8_t *data, size_t len, uint32_t timeout_ms)
+mt_err_t uart_bus_read(struct uart_bus_client *client, uint8_t *data, size_t len,
+		       uint32_t timeout_ms)
 {
-	struct uart_bus_client *cli = uart_client_from_device(pdev);
-	struct hal_uart_dev	hal_dev;
-	if (!cli || !cli->host || !data || len == 0)
+	if (!data || len == 0U)
 		return MINI_ERR_INVAL;
-	hal_dev.ctlr = &cli->host->hal_host;
-	return hal_uart_write(&hal_dev, data, len, timeout_ms);
+	if (!client || !client->base.host || !client->base.hw_open)
+		return MINI_ERR_NODEV;
+
+	return hal_uart_read(&client->hal_dev, data, len, timeout_ms);
 }
 
-mt_err_t uart_bus_read(struct device *pdev, uint8_t *data, size_t len, uint32_t timeout_ms)
+mt_err_t uart_bus_transfer(struct uart_bus_client *client, const uint8_t *tx, uint8_t *rx,
+			   size_t tx_len, size_t rx_len, uint32_t timeout_ms)
 {
-	struct uart_bus_client *cli = uart_client_from_device(pdev);
-	struct hal_uart_dev	hal_dev;
-	if (!cli || !cli->host || !data || len == 0)
-		return MINI_ERR_INVAL;
-	hal_dev.ctlr = &cli->host->hal_host;
-	return hal_uart_read(&hal_dev, data, len, timeout_ms);
-}
+	mt_err_t ret = MINI_OK;
 
-mt_err_t uart_bus_transfer(struct device *pdev, const uint8_t *tx, uint8_t *rx, size_t tx_len,
-			   size_t rx_len, uint32_t timeout_ms)
-{
-	int ret = MINI_OK;
-
-	if (!pdev || (!tx && !rx))
+	if (!client || (!tx && !rx))
 		return MINI_ERR_INVAL;
 
-	if (tx && tx_len > 0) {
-		ret = uart_bus_write(pdev, tx, tx_len, timeout_ms);
+	if (tx && tx_len > 0U) {
+		ret = uart_bus_write(client, tx, tx_len, timeout_ms);
 		if (ret != MINI_OK)
 			return ret;
 	}
-	if (rx && rx_len > 0)
-		return uart_bus_read(pdev, rx, rx_len, timeout_ms);
+	if (rx && rx_len > 0U)
+		return uart_bus_read(client, rx, rx_len, timeout_ms);
 	return ret;
 }

@@ -1,21 +1,27 @@
-# 路线图
+# 路线图与待办清单
 
-> 中间件中期规划。具体任务与状态见 [todolist.md](todolist.md)、已知问题见 [problem_summary.md](problem_summary.md)。季度为大致窗口，非承诺。
+> 中间件中期规划与当前工程任务（原 `todolist.md` 已合并入本页）。已知问题见 [problem_summary.md](problem_summary.md)。季度为大致窗口，非承诺。
 
 | 项 | 内容 |
 | :--- | :--- |
-| **读者** | 规划 / 评估方向 |
-| **相关** | [todolist.md](todolist.md) · [problem_summary.md](problem_summary.md) |
+| **读者** | 规划 / 接任务 / 跟进 |
+| **相关** | [problem_summary.md](problem_summary.md) · [design_decisions.md](design_decisions.md) |
 
 ---
 
-## 1. 近期（本季度）
+## 1. 近期与待办
 
-| 方向 | 内容 |
-| :--- | :--- |
-| `err_section` 独立段 | 推动链接脚本默认单独放置（解决 P1） |
-| 裸机 C++ 栈归属 | 归 `system` 任务管理（解决 P2） |
-| dtc-lite 嵌套 include | 固定单一 `BOARD_DTSI_DIR`（解决 P3） |
+| 编号 | 任务 / 方向 | 关联 | 状态 |
+| :--- | :--- | :--- | :--- |
+| T1 | 移除 `error_symbols.ld`，`status.h` 改为编译期 `ERR_BASE` | P1 | **已完成** |
+| T2 | 裸机 C++ 栈归 `system` 任务管理 | P2 | 待办（高） |
+| T3 | dtc-lite 固定单一 `BOARD_DTSI_DIR` | P3 | 待办（高） |
+| T4 | VFS 池重置自动再绑定 | P4 | 待办（中） |
+| T5 | `ide/stubs/` CMake configure 钩子再生 | P9 | 待办（低） |
+| T6 | 补 GPIO / SPI / I2C HAL 变体 | — | 进行中（30%） |
+| T7 | `LOG_*` 关日志后去符号 | P6 | 进行中（60%） |
+| T9 | `hal/amp` 单核默认不编验证 | P5 | 待验（需单核板） |
+| T10 | 统一 `bus.c` 生命周期 + `open`/`close` 可选化 + `flash_bridge` | — | **已完成** |
 
 ---
 
@@ -50,4 +56,4 @@
 
 ## 相关文档
 
-- [todolist.md](todolist.md) · [problem_summary.md](problem_summary.md) · [design_decisions.md](design_decisions.md)
+- [problem_summary.md](problem_summary.md) · [design_decisions.md](design_decisions.md)

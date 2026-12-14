@@ -393,15 +393,16 @@ mini_tree_register(
 
 | Platform | DTS has `chosen { scheduler-tim = &timN; }`? | Result |
 | :--- | :--- | :--- |
-| Cortex-M | Not set | **SysTick by default** (`hal/systick`, architecture standard, zero-config out of the box) |
+| Cortex-M | Not set | **Default `arch_tick` (`arch/arm/cortex-m/arch_tick.c`)**, using core SysTick (architecture standard, zero-config out of the box) |
 | Cortex-M | Set | **chosen TIM explicit override** (`CHOSEN_SCHEDULER_TIM` resolved at compile time; free up SysTick by using a generic TIM) |
-| RISC-V | **Required** | chosen TIM (mtime / SoC timer as a normal `tim` node); SysTick path is compiled out |
+| RISC-V / other | Not set | **Default `arch_tick_stub.c` returns `MINI_ERR_NOTSUPP`**; if the board strong-overrides `arch_tick_init/deinit` (e.g. 64-bit SysTick / `mtime`), uses board tick source |
+| RISC-V / other | Set | **chosen TIM** (SoC timer as a normal `tim` node) |
 
-> **Frequency via DTS**: SysTick's tick frequency comes from `/chosen` `tick-rate` (`DTC_GEN_TICK_RATE_HZ`), CPU clock from `/cpus/cpu@0` `clock-frequency` (`DTC_GEN_CPU_CLOCK_HZ`); `hal_systick` only hard-codes the register base (`HAL_SYSTICK_BASE`, default `0xE000E010`, overridable), never any frequency. RISC-V boards must set `scheduler-tim` explicitly, otherwise `hal_systick_init` returns `MINI_ERR_NOTSUPP` and the scheduler won't start.
+> **Frequency via DTS**: `arch_tick`'s default SysTick path gets its tick frequency from `/chosen` `tick-rate` (`DTC_GEN_TICK_RATE_HZ`) and CPU clock from `/cpus/cpu@0` `clock-frequency` (`DTC_GEN_CPU_CLOCK_HZ`). RISC-V boards that do not strong-override `arch_tick_init` must set `scheduler-tim` in DTS, otherwise `arch_tick_init` returns `MINI_ERR_NOTSUPP` and the scheduler won't start.
 
-#### 9.2.1 SysTick DTS configuration (no VFS layer; dtc-lite macro injection)
+#### 9.2.1 `arch_tick` / SysTick DTS configuration (no VFS layer; dtc-lite macro injection)
 
-SysTick is **not** a DTS device node (not on a bus, no `compatible`, no VFS/probe), but **frequency and timing are still configured in DTS**: `dtc-lite` reads attributes from non-device nodes and generates macros into `dt_config_gen.h`, which `hal_systick_init(DTC_GEN_TICK_RATE_HZ)` consumes. In your `<soc>.dtsi` (pointed to by the `DTSI` registration):
+`arch_tick` is **not** a DTS device node (not on a bus, no `compatible`, no VFS/probe), but **frequency and timing are still configured in DTS**: `dtc-lite` reads attributes from non-device nodes and generates macros into `dt_config_gen.h`, which `arch_tick_init(DTC_GEN_TICK_RATE_HZ)` consumes. In your `<soc>.dtsi` (pointed to by the `DTSI` registration):
 
 ```dts
 / {
@@ -438,10 +439,10 @@ SysTick is **not** a DTS device node (not on a bus, no `compatible`, no VFS/prob
 
 #### 9.2.2 ESP exception: no cpus / clock configuration needed
 
-**ESP does not need `cpus` / `clock-frequency`; the SysTick layer is fully excluded**, guaranteed threefold:
+**ESP does not need `cpus` / `clock-frequency`; `arch_tick` only compiles the stub**:
 
-1. **`hal_systick.c` is not in the ESP source list**: `cmake/esp_idf.cmake` has its own `HAL_SRCS`, which does not compile `hal_systick.c`.
-2. **ESP forces `CONFIG_OS_FREERTOS`** (ties to the IDF kernel), so `xtask_coop/preempt` is not compiled and nothing calls `hal_systick_init`; tick belongs to **IDF's SYSTIMER + FreeRTOS** (`CONFIG_FREERTOS_HZ`).
+1. **ESP compiles `arch_tick_stub.c`**: `cmake/esp_idf.cmake` does not compile the Cortex-M SysTick implementation.
+2. **ESP forces `CONFIG_OS_FREERTOS`** (ties to the IDF kernel), so `xtask_coop/preempt` is not compiled and nothing calls `arch_tick_init`; tick belongs to **IDF's SYSTIMER + FreeRTOS** (`CONFIG_FREERTOS_HZ`).
 3. **ESP's default board DTS has no `cpus`** → dtc-lite takes the fallback, no `#error`, builds normally.
 
 > If an ESP board project explicitly writes `cpus/cpu@0` with `clock-frequency = <0>`, the `#error` fires — but ESP normally should not write `cpus` (it uses the IDF clock tree); keeping the constraint catches copying the placeholder template without fixing it.
@@ -450,14 +451,14 @@ SysTick is **not** a DTS device node (not on a bus, no `compatible`, no VFS/prob
 
 The VFS layer serves **DTS device nodes** (probe, open/close, `get_hal_dev`, ioctl). SysTick is **not a device node**, hence no VFS:
 
-| Dimension | Generic TIM (via VFS) | SysTick (no VFS) |
+| Dimension | Generic TIM (via VFS) | `arch_tick` (no VFS) |
 | :--- | :--- | :--- |
 | DTS role | Device node (`tim@...` + compatible + probe) | **Non-device node**: no compatible, not on a bus, no register table |
 | Config source | Node properties, fetched via `device_get_prop_*` | DTS **macro** injection (`DTC_GEN_TICK_RATE_HZ` / `DTC_GEN_CPU_CLOCK_HZ`), consumed directly by the scheduler |
-| Operations | Full open/close/ioctl set | Only `init / deinit / irq_handler` |
-| IRQ routing | NVIC + `interrupt_hw_enable` + VIRQ dispatch | **Core exception (exception 15)**, `SysTick_Handler`(weak) → `hal_systick_irq_handler`(strong) direct call |
+| Operations | Full open/close/ioctl set | Only `arch_tick_init / deinit / irq_handler` |
+| IRQ routing | NVIC/PFIC + `interrupt_hw_enable` + VIRQ dispatch | Board/core exception calls `arch_tick_irq_handler()` directly (weak hook overridden by scheduler) |
 
-Conclusion: SysTick is an architecture standard, has minimal operations, and its IRQ is a core exception; forcing it into the VFS device model would need a fake node + a `vfs-systick` driver + dtc-lite support — pure added complexity. **The scheduler calling `hal_systick_*` directly** best matches the "config via DTS macros, ops via HAL direct" layering. `hal_systick` and the generic TIM are two independent paths, each with its own role.
+Conclusion: `arch_tick` is minimal and overridable by Cortex-M SysTick or any board timer; forcing it into the VFS device model would be pure added complexity. **The scheduler calling `arch_tick_*` directly** best matches the "config via DTS macros, ops via arch/HAL direct" layering. `arch_tick` and `CHOSEN_SCHEDULER_TIM` are two complementary paths.
 
 ### 9.3 Board entry — C version (`main.c`)
 
@@ -696,7 +697,7 @@ void App_Led_register(void)
 2. **dtc-lite**: runs automatically at build; check `<build>/generated/board/mini_tree/board_nodes.h` contains `DEV_ID_bmp280`, and `dt_config_gen.h` has `DTC_GEN_COUNT_MT_BMP280 >= 1`.
 3. **Compile**: build the `mini_tree` static lib; confirm `board_driver_probe_bmp280` is collected and there are no undefined symbols (`board_dev_get` comes from the generated `board_devtable.c`).
 4. **Run**: `board_driver_probe_all()` runs early in boot; the log should print `bmp280 probed @0x76 on i2c0`.
-5. **Link**: use the platform linker script and confirm `ERR_SECTION_BASE` is present (see memory_footprint.md §1).
+5. **Link**: use the platform linker script (`ERR_BASE` is built into `status.h`, no extra linker script needed).
 
 ---
 
@@ -716,11 +717,44 @@ void App_Led_register(void)
 
 ---
 
-## 12. Related docs
+## 12. Weak Symbol Porting Map
+
+All interfaces in `mini-tree` designed for board/platform strong-symbol overrides are marked `MINI_WEAK` (place board strong implementations in an `OBJECT` library or directly in the executable target so the linker overrides weak symbols in `libmini_tree.a`).
+
+```text
+mini-tree weak symbol map
+├── 1. arch/ primitives & tick source (auto-selected by Kconfig PLATFORM)
+│   ├── arch/arm/cortex-m/arch_asm.S + arch_tick.c   (M0/M3/M4/M7/M33)
+│   ├── arch/riscv/arch_asm.S + stub/arch_tick_stub.c (RISC-V)
+│   ├── arch/esp/arch_esp.c + stub/arch_tick_stub.c  (ESP-IDF)
+│   └── arch/stub/arch_stub.c + arch_tick_stub.c     (Host / unported)
+│       ├── arch_irq_save / restore / disable / enable / in_isr / wfi / nop
+│       ├── arch_tick_init / deinit      ← strong-override for custom board tick source (or use chosen TIM on RISC-V)
+│       └── arch_tick_irq_handler        ← overridden by scheduler (do not override in board; call it from tick ISR)
+│
+├── 2. hal/ peripheral & system HALs (all MINI_WEAK, default MINI_ERR_NOTSUPP)
+│   ├── Peripheral HALs (copy hal/<mod>/hal_<mod>.c as board strong impl; see per-function @note 平台内部约定):
+│   │   ├── hal_gpio.c  / hal_uart.c / hal_spi.c / hal_i2c.c / hal_can.c
+│   │   ├── hal_adc.c   / hal_dac.c  / hal_tim.c / hal_i2s.c / hal_rtc.c
+│   │   ├── hal_flash.c / hal_iwdg.c / hal_wwdg.c / hal_usb.c
+│   │   └── hal_can.c also provides VFS protocol hooks: can_hook_on_open / pre_tx / post_tx / filter_match / on_rx / on_err
+│   ├── hal_iwdg_boot* (hal_iwdg.c)      ← boot-time WDT helpers delegating to hal_iwdg_init/start/feed
+│   ├── hal_amp.c                        ← AMP & IRQ controller: hal_cpu_* + hal_is_in_isr + hal_irq_enable/disable/priority
+│   │                                       (RISC-V PFIC/PLIC must override hal_irq_* and hal_is_in_isr)
+│   └── hal_platform_safety.c            ← safe-state hooks: hal_platform_critical_hardware_lock / hal_pwm_force_stop_all / nmi_emergency_stamp
+│
+└── 3. core/ & OS hooks
+    ├── mini_backend_rtthread.c: rt_hw_board_init / board_systick_start
+    └── mini_backend_mini_os.c:  mini_tree_platform_mismatch
+```
+
+---
+
+## 13. Related docs
 
 - [driver_guide.md](driver_guide.md) — driver authoring (probe/remove, dev_lifecycle, fops)
 - [architecture.md](architecture.md) — layering & boot sequence
 - [getting_started.md](getting_started.md) — build & integration
-- [memory_footprint.md](memory_footprint.md) — memory/flash benchmarks (incl. `ERR_SECTION_BASE`)
+- [memory_footprint.md](memory_footprint.md) — memory/flash benchmarks and trim switches
 
 > This document merges the former `board_devicetree.md` (device-tree pipeline overview) and `porting_guide.md` (porting checklist); their content is incorporated into the sections above. Examples follow the current `board/dtsi`, `tools/dts/dtc-lite.py`, and `drivers/bmp280` mechanisms.

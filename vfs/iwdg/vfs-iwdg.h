@@ -30,6 +30,10 @@ struct iwdg_timeout_arg {
 	uint32_t timeout_ms;
 };
 
+struct device;
+mt_err_t vfs_iwdg_probe(struct device *pdev) MINI_WARN_UNUSED_RESULT;
+mt_err_t vfs_iwdg_remove(struct device *pdev) MINI_WARN_UNUSED_RESULT;
+
 #ifdef __cplusplus
 }
 #endif
