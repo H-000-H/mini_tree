@@ -86,6 +86,27 @@ class CGenerator:
             '#include <string.h>',
         ))
 
+    def _lock_slot_map(self) -> Tuple[List[int], int]:
+        """给「设备树 okay 且绑定到真实驱动」的节点分配紧凑的运行时锁槽位.
+
+        跳过 disabled / direct / 无驱动(平台容器/根节点) 节点, 它们不走 VFS 运行时
+        设备锁, 无需占用 per-device 锁存储。
+        """
+        devs = self.compiler.device_list
+        slots = [-1] * len(devs)
+        count = 0
+        for i, dev in enumerate(devs):
+            if self.compiler.is_device_disabled(dev):
+                continue
+            if dev.get_prop('direct'):
+                continue
+            compat = self.compiler.resolve_compatible(dev)
+            if not compat or compat not in self.compiler.driver_map:
+                continue
+            slots[i] = count
+            count += 1
+        return slots, count
+
     def _gen_board_nodes_h(self) -> None:
         devs = self.compiler.device_list
         path = self.output_dir / 'board_nodes.h'
@@ -125,6 +146,7 @@ class CGenerator:
         self._write_if_changed(path, '\n'.join(lines))
 
     def _gen_board_devtable_h(self) -> None:
+        _lock_slots, lock_slot_count = self._lock_slot_map()
         path = self.output_dir / 'board_devtable.h'
         lines: List[str] = [
             '#ifndef BOARD_DEVTABLE_H',
@@ -155,6 +177,10 @@ class CGenerator:
             '',
             'const device_id_t* board_cascade_get(device_id_t id, int* count);',
             'const device_id_t* board_children_get(device_id_t id, int* count);',
+            '',
+            '/* 运行时设备锁槽位: 仅 status!=disabled && 非 direct && 绑定真实驱动的节点 */',
+            f'#define BOARD_DEV_LOCK_COUNT {lock_slot_count}',
+            'int board_dev_lock_slot(device_id_t id);',
             '',
             '#ifdef __cplusplus',
             '}',
@@ -532,6 +558,17 @@ class CGenerator:
         self._append_device_id_relation_table(lines, devs, cascade, 'cascade', 'board_cascade_get')
         lines.append('')
         self._append_device_id_relation_table(lines, devs, children, 'children', 'board_children_get')
+        lines.append('')
+        lock_slots, _ = self._lock_slot_map()
+        lines.append('/* ===== 运行时设备锁槽位表 (仅 okay + 非 direct + 有驱动) ===== */')
+        lines.append('static const int16_t s_dev_lock_slot[DEV_ID_COUNT] = {')
+        lines.append('    ' + ', '.join(str(v) for v in lock_slots) + ',')
+        lines.append('};')
+        lines.append('')
+        lines.append('int board_dev_lock_slot(device_id_t id) {')
+        lines.append('    if ((int)id < 0 || (int)id >= DEV_ID_COUNT) return -1;')
+        lines.append('    return (int)s_dev_lock_slot[id];')
+        lines.append('}')
         lines.append('')
         self._write_if_changed(path, '\n'.join(lines))
 

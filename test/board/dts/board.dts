@@ -326,4 +326,43 @@
 		mac-addr = <0x02 0x00 0x00 0x00 0x00 0x02>;
 		status = "okay";
 	};
+
+	usb0: usb@0 {
+		compatible = "mt-usb";
+		reg = <0>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		usb-base   = <0x40040000>;
+		rhport     = <0>;
+		irqn       = <101>;
+		high-speed = <1>;
+		status = "okay";
+
+		usb0_cdc0: usb-cdc-acm@0 {
+			compatible = "mt-usb-cdc-acm";
+			reg = <0>;
+			status = "okay";
+		};
+
+		usb0_cdc1: usb-cdc-acm@1 {
+			compatible = "mt-usb-cdc-acm";
+			reg = <1>;
+			status = "okay";
+		};
+
+		usb0_net0: usb-cdc-ecm@0 {
+			compatible = "mt-usb-cdc-ecm";
+			reg = <0>;
+			mtu = <1514>;
+			mac-addr = <0x02 0x00 0x00 0x00 0x00 0x22>;
+			status = "okay";
+		};
+
+		usb0_hid0: usb-hid@0 {
+			compatible = "mt-usb-hid";
+			reg = <0>;
+			report-id = <3>;
+			status = "okay";
+		};
+	};
 };

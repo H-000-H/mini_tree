@@ -76,7 +76,7 @@ Grouped by capability. Versions come from the local sources registered by the bo
 
 | Library | Path | Version | Role | Integration |
 | :--- | :--- | :--- | :--- | :--- |
-| TinyUSB | local path | board-provided | USB device/host stack | `LIB tinyusb <path>` + board `usb_tusb_port` |
+| TinyUSB | local path | board-provided | USB Device stack (built-in backend by default) | `LIB tinyusb <path>` + `CONFIG_USB_TUSB_MCU` / `CONFIG_USB_TUSB_DCD_SRC` (board only implements the 4 hardware hooks in `hal_usb`) |
 | lwIP | local path | board-provided | TCP/IP | `LIB lwip <path>` + `lwipopts.h` |
 | coreMQTT | local path | board-provided | MQTT client | `LIB coremqtt <path>` + `core_mqtt_config.h` |
 

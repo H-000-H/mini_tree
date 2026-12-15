@@ -42,9 +42,11 @@ extern "C" {
  * @note  供 DMA 中断路径使用，由 VFS 层分配内存并绑定到 host->private_cfg
  */
 struct hal_adc_private_cfg {
-	bool	 dma_it_enable;					     /**< DMA 中断模式使能标志 */
+	/* 大数组按 32B 对齐放最前; 标量与小句柄填在数组之间的天然空隙里,
+	 * 避免 bool 放首位导致后续对齐数组前出现 31B 空洞 */
 	uint16_t dma_raw_data_buf[DMA_BUFFER_SIZE] MINI_ALIGNED(32); /**< DMA 原始采样缓冲区 */
-	struct fifo_spsc dma_buffer_handle;			     /**< DMA 中断 FIFO 句柄 */
+	struct fifo_spsc dma_buffer_handle; /**< DMA 中断 FIFO 句柄 */
+	bool		 dma_it_enable;	    /**< DMA 中断模式使能标志 */
 	fifo_data_type
 		dma_data_buf[DMA_BUFFER_SIZE] MINI_ALIGNED(32); /**< DMA 中断 FIFO 数据缓冲区 */
 };

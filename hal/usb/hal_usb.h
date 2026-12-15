@@ -1,8 +1,12 @@
 /**
  * @file hal_usb.h
  * @author H-000-H
- * @brief USB HAL — 只做 RCC/GPIO AF/NVIC (协议与端点由 TinyUSB 负责)
- * @note  DTSI 属性直投; dma-enable + xfer_mode 决定 AUTO/POLL/DMA
+ * @brief USB Device HAL — 板级硬件钩子 + 可插拔协议栈数据面契约 (默认内置 TinyUSB 实现)
+ * @note  分层:
+ *        - 板级始终只需实现 4 个底层硬件钩子 (hal_usb_hw_init/deinit, hal_usb_irq_enable/disable)
+ *          并在芯片 USB ISR 中调用 hal_usb_irq_handler(rhport)。
+ *        - 开启 CONFIG_USB_TINYUSB=y 时, 协议栈与 CDC/NET/HID 数据面由 hal_usb_tusb.c 自动提供;
+ *        - 关闭 CONFIG_USB_TINYUSB 时, 板级可用原厂 USB 库或 CherryUSB 强覆盖协议栈与数据面钩子。
  * @copyright SPDX-License-Identifier: Apache-2.0
  */
 
@@ -12,95 +16,134 @@
 #include "compiler_compat.h"
 #include "status.h"
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-/* -------------------------------------------------------------------------- */
-/* 传输路径 */
-/* -------------------------------------------------------------------------- */
-#define HAL_USB_XFER_AUTO 0U /**< 隐式: dma_enable 非 0 则 DMA, 否则 poll */
-#define HAL_USB_XFER_POLL 1U /**< 强制 CPU↔DFIFO (Slave/FIFO) */
-#define HAL_USB_XFER_DMA 2U  /**< 强制 OTG 内建 DMA; 未使能则返回 NOTSUPP */
+#define HAL_USB_MAC_LEN		   6U
+#define HAL_USB_DEFAULT_MTU	   1514U
+#define HAL_USB_HID_MAX_REPORT	   64U
+#define HAL_USB_MAX_RHPORTS	   2U
+#define HAL_USB_MAX_ITF_PER_CLASS  4U
 
-/**
- * @brief USB DMA 配置 (OTG 内建 DWC2)
- * @note 无 stream/channel; DTS 仅提供 dma-enable
- */
-struct hal_usb_dma_config {
-	uint32_t dma_enable; /**< 0=禁用内建 DMA, 1=允许 DMA 路径 */
+/** @brief USB Device 功能类 */
+enum hal_usb_class {
+	HAL_USB_CLASS_CDC = 0, /**< CDC-ACM 虚拟串口 */
+	HAL_USB_CLASS_NET = 1, /**< CDC-ECM / RNDIS / NCM 虚拟网卡 */
+	HAL_USB_CLASS_HID = 2, /**< HID 人机接口 (支持双向 IN/OUT Report) */
+	HAL_USB_CLASS_COUNT
 };
 
+/** @brief USB 类异步事件位掩码 (由协议栈回调触发, 唤醒 VFS 阻塞原语) */
+#define HAL_USB_EVT_RX_READY (1U << 0) /**< 收到新数据 / 以太网帧 / HID OUT Report */
+#define HAL_USB_EVT_TX_READY (1U << 1) /**< 发送完成或发送队列腾出空间 */
+#define HAL_USB_EVT_CONN_CHG (1U << 2) /**< 枚举 / 终端连接 / 挂起状态变化 */
+
 /**
- * @brief USB DP/DM 引脚 (HAL GPIO 宏直投)
+ * @brief USB 类事件回调函数签名
+ * @param[in] rhport 控制器根口号
+ * @param[in] cls    功能类
+ * @param[in] itf    同类功能接口索引 (0, 1, ...)
+ * @param[in] events HAL_USB_EVT_* 位掩码
+ * @param[in] ctx    注册时绑定的调用方上下文
+ */
+typedef void (*hal_usb_event_cb_t)(uint8_t rhport, enum hal_usb_class cls, uint8_t itf,
+				   uint32_t events, void *ctx);
+
+/**
+ * @brief 可选 USB 引脚配置 (专用 USB PHY 引脚芯片将 port 留 0 即可)
  */
 struct hal_usb_pin_cfg {
-	uintptr_t port; /**< GPIOx_BASE */
+	uintptr_t port; /**< GPIOx_BASE; 0 表示专用 PHY 引脚无需配置常规 GPIO AF */
 	uint32_t  pin;	/**< GPIO_PIN_x */
-	uint32_t  af;	/**< GPIO_AFx_OTG_FS / HS */
+	uint32_t  af;	/**< 复用功能号 */
 };
 
 /**
- * @brief USB host 总线配置 (DTSI 直投)
+ * @brief USB 控制器硬件配置 (DTS 直投)
  */
-struct hal_usb_bus_config {
-	uintptr_t		  usb_base;   /**< USB_OTG_FS_PERIPH_BASE 等 */
-	int			  rhport;     /**< TinyUSB rhport, OTG_FS 一般为 0 */
-	int			  irqn;	      /**< OTG_FS_IRQn 等 */
-	struct hal_usb_pin_cfg	  dp;	      /**< D+ */
-	struct hal_usb_pin_cfg	  dm;	      /**< D- */
-	int			  vbus_sense; /**< 0=不做 VBUS sense */
-	struct hal_usb_dma_config dma_cfg;    /**< 内建 DMA 开关 */
+struct hal_usb_config {
+	uintptr_t	       usb_base;   /**< USB 控制器外设寄存器基址 */
+	uint8_t		       rhport;	   /**< 协议栈根口号 (0, 1, ...) */
+	uint8_t		       high_speed; /**< 0=Full-Speed, 1=High-Speed */
+	uint8_t		       vbus_sense; /**< 0=不检测 VBUS, 1=启用硬件 VBUS 检测 */
+	uint8_t		       dma_enable; /**< 0=FIFO/Slave, 1=启用控制器内建 DMA */
+	int		       irqn;	   /**< USB 中断号 */
+	struct hal_usb_pin_cfg dp;	   /**< 可选 D+ 引脚 (port=0 忽略) */
+	struct hal_usb_pin_cfg dm;	   /**< 可选 D- 引脚 (port=0 忽略) */
 };
 
 /**
- * @brief USB host 运行时对象 (由 bus 层嵌入持有)
+ * @brief USB 控制器运行时对象 (由 VFS 控制器节点持有)
  */
-struct hal_usb_bus_host {
-	struct hal_usb_bus_config cfg;	  /**< 配置快照 */
-	int			  inited; /**< 非 0 表示已 init */
+struct hal_usb_dev {
+	struct hal_usb_config cfg;	 /**< 配置快照 */
+	void		     *priv;	 /**< 板级或协议栈私有上下文 */
+	uint8_t		      hw_inited; /**< 底层硬件已初始化标志 */
+	uint8_t		      stack_up;	 /**< 协议栈已启动标志 */
 };
 
 /* -------------------------------------------------------------------------- */
-/* Host 生命周期 */
+/* 1. 板级硬件控制器钩子 (所有平台必选实现)                                    */
 /* -------------------------------------------------------------------------- */
-/**
- * @brief 初始化 OTG 时钟、DP/DM AF、NVIC 优先级 (不启 Cube PCD)
- * @param[in] host host 对象
- * @param[in] cfg  DTSI 直投配置
- * @return MINI_OK 或 MINI_ERR_*
- */
-mt_err_t hal_usb_bus_host_init(struct hal_usb_bus_host	       *host,
-			       const struct hal_usb_bus_config *cfg) MINI_WARN_UNUSED_RESULT;
-/**
- * @brief 反初始化: 关 IRQ、关时钟、恢复 GPIO
- * @param[in] host host 对象
- * @return MINI_OK 或 MINI_ERR_*
- */
-mt_err_t hal_usb_bus_host_deinit(struct hal_usb_bus_host *host) MINI_WARN_UNUSED_RESULT;
-/**
- * @brief 使能 OTG NVIC 中断
- * @param[in] host host 对象
- * @return MINI_OK 成功; 负的 MINI_ERR_* 表示失败
- */
-mt_err_t hal_usb_irq_enable(const struct hal_usb_bus_host *host) MINI_WARN_UNUSED_RESULT;
-/**
- * @brief 禁止 OTG NVIC 中断
- * @param[in] host host 对象
- * @return MINI_OK 成功; 负的 MINI_ERR_* 表示失败
- */
-mt_err_t hal_usb_irq_disable(const struct hal_usb_bus_host *host) MINI_WARN_UNUSED_RESULT;
+mt_err_t hal_usb_hw_init(struct hal_usb_dev	   *dev,
+			 const struct hal_usb_config *cfg) MINI_WARN_UNUSED_RESULT;
+mt_err_t hal_usb_hw_deinit(struct hal_usb_dev *dev) MINI_WARN_UNUSED_RESULT;
+mt_err_t hal_usb_irq_enable(const struct hal_usb_dev *dev) MINI_WARN_UNUSED_RESULT;
+mt_err_t hal_usb_irq_disable(const struct hal_usb_dev *dev) MINI_WARN_UNUSED_RESULT;
+
+/* -------------------------------------------------------------------------- */
+/* 2. 协议栈生命周期、中断入口与事件推进 (CONFIG_USB_TINYUSB=y 时内置实现)      */
+/* -------------------------------------------------------------------------- */
+mt_err_t hal_usb_stack_init(struct hal_usb_dev *dev) MINI_WARN_UNUSED_RESULT;
+mt_err_t hal_usb_stack_deinit(struct hal_usb_dev *dev) MINI_WARN_UNUSED_RESULT;
 
 /**
- * @brief 按 dma_enable 与请求模式解析实际传输路径
- * @param[in] host      已 init 的 host
- * @param[in] xfer_mode HAL_USB_XFER_AUTO / POLL / DMA
- * @return HAL_USB_XFER_POLL / HAL_USB_XFER_DMA, 或负数 MINI_ERR_*
+ * @brief USB 硬件中断统一入口 (由板级 USB ISR 直接调用)
+ * @param[in] rhport 触发中断的控制器根口号
  */
-mt_err_t hal_usb_resolve_xfer_mode(const struct hal_usb_bus_host *host,
-				   uint32_t xfer_mode) MINI_WARN_UNUSED_RESULT;
+void hal_usb_irq_handler(uint8_t rhport);
+
+/**
+ * @brief 裸机主循环非阻塞推进钩子 (RTOS 下由专用守护线程事件驱动, 本函数自动空操作)
+ */
+void hal_usb_poll(void);
+
+bool	 hal_usb_is_ready(uint8_t rhport);
+mt_err_t hal_usb_register_event_cb(uint8_t rhport, enum hal_usb_class cls, uint8_t itf,
+				   hal_usb_event_cb_t cb, void *ctx);
+
+/* -------------------------------------------------------------------------- */
+/* 3. CDC-ACM 非阻塞数据面原语                                                 */
+/* -------------------------------------------------------------------------- */
+bool   hal_usb_cdc_is_connected(uint8_t rhport, uint8_t itf);
+size_t hal_usb_cdc_write_avail(uint8_t rhport, uint8_t itf);
+int    hal_usb_cdc_write(uint8_t rhport, uint8_t itf, const void *buf, size_t len);
+size_t hal_usb_cdc_read_avail(uint8_t rhport, uint8_t itf);
+int    hal_usb_cdc_read(uint8_t rhport, uint8_t itf, void *buf, size_t len);
+
+/* -------------------------------------------------------------------------- */
+/* 4. CDC-ECM / RNDIS / NCM 虚拟网卡非阻塞数据面原语                           */
+/* -------------------------------------------------------------------------- */
+mt_err_t hal_usb_net_set_mac(uint8_t rhport, uint8_t itf, const uint8_t dev_mac[HAL_USB_MAC_LEN]);
+mt_err_t hal_usb_net_get_mac(uint8_t rhport, uint8_t itf, uint8_t out_mac[HAL_USB_MAC_LEN]);
+uint16_t hal_usb_net_get_mtu(uint8_t rhport, uint8_t itf);
+bool	 hal_usb_net_is_link_up(uint8_t rhport, uint8_t itf);
+mt_err_t hal_usb_net_send(uint8_t rhport, uint8_t itf, const void *frame,
+			  size_t len) MINI_WARN_UNUSED_RESULT;
+int	 hal_usb_net_recv(uint8_t rhport, uint8_t itf, void *frame, size_t max_len);
+
+/* -------------------------------------------------------------------------- */
+/* 5. HID 双向 Report 非阻塞数据面原语                                         */
+/* -------------------------------------------------------------------------- */
+bool	 hal_usb_hid_is_ready(uint8_t rhport, uint8_t itf);
+mt_err_t hal_usb_hid_write_report(uint8_t rhport, uint8_t itf, uint8_t report_id,
+				  const void *report, size_t len) MINI_WARN_UNUSED_RESULT;
+int	 hal_usb_hid_read_report(uint8_t rhport, uint8_t itf, void *report, size_t max_len,
+				 uint8_t *out_report_id);
 
 #ifdef __cplusplus
 }

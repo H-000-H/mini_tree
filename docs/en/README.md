@@ -47,7 +47,7 @@
 | [device_tree_porting.md](device_tree_porting.md) | Platform porting checklist |
 | [driver_guide.md](driver_guide.md) | DTS / `DRIVER_REGISTER` |
 | [peripherals.md](peripherals.md) | Peripheral compatible / ioctl overview |
-| [usb_tusb_port.md](usb_tusb_port.md) | TinyUSB board-level contract |
+| [usb_tusb_port.md](usb_tusb_port.md) | USB Device subsystem & board porting |
 | [amp.md](amp.md) | Dual-core AMP |
 | [mini-os.md](../../lib/mini-os/docs/mini-os.md) | In-tree mini-os kernel (scheduler/time wheels/PI/heap/port/integration) |
 | [backend_switching.md](backend_switching.md) | OS backend switching |

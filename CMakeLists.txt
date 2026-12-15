@@ -115,7 +115,16 @@ if(MINI_TREE_OTA)
 endif()
 
 if(MINI_TREE_USB)
-    include("${MINI_TREE_ROOT}/cmake/tinyusb.cmake")
+    file(STRINGS "${KCONFIG_DOT}" _usb_tusb_off
+        REGEX "^(# CONFIG_USB_TINYUSB is not set|CONFIG_USB_TINYUSB=n)$")
+    if(_usb_tusb_off)
+        set(MINI_TREE_USB_TINYUSB OFF)
+    else()
+        set(MINI_TREE_USB_TINYUSB ON)
+        include("${MINI_TREE_ROOT}/cmake/tinyusb.cmake")
+    endif()
+else()
+    set(MINI_TREE_USB_TINYUSB OFF)
 endif()
 
 # ---------------------------------------------------------------------------
@@ -377,7 +386,7 @@ else()
     target_compile_options(mini_tree PRIVATE -Wno-unused-value -Wno-unused-variable)
 endif()
 
-if(MINI_TREE_USB)
+if(MINI_TREE_USB AND MINI_TREE_USB_TINYUSB)
     mini_tree_link_tinyusb(mini_tree)
     target_link_libraries(mini_tree PUBLIC tinyusb)
 endif()

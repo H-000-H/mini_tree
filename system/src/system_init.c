@@ -29,7 +29,7 @@
 #include "xtask.h"
 #endif
 #ifdef CONFIG_USB
-void usb_bus_task(void); /* TinyUSB 事件轮询 (声明见 bus/usb/usb_bus.h) */
+#include "hal_usb.h"
 #endif
 
 /* -------------------------------------------------------------------------- */
@@ -143,7 +143,7 @@ void mini_tree_system_loop(void)
 	MINI_IGNORE_RESULT(event_bus_poll());
 #endif
 #ifdef CONFIG_USB
-	usb_bus_task();
+	hal_usb_poll();
 #endif
 #if defined(CONFIG_OS_BARE) && !defined(CONFIG_XTASK_NONE)
 	x_scheduler_poll();

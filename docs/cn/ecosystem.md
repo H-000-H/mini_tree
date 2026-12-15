@@ -76,7 +76,7 @@
 
 | 库 | 路径 | 版本 | 作用 | 接入方式 |
 | :--- | :--- | :--- | :--- | :--- |
-| TinyUSB | 本地路径 | 板级提供 | USB 设备/主机栈 | `LIB tinyusb <path>` + 板级 `usb_tusb_port` |
+| TinyUSB | 本地路径 | 板级提供 | USB Device 协议栈（默认内置后端） | `LIB tinyusb <path>` + `CONFIG_USB_TUSB_MCU` / `CONFIG_USB_TUSB_DCD_SRC`（板级仅实现 `hal_usb` 4 个硬件钩子） |
 | lwIP | 本地路径 | 板级提供 | TCP/IP | `LIB lwip <path>` + `lwipopts.h` |
 | coreMQTT | 本地路径 | 板级提供 | MQTT 客户端 | `LIB coremqtt <path>` + `core_mqtt_config.h` |
 

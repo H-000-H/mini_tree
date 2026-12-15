@@ -127,10 +127,10 @@ Lower-level errors are translated to `NET_*` at the wrapper boundary; applicatio
 
 - Implements lwIP `netif` adapter, interfacing with PPP link layer.
 
-### 4.5 usbethif — TinyUSB USB Network Interface
+### 4.5 usbethif — USB Device Virtual NIC
 
-- Implements lwIP `netif` adapter, interfacing with TinyUSB CDC-NCM / RNDIS virtual NIC.
-- MAC address configured via `CONFIG_USB_NET_MAC*` Kconfig options.
+- Implements the lwIP `netif` adapter over the VFS `mt-usb-cdc-ecm` node (built-in TinyUSB ECM/RNDIS/NCM backend): `usb_ethif_init_device()` + `usb_ethif_poll()`.
+- The local MAC comes from the device-tree `mac-addr`; `linkoutput` handles chained pbuf transmission.
 
 ---
 
@@ -139,7 +139,7 @@ Lower-level errors are translated to `NET_*` at the wrapper boundary; applicatio
 | Config | Description |
 | :--- | :--- |
 | `CONFIG_LWIP` | lwIP master switch (default `n`) |
-| `CONFIG_NET_MQTT_USE_COREMQTT` | MQTT uses coreMQTT backend (default `y`) |
+| `CONFIG_NET_MQTT_USE_COREMQTT` | MQTT uses coreMQTT backend (default `n`) |
 | `CONFIG_MQTT_NET_BUFFER_SIZE` | MQTT shared TX/RX buffer size (default 2048) |
 | `CONFIG_TCP_CLIENT_RX_BUFFER_SIZE` | TCP client RX FIFO size (default 1024) |
 | `CONFIG_TCP_CLIENT_TX_BUFFER_SIZE` | TCP client TX FIFO size (default 1024) |
@@ -148,7 +148,7 @@ Lower-level errors are translated to `NET_*` at the wrapper boundary; applicatio
 | `CONFIG_TLS_CLIENT_RX_BUFFER_SIZE` / `..._TX_BUFFER_SIZE` | TLS decrypted RX / plaintext TX buffers (default 2048) |
 | `CONFIG_MQTTS_NET_BUFFER_SIZE` | MQTTS shared coreMQTT buffer (default 2048) |
 | `CONFIG_MQTT_BROKER_PACKET_BUFFER_SIZE` | MQTT broker per-session packet buffer (default 1024) |
-| `CONFIG_USB_NET_MAC0` ~ `MAC5` | USB NIC MAC address bytes |
+| `CONFIG_USB_NET_MAC0` ~ `MAC5` | Default MAC bytes of the USB composite descriptor (overridable by board / DTS `mac-addr`) |
 
 ---
 

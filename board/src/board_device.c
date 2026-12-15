@@ -25,12 +25,14 @@
 /* -------------------------------------------------------------------------- */
 /* 运行时设备实例表 */
 /* -------------------------------------------------------------------------- */
-/* 设备锁走 mini_mutex_create_static_recursive, 存储在下面的编译期定长数组里,
- * 不占后端互斥锁池, 所以不存在"池耗尽 / 池水位"这回事。
- * (原先按互斥锁池尺寸宏写的 _Static_assert 与 90% 预警引用的是 lwIP 用的
- *  那个池, 与设备锁无关, 属于遗留失真, 已删。) */
+/* 设备锁存储按「设备树 okay 且绑定真实驱动的节点」生成的紧凑槽位分配
+ * (BOARD_DEV_LOCK_COUNT / board_dev_lock_slot), 不再按全部 DEV_ID_COUNT
+ * 预留; 每槽尺寸随当前后端实际 mutex 对象大小 (MINI_MUTEX_STORAGE_SIZE)。
+ * 锁对象在驱动 probe 成功的单线程阶段 (device_lock_bind) 动态创建, 未用到的
+ * 平台/无驱动节点不占锁槽也不创建内核锁。 */
+#define DEVICE_LOCK_SLOT_COUNT ((BOARD_DEV_LOCK_COUNT) > 0 ? (BOARD_DEV_LOCK_COUNT) : 1)
 static struct device devices[DEV_ID_COUNT] MINI_ALIGNED(4);
-static uint8_t	     device_lock_storage[DEV_ID_COUNT][MINI_MUTEX_STORAGE_SIZE] MINI_ALIGNED(4);
+static uint8_t	     device_lock_storage[DEVICE_LOCK_SLOT_COUNT][MINI_MUTEX_STORAGE_SIZE] MINI_ALIGNED(4);
 
 /**
  * @brief 判断设备状态机是否允许 from→to 迁移
@@ -94,23 +96,8 @@ mt_err_t device_tree_init(void)
 
 		if (node && devices[index].status != DEVICE_STATUS_DISABLED &&
 		    !(node->flags & DEVICE_FLAG_DIRECT)) {
-			/* pdev->lock 必须递归: device_open 持锁后会调 device_set_status 再锁一次 */
-			mini_mutex_t *lock = NULL;
-			if (mini_mutex_create_static_recursive(
-				    &lock, device_lock_storage[index],
-				    sizeof(device_lock_storage[index])) == MINI_OK) {
-				devices[index].lock = lock;
-				device_lc_bind(&devices[index]);
-			} else {
-#ifdef CONFIG_SYSTEM
-				enter_safe_state("device_tree_init: mutex create failed");
-#else
-				/* System 模块关闭时无 safe_state 实现：退化为忙循环停机 */
-				/* No safe_state when System is off: busy-loop halt */
-				while (1) {
-				}
-#endif
-			}
+			/* 生命周期先绑定; 运行时锁在驱动 probe 成功后才动态创建 */
+			device_lc_bind(&devices[index]);
 		}
 	}
 
@@ -822,8 +809,37 @@ mt_err_t device_resume(struct device *pdev)
 }
 
 /* -------------------------------------------------------------------------- */
-/* 设备锁（启动期静态创建，运行期仅有限时加锁） */
+/* 设备锁（probe 成功后按紧凑槽位动态创建，运行期仅有限时加锁） */
 /* -------------------------------------------------------------------------- */
+/**
+ * @brief 为设备动态创建运行时递归互斥锁 (仅 status=okay 且有驱动的节点)
+ * @param[in] pdev device 指针
+ * @return MINI_OK 已创建/已存在; MINI_ERR_INVAL 平台/无驱动节点; MINI_ERR_NOMEM 创建失败
+ * @note 仅在驱动 probe 成功的单线程 Phase 2 调用, 无并发竞争; 幂等。
+ */
+mt_err_t device_lock_bind(struct device *pdev)
+{
+	if (!pdev)
+		return MINI_ERR_INVAL;
+	if (pdev->lock)
+		return MINI_OK;
+	if (pdev < devices || pdev >= &devices[DEV_ID_COUNT])
+		return MINI_ERR_INVAL;
+
+	device_id_t id	 = (device_id_t)(pdev - devices);
+	int	    slot = board_dev_lock_slot(id);
+	if (slot < 0 || slot >= (int)(BOARD_DEV_LOCK_COUNT))
+		return MINI_ERR_INVAL; /* 平台容器 / 无驱动 / disabled / direct 节点无需锁 */
+
+	/* pdev->lock 必须递归: device_open 持锁后会调 device_set_status 再锁一次 */
+	mini_mutex_t *lock = NULL;
+	if (mini_mutex_create_static_recursive(&lock, device_lock_storage[slot],
+					       sizeof(device_lock_storage[slot])) != MINI_OK)
+		return MINI_ERR_NOMEM;
+	pdev->lock = lock;
+	return MINI_OK;
+}
+
 /**
  * @brief 获取 device 递归互斥锁
  * @param[in] pdev device 指针

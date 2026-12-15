@@ -126,10 +126,10 @@
 
 - 实现 lwIP `netif` 适配，对接 PPP 链路。
 
-### 4.5 usbethif — TinyUSB USB 网卡
+### 4.5 usbethif — USB Device 虚拟网卡
 
-- 实现 lwIP `netif` 适配，对接 TinyUSB CDC-NCM / RNDIS 虚拟网卡。
-- MAC 地址由 `CONFIG_USB_NET_MAC*` Kconfig 配置。
+- 实现 lwIP `netif` 适配，经 VFS 的 `mt-usb-cdc-ecm` 节点（内置 TinyUSB ECM/RNDIS/NCM 后端）收发二层帧：`usb_ethif_init_device()` + `usb_ethif_poll()`。
+- 本机 MAC 来自设备树 `mac-addr`；`linkoutput` 支持链式 pbuf 拼包发送。
 
 ---
 
@@ -138,7 +138,7 @@
 | 配置项 | 说明 |
 | :--- | :--- |
 | `CONFIG_LWIP` | lwIP 总开关（默认 `n`） |
-| `CONFIG_NET_MQTT_USE_COREMQTT` | MQTT 使用 coreMQTT 后端（默认 `y`） |
+| `CONFIG_NET_MQTT_USE_COREMQTT` | MQTT 使用 coreMQTT 后端（默认 `n`） |
 | `CONFIG_MQTT_NET_BUFFER_SIZE` | MQTT 收发共享缓冲大小（默认 2048） |
 | `CONFIG_TCP_CLIENT_RX_BUFFER_SIZE` | TCP 客户端 RX FIFO 大小（默认 1024） |
 | `CONFIG_TCP_CLIENT_TX_BUFFER_SIZE` | TCP 客户端 TX FIFO 大小（默认 1024） |
@@ -147,7 +147,7 @@
 | `CONFIG_TLS_CLIENT_RX_BUFFER_SIZE` / `..._TX_BUFFER_SIZE` | TLS 解密后 RX / 待加密 TX 缓冲（默认 2048） |
 | `CONFIG_MQTTS_NET_BUFFER_SIZE` | MQTTS coreMQTT 收发共享缓冲（默认 2048） |
 | `CONFIG_MQTT_BROKER_PACKET_BUFFER_SIZE` | MQTT broker 每会话报文缓冲（默认 1024） |
-| `CONFIG_USB_NET_MAC0` ~ `MAC5` | USB 网卡 MAC 地址字节 |
+| `CONFIG_USB_NET_MAC0` ~ `MAC5` | USB 复合设备描述符缺省 MAC（板级/设备树 `mac-addr` 可覆盖） |
 
 ---
 
@@ -166,7 +166,14 @@
 
 ## 7. 扩展网络模块（TLS / HTTP / HTTPS / MQTTS / MQTT Broker）
 
-网络层除基础 TCP / PPP / USB 网卡 / MQTT 客户端外，还提供以下扩展模块（配置项均已纳入主配置，构建脚本由 `net/CMakeLists.txt` 统一接入）：
+网络层除基础 TCP / PPP / USB 网卡 / MQTT 客户端外，还提供以下扩展模块（配置项已统一写入根 `Kconfig.mini_tree` 的 `if LWIP` 段，不再有单独的本地 Kconfig 文件；**所有扩展开关默认全部关闭**，构建脚本由 `net/CMakeLists.txt` 接入）：
+
+| 配置项 | 默认 | 说明 |
+|---|---|---|
+| `CONFIG_LWIP_ALTCP` / `_TLS` / `_TLS_MBEDTLS` | `n` | altcp / altcp_tls / mbedTLS 后端，TLS 与 MQTTS 依赖 |
+| `CONFIG_NET_HTTP_USE_COREHTTP` | `n` | 编入 HTTP/HTTPS 客户端与 coreHTTP |
+| `CONFIG_NET_MQTTS_USE_COREMQTT` | `n` | 编入 MQTTS 客户端（还需 `NET_MQTT_USE_COREMQTT=y`） |
+| `CONFIG_MQTT_BROKER_*` | 16 / 64 / 2 | Broker 订阅表、主题长度、Keep-Alive 因子（随 Broker 启用生效） |
 
 - **TLS 客户端通道 (`net/port/tls/tls_client.c`)**：基于 lwIP `altcp_tls`（mbedTLS 后端），静态 RX/TX 缓冲，`mbedtls_hardware_poll()` 为弱符号占位置换、`MBEDTLS_PLATFORM_TIME_ALT` 接 `mini_time_ms()/1000`。
 - **HTTP / HTTPS 客户端 (`net/port/http/http_client.c`, `net/port/https/https_client.c`)**：coreHTTP v3 薄包装，支持 keep-alive；明文走 `transport_glue`，HTTPS 直连 `tls_client`。

@@ -1,44 +1,43 @@
 // SPDX-License-Identifier: Apache-2.0
 /*
- * USB VFS 节点模板 (vfs/usb) — 中间件占位示例
+ * USB Device VFS 节点模板 (vfs/usb) — 中间件占位示例
  *
- * 用法: 复制本节点到板级 dts; status 改 "okay"; 属性填厂商宏, 全 0 即默认。
- * 池大小自动: host = DTC_GEN_COUNT_MT_USB_OTG_HOST;
- *            client = CDC_ACM + CDC_ECM + HID 节点数之和 (缺省各 1)。
- * 需要哪个 USB 功能就保留对应 client 子节点, 多余删除。
+ * 用法: 复制本节点到板级 dts; status 改 "okay"; usb-base / irqn 填芯片寄存器宏。
+ * - DP/DM 引脚属性可选: 专用 USB PHY 引脚芯片 (如 CH32V307 USBHS / ESP32-S3 / RP2040) 无需填写 dp-* / dm-*。
+ * - 支持多接口: 子节点 reg = <itf> 指定同类功能接口号 (如双虚拟串口 reg = <0> 与 reg = <1>)。
  */
 / {
 usb0: usb@0 {
-	compatible = "mt-usb-otg-host";
+	compatible = "mt-usb";
 	reg = <0>;
-	usb-base = <0>; /* USB 外设寄存器基址 */
-	rhport = <0>; /* 根口号 */
-	irqn = <0>;
-	vbus-sense = <0>; /* VBUS 检测: 0=常供 1=检测 */
-	dp-port = <0>; /* D+ : 端口 */
-	dp-pin  = <0>; /* D+ : 引脚号 */
-	dp-af   = <0>; /* D+ : 复用功能 */
-	dm-port = <0>; /* D- : 端口 */
-	dm-pin  = <0>;
-	dm-af   = <0>;
-	dma-enable = <0>;
+	#address-cells = <1>;
+	#size-cells = <0>;
+	usb-base = <0>;   /* USB 控制器寄存器基址 (必填) */
+	rhport = <0>;     /* 协议栈根口号 (默认取 reg) */
+	irqn = <0>;       /* USB 中断号 */
+	high-speed = <0>; /* 0=Full-Speed, 1=High-Speed */
+	vbus-sense = <0>; /* 0=常供不检测, 1=硬件 VBUS 检测 */
+	dma-enable = <0>; /* 0=FIFO/Slave, 1=内建 DMA */
 	status = "disabled";
 
-	usb0_cdc_acm: usb-cdc-acm@0 {
-		compatible = "mt-usb-cdc-acm"; /* 虚拟串口 */
+	usb0_cdc0: usb-cdc-acm@0 {
+		compatible = "mt-usb-cdc-acm"; /* 虚拟串口 0 */
 		reg = <0>;
 		status = "disabled";
 	};
 
-	usb0_cdc_ecm: usb-cdc-ecm@0 {
-		compatible = "mt-usb-cdc-ecm"; /* 虚拟网卡 */
+	usb0_net0: usb-cdc-ecm@0 {
+		compatible = "mt-usb-cdc-ecm"; /* 虚拟网卡 (ECM/RNDIS/NCM) */
 		reg = <0>;
+		mtu = <1514>;
+		mac-addr = <0x02 0x00 0x00 0x00 0x00 0x01>;
 		status = "disabled";
 	};
 
-	usb0_hid: usb-hid@0 {
-		compatible = "mt-usb-hid"; /* 人机接口设备 */
+	usb0_hid0: usb-hid@0 {
+		compatible = "mt-usb-hid"; /* 双向 HID (IN/OUT Report) */
 		reg = <0>;
+		report-id = <0>;
 		status = "disabled";
 	};
 };

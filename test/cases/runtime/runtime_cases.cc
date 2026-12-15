@@ -44,6 +44,7 @@
 #include "mini_time.h"
 #include "lwip/etharp.h"
 #include "port/ethif/ethif.h"
+#include "port/usb/usbethif.h"
 #include "port/tcp/tcp_client.h"
 
 #include <cstring>
@@ -1422,10 +1423,12 @@ namespace runtime_net_api_detail
             api_contract();
             loopback_echo();
             ethif_arp_test();
+            usbethif_test();
 #elif defined(CONFIG_LWIP)
             api_contract();
             loopback_echo();
             ethif_arp_test();
+            usbethif_test();
 #else
             check("net: lwIP disabled in this config, skipped", true);
 #endif
@@ -1620,6 +1623,82 @@ namespace runtime_net_api_detail
             check("ethif: lwIP ARP resolved Renode host 192.168.100.100", resolved);
             netif_set_down(eth_nif);
             netif_remove(eth_nif);
+        }
+
+        void usbethif_test()
+        {
+            struct device* udev = device_find_by_label("usb0_net0");
+            struct netif*  unif = nullptr;
+            check("usbethif: init usb0_net0",
+                  usb_ethif_init_device(udev, &unif) == MINI_OK && unif != nullptr);
+            if (!unif)
+                return;
+
+            check("usbethif: MAC from DTS (02:..:22)",
+                  unif->hwaddr[0] == 0x02u && unif->hwaddr[5] == 0x22u);
+
+            ip4_addr_t ip{}, nm{}, gw{}, peer{};
+            IP4_ADDR(&ip, 192, 168, 200, 2);
+            IP4_ADDR(&nm, 255, 255, 255, 0);
+            IP4_ADDR(&gw, 192, 168, 200, 1);
+            IP4_ADDR(&peer, 192, 168, 200, 1);
+            netif_set_addr(unif, &ip, &nm, &gw);
+
+            check("usbethif: link up", netif_is_link_up(unif));
+            check("usbethif: send ARP request", etharp_request(unif, &peer) == ERR_OK);
+
+            struct eth_addr*  eth_ret  = nullptr;
+            const ip4_addr_t* ip_ret   = nullptr;
+            bool              resolved = false;
+            for (std::uint32_t i = 0u; i < 64u; ++i)
+            {
+                (void)usb_ethif_poll(unif);
+                if (etharp_find_addr(unif, &peer, &eth_ret, &ip_ret) >= 0)
+                {
+                    resolved = true;
+                    break;
+                }
+            }
+            check("usbethif: ARP resolved virtual USB host 192.168.200.1", resolved);
+
+            /* 重点回归: 构造两段链式 pbuf (14B 以太网头 + 32B 载荷), 验证 linkoutput 不再报 ERR_BUF */
+            struct pbuf* p_hdr  = pbuf_alloc(PBUF_RAW, 14u, PBUF_RAM);
+            struct pbuf* p_body = pbuf_alloc(PBUF_RAW, 32u, PBUF_RAM);
+            check("usbethif: chained pbuf alloc", p_hdr != nullptr && p_body != nullptr);
+            if (p_hdr && p_body)
+            {
+                auto* hdr = static_cast<std::uint8_t*>(p_hdr->payload);
+                std::memset(hdr, 0xFF, 6u);
+                std::memcpy(hdr + 6, unif->hwaddr, 6u);
+                hdr[12] = 0x88u;
+                hdr[13] = 0xB5u;
+
+                auto* body = static_cast<std::uint8_t*>(p_body->payload);
+                for (std::uint32_t i = 0u; i < 32u; ++i)
+                    body[i] = static_cast<std::uint8_t>(0xA0u + i);
+
+                pbuf_cat(p_hdr, p_body); /* p_hdr->next = p_body, tot_len=46 != len=14 */
+                check("usbethif: chained pbuf linkoutput ERR_OK",
+                      unif->linkoutput(unif, p_hdr) == ERR_OK);
+                pbuf_free(p_hdr);
+
+                /* 读回虚拟主机回环的这帧, 验证 pbuf_copy_partial 拼包载荷完整无损 */
+                std::uint8_t rx_raw[64]{};
+                int          got = device_read(udev, rx_raw, sizeof(rx_raw), 0u);
+                check("usbethif: chained pbuf reassembled 46B intact",
+                      got == 46 && rx_raw[14] == 0xA0u && rx_raw[45] == 0xBFu);
+            }
+            else
+            {
+                if (p_hdr)
+                    pbuf_free(p_hdr);
+                if (p_body)
+                    pbuf_free(p_body);
+            }
+
+            netif_set_down(unif);
+            netif_remove(unif);
+            MINI_IGNORE_RESULT(device_close(udev));
         }
 #endif
     };

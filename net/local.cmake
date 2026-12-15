@@ -1,5 +1,6 @@
-# Optional local net extensions (tls/https/mqtts/http/broker), included by
-# net/CMakeLists.txt when present.
+# Optional net extensions (tls/https/mqtts/http/broker), included by
+# net/CMakeLists.txt when present. 对应配置项统一在根 Kconfig.mini_tree
+# (if LWIP 内), 默认全部关闭, 按需在 .config 中显式开启。
 
 if(NOT DEFINED MINI_TREE_ROOT)
     set(MINI_TREE_ROOT "${CMAKE_CURRENT_LIST_DIR}/..")
@@ -19,11 +20,13 @@ else()
 endif()
 if(EXISTS "${MINI_TREE_NET_DOTCONFIG}")
     file(STRINGS "${MINI_TREE_NET_DOTCONFIG}" _net_local_mqtt_on REGEX "^CONFIG_NET_MQTT_USE_COREMQTT=y$")
+    file(STRINGS "${MINI_TREE_NET_DOTCONFIG}" _net_local_mqtts_on REGEX "^CONFIG_NET_MQTTS_USE_COREMQTT=y$")
     file(STRINGS "${MINI_TREE_NET_DOTCONFIG}" _net_local_corehttp_on REGEX "^CONFIG_NET_HTTP_USE_COREHTTP=y$")
     file(STRINGS "${MINI_TREE_NET_DOTCONFIG}" _net_local_altcp_tls_on REGEX "^CONFIG_LWIP_ALTCP_TLS=y$")
     file(STRINGS "${MINI_TREE_NET_DOTCONFIG}" _net_local_altcp_tls_mbedtls_on REGEX "^CONFIG_LWIP_ALTCP_TLS_MBEDTLS=y$")
 else()
     set(_net_local_mqtt_on "")
+    set(_net_local_mqtts_on "")
     set(_net_local_corehttp_on "")
     set(_net_local_altcp_tls_on "")
     set(_net_local_altcp_tls_mbedtls_on "")
@@ -54,8 +57,8 @@ if(_net_local_altcp_tls_on)
         port/https/https_client.h
         port/https/https_client.c
     )
-    # MQTTS 依赖 coreMQTT + altcp_tls, 二者都开启时才编入
-    if(_net_local_mqtt_on)
+    # MQTTS 依赖 coreMQTT + altcp_tls + NET_MQTTS_USE_COREMQTT 显式开启
+    if(_net_local_mqtt_on AND _net_local_mqtts_on)
         target_sources(mini_tree_net PRIVATE
             port/mqtts/mqtts_client.h
             port/mqtts/mqtts_client.c

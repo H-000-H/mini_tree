@@ -381,13 +381,13 @@ void mini_sched_freeze(void)
 #define MINI_BARE_QUEUE_ELEM_COUNT (MINI_BARE_QUEUE_BUF_SZ / sizeof(fifo_data_type))
 
 struct mini_queue {
-	struct fifo_spsc fifo;
 	fifo_data_type	 buf[MINI_BARE_QUEUE_ELEM_COUNT] MINI_ALIGNED(32);
 	size_t		 elements_per_item;
+	struct fifo_spsc fifo;
 };
 
 #if MINI_BARE_QUEUE_POOL_SIZE > 0
-static struct mini_queue	   queues[MINI_BARE_QUEUE_POOL_SIZE] MINI_ALIGNED(64);
+static struct mini_queue	   queues[MINI_BARE_QUEUE_POOL_SIZE] MINI_ALIGNED(32);
 static uint8_t			   queue_used[MINI_BARE_QUEUE_POOL_SIZE] MINI_ALIGNED(4);
 static mini_slot_t queue_pool_ctrl MINI_ALIGNED(4);
 

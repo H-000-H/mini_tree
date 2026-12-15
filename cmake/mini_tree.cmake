@@ -560,6 +560,11 @@ function(mini_tree_common_sources)
 
     if(MINI_TREE_USB)
         list(APPEND _hal "${MINI_TREE_SOURCE_DIR}/hal/usb/hal_usb.c")
+        if(MINI_TREE_USB_TINYUSB)
+            list(APPEND _hal
+                "${MINI_TREE_SOURCE_DIR}/hal/usb/hal_usb_tusb.c"
+                "${MINI_TREE_SOURCE_DIR}/hal/usb/hal_usb_tusb_desc.c")
+        endif()
     endif()
 
     set(MINI_TREE_HAL_SRCS     "${_hal}"    PARENT_SCOPE)
@@ -621,14 +626,8 @@ function(mini_tree_driver_sources OUT_VAR)
 
     # 运行时非 DTS 显式引用补齐:
     # - bare + xtask 调度器会调 vfs_tim_get_hal_dev()
-    # - CONFIG_USB 启用时 system_init.c 会调 usb_bus_task()
     if(MINI_OS_DEFINE STREQUAL "CONFIG_OS_BARE" AND MINI_TREE_XTASK)
         list(APPEND _selected "${MINI_TREE_SOURCE_DIR}/vfs/tim/vfs-tim.c")
-    endif()
-    if(MINI_TREE_USB)
-        list(APPEND _selected
-            "${MINI_TREE_SOURCE_DIR}/bus/usb/usb_bus.c"
-            "${MINI_TREE_SOURCE_DIR}/bus/usb/usb_net_cb.c")
     endif()
 
     list(REMOVE_DUPLICATES _selected)

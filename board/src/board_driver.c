@@ -364,6 +364,8 @@ mt_err_t board_driver_probe_all(void)
 					device_get_compatible(pdev));
 			int ret = probe(pdev);
 			if (ret == MINI_OK) {
+				/* 驱动探测成功(设备树 okay 且确有驱动)后才动态创建运行时锁 */
+				MINI_IGNORE_RESULT(device_lock_bind(pdev));
 				MINI_IGNORE_RESULT(device_set_status(pdev, DEVICE_STATUS_PROBED));
 				int open_ret = MINI_OK;
 				if (pdev->ops)

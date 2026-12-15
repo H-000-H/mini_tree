@@ -48,7 +48,7 @@
 
 1. 无厂商 SDK 时本仓只能做静态分析 / 空 stub 链接，不能单独验证外设。
 2. 统一接口优先级数值语义随后端变化。
-3. USB 依赖板级 `usb_tusb_port`；中间件不内嵌具体 MCU 的 TinyUSB port。
+3. USB 已移除 `bus/usb`，默认内置 TinyUSB Device 后端（`CONFIG_USB_TINYUSB`）；板级只需实现 `hal_usb` 的 4 个硬件钩子，也可关闭内置后端改用原厂栈覆盖。
 4. 默认 `board.dts` 无真实外设节点。
 
 ---

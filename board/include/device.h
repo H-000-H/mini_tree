@@ -388,6 +388,7 @@ mt_err_t device_tree_init(void) DEVICE_WARN_UNUSED_RESULT;
  * @param[in] pdev 设备对象指针
  * @return 成功返回 MINI_OK, 失败返回负数错误码
  */
+mt_err_t device_lock_bind(struct device *pdev) DEVICE_WARN_UNUSED_RESULT;
 mt_err_t device_lock(struct device *pdev) DEVICE_WARN_UNUSED_RESULT;
 /**
  * @brief 解锁设备

@@ -1,463 +1,786 @@
 /**
  * @file vfs-usb.c
  * @author H-000-H
- * @brief vfs-usb 实现
- * @note USB VFS 实现 — host + CDC/ECM/HID clients
- * @note Host: 解析 DTSI → usb_bus_host_init
- * @note Client: 注册 fops; write/read 带 xfer_mode; ioctl 切换 AUTO/POLL/DMA
+ * @brief USB Device VFS 实现 — 事件信号量阻塞同步 + 全双工读写解耦 + 多控制器/多接口支持
+ * @note  分层: VFS (本文件) -> HAL USB (hal_usb.h, 默认内置 hal_usb_tusb.c 或板级强覆盖)
  * @copyright SPDX-License-Identifier: Apache-2.0
  */
 
 #include "vfs-usb.h"
 
 #include "board_define_usb.h"
+#include "bus.h"
 #include "compiler_compat.h"
+#include "config.h"
 #include "dev_lifecycle.h"
 #include "device.h"
 #include "driver.h"
-#include "dt_config_gen.h"
+#include "hal_amp.h"
+#include "mini_backend.h"
 #include "mini_slot.h"
+#include "mini_time.h"
 #include "status.h"
 #include "system_log.h"
-#include "usb_bus.h"
-#include <string.h>
 
 /* -------------------------------------------------------------------------- */
-/* Host VFS */
+/* 1. USB 控制器节点 ("mt-usb") — 复用 bus_host_desc 做 O(1) 父子绑定与引用计数 */
 /* -------------------------------------------------------------------------- */
-/* 池大小宏见 board_define_usb.h (数量由 DTS 节点数自动生成) */
-
-struct vfs_usb_priv {
-	struct hal_usb_bus_config cfg;
-	int			  pool_idx;
+struct vfs_usb_ctrl {
+	struct bus_host_desc base; /**< 首成员: 统一父子绑定与子接口引用计数 */
+	struct hal_usb_dev   usb;  /**< HAL 控制器对象 */
 };
 
-static struct vfs_usb_priv	      usb_priv_pool[USB_VFS_PRIV_COUNT] MINI_ALIGNED(4);
-static uint8_t			      usb_priv_used[USB_VFS_PRIV_COUNT] MINI_ALIGNED(4);
-static mini_slot_t usb_priv_pool_ctrl MINI_ALIGNED(4);
-static const char *const	      host_tag = "usb_host_vfs";
+static struct vfs_usb_ctrl ctrl_items[USB_VFS_CTRL_COUNT] MINI_ALIGNED(4);
+static uint8_t		   ctrl_used[(USB_VFS_CTRL_COUNT + 7) / 8] MINI_ALIGNED(4);
+static struct bus_pool	   ctrl_pool;
+static const char *const   ctrl_tag = "vfs_usb_ctrl";
 
-/** 资源池初始化 (mini_pre_execution 阶段, 供 device 池复用) */
-mini_pre_execution(MINI_PRE_EXEC_PRIO_RES_POOL) static void vfs_usb_priv_pool_init(void)
+/* -------------------------------------------------------------------------- */
+/* 2. USB 功能类接口子节点 ("mt-usb-cdc-acm" / "mt-usb-cdc-ecm" / "mt-usb-hid") */
+/* -------------------------------------------------------------------------- */
+struct vfs_usb_client {
+	struct bus_client_desc base;	       /**< 首成员: O(1) 指向父控制器 */
+	struct file_operations ops;	       /**< VFS 操作表 */
+	enum hal_usb_class     cls;	       /**< CDC / NET / HID */
+	uint8_t		       rhport;	       /**< 所属控制器根口号 */
+	uint8_t		       itf;	       /**< 同类接口号 (来自 DTS reg=<N>) */
+	uint8_t		       tx_report_id;   /**< HID 发送默认 Report ID */
+	uint8_t		       last_rx_rep_id; /**< HID 最近一次收到的 Report ID */
+	volatile uint8_t       removing;       /**< 正在卸载标记 */
+	uint16_t	       net_mtu;	       /**< NET 最大二层帧长 (放 u8 之后, 无空洞) */
+#if !defined(CONFIG_OS_BARE)
+	mini_sem_t  *rx_sem;
+	mini_sem_t  *tx_sem;
+	mini_mutex_t *rx_lock;
+	mini_mutex_t *tx_lock;
+	uint8_t	     rx_sem_buf[MINI_SEM_STORAGE_SIZE] MINI_ALIGNED(4);
+	uint8_t	     tx_sem_buf[MINI_SEM_STORAGE_SIZE] MINI_ALIGNED(4);
+	uint8_t	     rx_lock_buf[MINI_MUTEX_STORAGE_SIZE] MINI_ALIGNED(4);
+	uint8_t	     tx_lock_buf[MINI_MUTEX_STORAGE_SIZE] MINI_ALIGNED(4);
+#endif
+};
+
+static struct vfs_usb_client client_items[USB_VFS_CLIENT_COUNT] MINI_ALIGNED(4);
+static uint8_t		     client_used[(USB_VFS_CLIENT_COUNT + 7) / 8] MINI_ALIGNED(4);
+static struct bus_pool	     client_pool;
+static const char *const     client_tag = "vfs_usb_cli";
+
+mini_pre_execution(MINI_PRE_EXEC_PRIO_RES_POOL) static void vfs_usb_pools_boot(void)
 {
-	MINI_IGNORE_RESULT(mini_slot_init(&usb_priv_pool_ctrl, usb_priv_used, USB_VFS_PRIV_COUNT));
+	bus_pool_init(&ctrl_pool, ctrl_items, ctrl_used, sizeof(ctrl_items[0]),
+		      USB_VFS_CTRL_COUNT);
+	bus_pool_init(&client_pool, client_items, client_used, sizeof(client_items[0]),
+		      USB_VFS_CLIENT_COUNT);
 }
 
-/**
- * @brief 从 device 树解析 USB 主机硬件配置 (DTSI 直投到 hal_usb_bus_config)
- * @param[in] pdev device 指针
- * @param[out] cfg 回传解析后的 USB 主机配置
- * @return 成功返回 MINI_OK, 关键属性缺失返回 MINI_ERR_INVAL
- */
-static mt_err_t vfs_usb_priv_parse_dts(struct device *pdev, struct hal_usb_bus_config *cfg)
+/* -------------------------------------------------------------------------- */
+/* 控制器 DTS 解析与生命周期                                                  */
+/* -------------------------------------------------------------------------- */
+static mt_err_t vfs_usb_ctrl_parse_dts(struct device *pdev, struct hal_usb_config *cfg)
 {
-	int usb_base = 0, rhport = 0, irqn = 0, vbus = 0, dma_en = 0;
+	int usb_base = 0, rhport = 0, irqn = 0;
+	int high_speed = 0, vbus = 0, dma_en = 0;
 	int dp_port = 0, dp_pin = 0, dp_af = 0;
 	int dm_port = 0, dm_pin = 0, dm_af = 0;
 
-	if (device_get_prop_int(pdev, "usb-base", &usb_base) != MINI_OK ||
-	    device_get_prop_int(pdev, "rhport", &rhport) != MINI_OK ||
-	    device_get_prop_int(pdev, "irqn", &irqn) != MINI_OK ||
-	    device_get_prop_int(pdev, "dp-port", &dp_port) != MINI_OK ||
-	    device_get_prop_int(pdev, "dp-pin", &dp_pin) != MINI_OK ||
-	    device_get_prop_int(pdev, "dp-af", &dp_af) != MINI_OK ||
-	    device_get_prop_int(pdev, "dm-port", &dm_port) != MINI_OK ||
-	    device_get_prop_int(pdev, "dm-pin", &dm_pin) != MINI_OK ||
-	    device_get_prop_int(pdev, "dm-af", &dm_af) != MINI_OK)
+	if (device_get_prop_int(pdev, "usb-base", &usb_base) != MINI_OK)
 		return MINI_ERR_INVAL;
 
+	/* rhport / irqn / speed / vbus / dma 与 DP/DM 引脚全部可选 (专用 USB PHY 芯片无需填假 GPIO) */
+	if (device_get_prop_int(pdev, "rhport", &rhport) != MINI_OK && pdev->node &&
+	    pdev->node->reg_count > 0 && pdev->node->regs && pdev->node->regs[0].addr) {
+		rhport = (int)pdev->node->regs[0].addr[0];
+	}
+	if (rhport < 0 || rhport >= (int)HAL_USB_MAX_RHPORTS)
+		return MINI_ERR_INVAL;
+
+	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "irqn", &irqn));
+	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "high-speed", &high_speed));
 	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "vbus-sense", &vbus));
 	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "dma-enable", &dma_en));
+	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "dp-port", &dp_port));
+	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "dp-pin", &dp_pin));
+	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "dp-af", &dp_af));
+	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "dm-port", &dm_port));
+	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "dm-pin", &dm_pin));
+	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "dm-af", &dm_af));
 
 	mini_mem_set(cfg, 0, sizeof(*cfg));
-	cfg->usb_base		= (uintptr_t)usb_base;
-	cfg->rhport		= rhport;
-	cfg->irqn		= irqn;
-	cfg->vbus_sense		= vbus;
-	cfg->dma_cfg.dma_enable = (uint32_t)(dma_en ? 1 : 0);
-	cfg->dp.port		= (uintptr_t)dp_port;
-	cfg->dp.pin		= (uint32_t)dp_pin;
-	cfg->dp.af		= (uint32_t)dp_af;
-	cfg->dm.port		= (uintptr_t)dm_port;
-	cfg->dm.pin		= (uint32_t)dm_pin;
-	cfg->dm.af		= (uint32_t)dm_af;
+	cfg->usb_base	= (uintptr_t)(uint32_t)usb_base;
+	cfg->rhport	= (uint8_t)rhport;
+	cfg->irqn	= irqn;
+	cfg->high_speed = (uint8_t)(high_speed ? 1U : 0U);
+	cfg->vbus_sense = (uint8_t)(vbus ? 1U : 0U);
+	cfg->dma_enable = (uint8_t)(dma_en ? 1U : 0U);
+	cfg->dp.port	= (uintptr_t)(uint32_t)dp_port;
+	cfg->dp.pin	= (uint32_t)dp_pin;
+	cfg->dp.af	= (uint32_t)dp_af;
+	cfg->dm.port	= (uintptr_t)(uint32_t)dm_port;
+	cfg->dm.pin	= (uint32_t)dm_pin;
+	cfg->dm.af	= (uint32_t)dm_af;
 	return MINI_OK;
 }
 
-/**
- * @brief USB 主机 device probe: 解析 DTS + 初始化总线 + 绑定私有数据
- * @param[in] pdev device 指针
- * @return 成功返回 MINI_OK, 资源不足返回 MINI_ERR_NOMEM, 失败返回负数错误码
- */
-MINI_WEAK mt_err_t vfs_usb_priv_probe(struct device *pdev)
+static mt_err_t vfs_usb_ctrl_hal_init(void *host_obj, int hw_idx, const void *cfg_ptr)
 {
-	struct vfs_usb_priv *priv;
-	int		     pool_idx, ret;
+	struct vfs_usb_ctrl	    *ctrl = (struct vfs_usb_ctrl *)host_obj;
+	const struct hal_usb_config *cfg  = (const struct hal_usb_config *)cfg_ptr;
+	mt_err_t		     ret;
+
+	MINI_UNUSED_PARAM(hw_idx);
+	ctrl->usb.cfg = *cfg;
+
+	ret = hal_usb_hw_init(&ctrl->usb, cfg);
+	if (ret != MINI_OK)
+		return ret;
+	ctrl->usb.hw_inited = 1U;
+
+	ret = hal_usb_stack_init(&ctrl->usb);
+	if (ret != MINI_OK) {
+		MINI_IGNORE_RESULT(hal_usb_hw_deinit(&ctrl->usb));
+		ctrl->usb.hw_inited = 0U;
+		return ret;
+	}
+	ctrl->usb.stack_up = 1U;
+
+	ret = hal_usb_irq_enable(&ctrl->usb);
+	if (ret != MINI_OK) {
+		MINI_IGNORE_RESULT(hal_usb_stack_deinit(&ctrl->usb));
+		MINI_IGNORE_RESULT(hal_usb_hw_deinit(&ctrl->usb));
+		ctrl->usb.stack_up  = 0U;
+		ctrl->usb.hw_inited = 0U;
+		return ret;
+	}
+	return MINI_OK;
+}
+
+static mt_err_t vfs_usb_ctrl_hal_deinit(void *host_obj)
+{
+	struct vfs_usb_ctrl *ctrl = (struct vfs_usb_ctrl *)host_obj;
+
+	MINI_IGNORE_RESULT(hal_usb_irq_disable(&ctrl->usb));
+	if (ctrl->usb.stack_up) {
+		MINI_IGNORE_RESULT(hal_usb_stack_deinit(&ctrl->usb));
+		ctrl->usb.stack_up = 0U;
+	}
+	if (ctrl->usb.hw_inited) {
+		mt_err_t ret	    = hal_usb_hw_deinit(&ctrl->usb);
+		ctrl->usb.hw_inited = 0U;
+		return ret;
+	}
+	return MINI_OK;
+}
+
+MINI_WEAK mt_err_t vfs_usb_ctrl_probe(struct device *pdev)
+{
+	struct hal_usb_config cfg;
+	struct bus_host_desc *host_desc = NULL;
+	mt_err_t	      ret;
 
 	if (!pdev)
 		return MINI_ERR_INVAL;
 
 	MINI_IGNORE_RESULT(MINI_TREE_DEVICE_MAGIC_CREATE(usb, pdev));
 
-	pool_idx = mini_slot_claim(&usb_priv_pool_ctrl);
-	if (pool_idx < 0)
-		return MINI_ERR_NOMEM;
-
-	priv = &usb_priv_pool[pool_idx];
-	mini_mem_set(priv, 0, sizeof(*priv));
-	priv->pool_idx = pool_idx;
-
-	ret = vfs_usb_priv_parse_dts(pdev, &priv->cfg);
+	ret = vfs_usb_ctrl_parse_dts(pdev, &cfg);
 	if (ret != MINI_OK)
-		goto err_pool;
+		return ret;
 
-	ret = usb_bus_host_init(pdev, &priv->cfg);
+	ret = bus_host_register(&ctrl_pool, pdev, BUS_TYPE_USB, vfs_usb_ctrl_hal_init, &cfg,
+				&host_desc);
 	if (ret != MINI_OK)
-		goto err_pool;
+		return ret;
 
-	if (device_set_priv(pdev, priv) != MINI_OK) {
-		ret = MINI_ERR_IO;
-		goto err_bus;
-	}
-
-	MT_LOG_INFO(host_tag, "probe OK: %s", device_get_name(pdev));
+	MINI_IGNORE_RESULT(device_set_priv(pdev, host_desc));
+	MT_LOG_INFO(ctrl_tag, "probe OK: %s (rhport=%u)", device_get_name(pdev),
+		    (unsigned)cfg.rhport);
 	return MINI_OK;
-
-err_bus:
-	MINI_IGNORE_RESULT(usb_bus_host_deinit(pdev));
-err_pool:
-	MINI_IGNORE_RESULT(mini_slot_release(&usb_priv_pool_ctrl, pool_idx));
-	return ret;
 }
 
-/**
- * @brief USB 主机 device remove: 排空生命周期后反初始化总线并释放池槽
- * @param[in] pdev device 指针
- * @return 成功返回 MINI_OK, 排空/反初始化失败返回负数错误码
- */
-MINI_WEAK mt_err_t vfs_usb_priv_remove(struct device *pdev)
+MINI_WEAK mt_err_t vfs_usb_ctrl_remove(struct device *pdev)
 {
-	struct vfs_usb_priv  *priv;
 	struct dev_lifecycle *lc;
-	int		      pool_idx, ret;
+	mt_err_t	      ret;
 
 	if (!pdev)
 		return MINI_ERR_INVAL;
-	priv = (struct vfs_usb_priv *)device_get_priv(pdev);
-	if (IS_ERR(priv))
-		return PTR_ERR(priv);
 	lc = device_lc(pdev);
 	if (IS_ERR(lc))
 		return PTR_ERR(lc);
 
-	pool_idx = priv->pool_idx;
 	dev_lc_remove_start(lc);
-	device_ops_unregister(pdev);
-	if (dev_lc_remove_drain(lc, MINI_WAIT_FOREVER) != MINI_OK) {
-		dev_lc_remove_finish(lc);
-		return MINI_ERR_IO;
-	}
-
-	ret = usb_bus_host_deinit(pdev);
+	ret = bus_host_unregister(&ctrl_pool, pdev, BUS_TYPE_USB, vfs_usb_ctrl_hal_deinit);
 	if (ret != MINI_OK) {
 		dev_lc_remove_finish(lc);
 		return ret;
 	}
-
-	mini_mem_set(priv, 0, sizeof(*priv));
-	MINI_IGNORE_RESULT(mini_slot_release(&usb_priv_pool_ctrl, pool_idx));
+	device_ops_unregister(pdev);
 	dev_lc_remove_finish(lc);
 	return MINI_OK;
 }
 
 /* -------------------------------------------------------------------------- */
-/* Client VFS */
+/* 事件驱动唤醒与全双工阻塞等待辅助                                           */
 /* -------------------------------------------------------------------------- */
-/* client 池宏见 board_define_usb.h */
-
-struct usb_vfs_client {
-	struct file_operations ops;
-	struct usb_bus_client *bus_cli; /**< O(1) 总线客户端句柄 */
-	enum usb_client_class  cls;
-	uint32_t	       xfer_mode; /**< USB_XFER_*; write/read 默认 AUTO */
-	int		       pool_idx;
-};
-
-static struct usb_vfs_client	    client_pool[USB_VFS_CLIENT_COUNT] MINI_ALIGNED(4);
-static uint8_t			    client_used[USB_VFS_CLIENT_COUNT] MINI_ALIGNED(4);
-static mini_slot_t client_pool_ctrl MINI_ALIGNED(4);
-static const char *const	    client_tag = "usb_client_vfs";
-
-/** 客户端池初始化 (mini_pre_execution 阶段) */
-mini_pre_execution(MINI_PRE_EXEC_PRIO_RES_POOL) static void vfs_usb_client_pool_init(void)
+static void vfs_usb_on_event(uint8_t rhport, enum hal_usb_class cls, uint8_t itf, uint32_t events,
+			     void *ctx)
 {
-	MINI_IGNORE_RESULT(mini_slot_init(&client_pool_ctrl, client_used, USB_VFS_CLIENT_COUNT));
+	MINI_UNUSED_PARAM(rhport);
+	MINI_UNUSED_PARAM(cls);
+	MINI_UNUSED_PARAM(itf);
+#if !defined(CONFIG_OS_BARE)
+	struct vfs_usb_client *cli = (struct vfs_usb_client *)ctx;
+	if (!cli)
+		return;
+
+	bool in_isr = hal_is_in_isr();
+	bool yield  = false;
+
+	if ((events & (HAL_USB_EVT_RX_READY | HAL_USB_EVT_CONN_CHG)) != 0U && cli->rx_sem) {
+		if (in_isr)
+			MINI_IGNORE_RESULT(mini_sem_post_from_isr(cli->rx_sem, &yield));
+		else
+			MINI_IGNORE_RESULT(mini_sem_post(cli->rx_sem));
+	}
+	if ((events & (HAL_USB_EVT_TX_READY | HAL_USB_EVT_CONN_CHG)) != 0U && cli->tx_sem) {
+		if (in_isr)
+			MINI_IGNORE_RESULT(mini_sem_post_from_isr(cli->tx_sem, &yield));
+		else
+			MINI_IGNORE_RESULT(mini_sem_post(cli->tx_sem));
+	}
+	if (in_isr)
+		mini_yield_from_isr(yield);
+#else
+	MINI_UNUSED_PARAM(events);
+	MINI_UNUSED_PARAM(ctx);
+#endif
 }
 
-/**
- * @brief VFS open 回调: 打开 USB 总线 (引用计数 +1)
- * @param[in] pdev device 指针
- * @param[in] arg 打开参数 (未用)
- * @return 成功返回 MINI_OK, 失败返回负数错误码
- */
-static mt_err_t usb_vfs_open(struct device *pdev, uint32_t flags)
+static bool vfs_usb_wait_step(struct device *pdev, struct vfs_usb_client *cli, bool is_rx,
+			      uint32_t start_ms, uint32_t timeout_ms)
 {
-	struct usb_vfs_client *priv;
+	if (timeout_ms == 0U || cli->removing)
+		return false;
 
-	MINI_IGNORE_RESULT(flags);
+	uint32_t wait_ms = MINI_WAIT_FOREVER;
+	if (timeout_ms != MINI_WAIT_FOREVER) {
+		uint32_t elapsed = mini_time_ms() - start_ms;
+		if (elapsed >= timeout_ms)
+			return false;
+		wait_ms = timeout_ms - elapsed;
+	}
+
+#if !defined(CONFIG_OS_BARE)
+	mini_sem_t *sem = is_rx ? cli->rx_sem : cli->tx_sem;
+	if (!sem)
+		return false;
+
+	/* 阻塞期间释放 pdev->lock 以允许另一方向全双工并发读写, 返回前重新加锁配平 board_device */
+	bool unlocked = (pdev && pdev->lock && mini_mutex_unlock(pdev->lock) == MINI_OK);
+	mt_err_t wret = mini_sem_wait(sem, wait_ms);
+	if (unlocked)
+		MINI_IGNORE_RESULT(mini_mutex_lock(pdev->lock, MINI_WAIT_FOREVER));
+	return (wret == MINI_OK) && !cli->removing;
+#else
+	MINI_UNUSED_PARAM(pdev);
+	MINI_UNUSED_PARAM(is_rx);
+	MINI_UNUSED_PARAM(wait_ms);
+	/* 裸机单栈无抢占信号量: 推进一次非阻塞协议栈钩子 (推荐裸机调用方传 timeout_ms=0) */
+	hal_usb_poll();
+	if (timeout_ms != MINI_WAIT_FOREVER && (mini_time_ms() - start_ms) >= timeout_ms)
+		return false;
+	return !cli->removing;
+#endif
+}
+
+/* -------------------------------------------------------------------------- */
+/* Client VFS 操作表 (open / close / read / write / ioctl)                    */
+/* -------------------------------------------------------------------------- */
+static mt_err_t vfs_usb_open(struct device *pdev, uint32_t flags)
+{
+	struct vfs_usb_client *cli;
+	struct dev_lifecycle  *lc;
+	mt_err_t	       first;
+
+	MINI_UNUSED_PARAM(flags);
 	if (!pdev || !pdev->ops)
 		return MINI_ERR_INVAL;
-	priv = container_of(pdev->ops, struct usb_vfs_client, ops);
-	return usb_bus_open(priv->bus_cli);
-}
 
-/**
- * @brief VFS close 回调: 关闭 USB 总线 (引用计数 -1)
- * @param[in] pdev device 指针
- * @return 成功返回 MINI_OK, 失败返回负数错误码
- */
-static mt_err_t usb_vfs_close(struct device *pdev)
-{
-	struct usb_vfs_client *priv;
+	cli = container_of(pdev->ops, struct vfs_usb_client, ops);
+	lc  = device_lc(pdev);
+	if (IS_ERR(lc))
+		return PTR_ERR(lc);
 
-	if (!pdev || !pdev->ops)
-		return MINI_ERR_INVAL;
-	priv = container_of(pdev->ops, struct usb_vfs_client, ops);
-	return usb_bus_close(priv->bus_cli);
-}
+	first = dev_lc_open_begin(lc);
+	if (first < 0)
+		return first;
 
-/**
- * @brief VFS write 回调: 按客户端类型分发 CDC/ECM/HID 写
- * @param[in] pdev device 指针
- * @param[in] buffer 发送缓冲区
- * @param[in] len 发送长度
- * @param[in] timeout_ms 超时毫秒数
- * @return 成功返回 MINI_OK, 客户端类型非法返回 MINI_ERR_INVAL
- */
-static int usb_vfs_write(struct device *pdev, const void *buffer, size_t len, uint32_t timeout_ms)
-{
-	struct usb_vfs_client *priv;
-
-	if (!pdev || !pdev->ops || !buffer)
-		return MINI_ERR_INVAL;
-	priv = container_of(pdev->ops, struct usb_vfs_client, ops);
-
-	switch (priv->cls) {
-	case USB_CLIENT_CDC:
-		return usb_bus_cdc_write(priv->bus_cli, buffer, len, timeout_ms, priv->xfer_mode);
-	case USB_CLIENT_ECM:
-		return usb_bus_ecm_write(priv->bus_cli, buffer, len, timeout_ms, priv->xfer_mode);
-	case USB_CLIENT_HID:
-		return usb_bus_hid_write(priv->bus_cli, buffer, len, timeout_ms, priv->xfer_mode);
-	default:
-		return MINI_ERR_INVAL;
+	if (first == 1) {
+		mt_err_t ret = bus_client_open_hw(&cli->base, NULL);
+		if (ret != MINI_OK) {
+			dev_lc_open_abort(lc);
+			return ret;
+		}
 	}
-}
 
-/**
- * @brief VFS read 回调: 按客户端类型分发 CDC/ECM 读 (HID 不支持读)
- * @param[in] pdev device 指针
- * @param[out] buffer 接收缓冲区
- * @param[in] len 接收长度
- * @param[in] timeout_ms 超时毫秒数
- * @return 成功返回 MINI_OK, 客户端类型非法返回 MINI_ERR_INVAL, HID 返回 MINI_ERR_NOTSUPP
- */
-static int usb_vfs_read(struct device *pdev, void *buffer, size_t len, uint32_t timeout_ms)
-{
-	struct usb_vfs_client *priv;
-
-	if (!pdev || !pdev->ops || !buffer)
-		return MINI_ERR_INVAL;
-	priv = container_of(pdev->ops, struct usb_vfs_client, ops);
-
-	switch (priv->cls) {
-	case USB_CLIENT_CDC:
-		return usb_bus_cdc_read(priv->bus_cli, buffer, len, timeout_ms, priv->xfer_mode);
-	case USB_CLIENT_ECM:
-		return usb_bus_ecm_read(priv->bus_cli, buffer, len, timeout_ms, priv->xfer_mode);
-	case USB_CLIENT_HID:
-		return MINI_ERR_NOTSUPP;
-	default:
-		return MINI_ERR_INVAL;
-	}
-}
-
-/**
- * @brief ioctl USB_SET_XFER_MODE: 设置客户端传输模式 (含 DMA 能力校验)
- * @param[in] pdev device 指针
- * @param[in] arg usb_xfer_mode_arg 参数包
- * @param[in] arg_len 参数长度
- * @return 成功返回 MINI_OK, 参数非法返回 MINI_ERR_INVAL
- */
-static mt_err_t usb_cmd_set_xfer_mode(struct device *pdev, void *arg, size_t arg_len)
-{
-	struct usb_vfs_client	       *priv;
-	const struct usb_xfer_mode_arg *ma = (const struct usb_xfer_mode_arg *)arg;
-	int				mode;
-
-	if (!pdev || !pdev->ops || !ma || arg_len < sizeof(*ma))
-		return MINI_ERR_INVAL;
-	if (ma->xfer_mode > USB_XFER_DMA)
-		return MINI_ERR_INVAL;
-
-	priv = container_of(pdev->ops, struct usb_vfs_client, ops);
-	/* 强制 DMA 时校验 host dma-enable */
-	mode = usb_bus_resolve_xfer_mode(priv->bus_cli, ma->xfer_mode);
-	if (mode < 0)
-		return mode;
-
-	priv->xfer_mode = ma->xfer_mode;
+	dev_lc_open_end(lc);
 	return MINI_OK;
 }
 
-/**
- * @brief ioctl USB_GET_XFER_MODE: 读取客户端当前传输模式
- * @param[in] pdev device 指针
- * @param[out] arg usb_xfer_mode_arg 参数包 (回传 xfer_mode)
- * @param[in] arg_len 参数长度
- * @return 成功返回 MINI_OK, 参数非法返回 MINI_ERR_INVAL
- */
-static mt_err_t usb_cmd_get_xfer_mode(struct device *pdev, void *arg, size_t arg_len)
+static mt_err_t vfs_usb_close(struct device *pdev)
 {
-	struct usb_vfs_client	 *priv;
-	struct usb_xfer_mode_arg *ma = (struct usb_xfer_mode_arg *)arg;
+	struct vfs_usb_client *cli;
+	struct dev_lifecycle  *lc;
+	mt_err_t	       last;
 
-	if (!pdev || !pdev->ops || !ma || arg_len < sizeof(*ma))
+	if (!pdev || !pdev->ops)
 		return MINI_ERR_INVAL;
-	priv	      = container_of(pdev->ops, struct usb_vfs_client, ops);
-	ma->xfer_mode = priv->xfer_mode;
+
+	cli = container_of(pdev->ops, struct vfs_usb_client, ops);
+	lc  = device_lc(pdev);
+	if (IS_ERR(lc))
+		return PTR_ERR(lc);
+
+	last = dev_lc_close_begin(lc);
+	if (last < 0)
+		return last;
+
+	if (last == 1)
+		MINI_IGNORE_RESULT(bus_client_close_hw(&cli->base, NULL));
+
+	dev_lc_close_end(lc);
 	return MINI_OK;
 }
 
-/**
- * @brief VFS ioctl 回调: 分派 USB_CMD_SET/GET_XFER_MODE
- * @param[in] pdev device 指针
- * @param[in] cmd ioctl 命令
- * @param[in] arg 命令参数
- * @param[in] arg_len 参数长度
- * @param[in] timeout_ms 超时毫秒数 (未用)
- * @return 成功返回 MINI_OK, 未知命令返回 MINI_ERR_NOTSUPP
- */
-static mt_err_t usb_vfs_ioctl(struct device *pdev, int cmd, void *arg, size_t arg_len,
+static int vfs_usb_write_cdc(struct device *pdev, struct vfs_usb_client *cli, const uint8_t *buf,
+			     size_t len, uint32_t timeout_ms)
+{
+	uint32_t start = (timeout_ms != 0U && timeout_ms != MINI_WAIT_FOREVER) ? mini_time_ms() : 0U;
+	size_t	 done  = 0U;
+
+	while (done < len) {
+		int ret = hal_usb_cdc_write(cli->rhport, cli->itf, buf + done, len - done);
+		if (ret < 0)
+			return (done > 0U) ? (int)done : ret;
+		done += (size_t)ret;
+		if (done >= len)
+			break;
+		if (!vfs_usb_wait_step(pdev, cli, false, start, timeout_ms))
+			break;
+	}
+	return (int)done;
+}
+
+static int vfs_usb_read_cdc(struct device *pdev, struct vfs_usb_client *cli, uint8_t *buf,
+			    size_t len, uint32_t timeout_ms)
+{
+	uint32_t start = (timeout_ms != 0U && timeout_ms != MINI_WAIT_FOREVER) ? mini_time_ms() : 0U;
+
+	for (;;) {
+		int ret = hal_usb_cdc_read(cli->rhport, cli->itf, buf, len);
+		if (ret != 0)
+			return ret; /* 已读到数据 (>0) 或底层错误 (<0) 立即返回, 不强等凑满 len */
+		if (!vfs_usb_wait_step(pdev, cli, true, start, timeout_ms))
+			return 0;
+	}
+}
+
+static int vfs_usb_write_net(struct device *pdev, struct vfs_usb_client *cli, const void *frame,
+			     size_t len, uint32_t timeout_ms)
+{
+	uint32_t start = (timeout_ms != 0U && timeout_ms != MINI_WAIT_FOREVER) ? mini_time_ms() : 0U;
+
+	for (;;) {
+		mt_err_t ret = hal_usb_net_send(cli->rhport, cli->itf, frame, len);
+		if (ret == MINI_OK)
+			return (int)len;
+		if (ret != MINI_ERR_AGAIN)
+			return ret;
+		if (!vfs_usb_wait_step(pdev, cli, false, start, timeout_ms))
+			return (timeout_ms == 0U) ? MINI_ERR_AGAIN : MINI_ERR_TIMEOUT;
+	}
+}
+
+static int vfs_usb_read_net(struct device *pdev, struct vfs_usb_client *cli, void *frame,
+			    size_t len, uint32_t timeout_ms)
+{
+	uint32_t start = (timeout_ms != 0U && timeout_ms != MINI_WAIT_FOREVER) ? mini_time_ms() : 0U;
+
+	for (;;) {
+		int ret = hal_usb_net_recv(cli->rhport, cli->itf, frame, len);
+		if (ret != 0)
+			return ret;
+		if (!vfs_usb_wait_step(pdev, cli, true, start, timeout_ms))
+			return 0;
+	}
+}
+
+static int vfs_usb_write_hid(struct device *pdev, struct vfs_usb_client *cli, const void *report,
+			     size_t len, uint32_t timeout_ms)
+{
+	uint32_t start = (timeout_ms != 0U && timeout_ms != MINI_WAIT_FOREVER) ? mini_time_ms() : 0U;
+
+	for (;;) {
+		mt_err_t ret = hal_usb_hid_write_report(cli->rhport, cli->itf, cli->tx_report_id,
+							report, len);
+		if (ret == MINI_OK)
+			return (int)len;
+		if (ret != MINI_ERR_AGAIN)
+			return ret;
+		if (!vfs_usb_wait_step(pdev, cli, false, start, timeout_ms))
+			return (timeout_ms == 0U) ? MINI_ERR_AGAIN : MINI_ERR_TIMEOUT;
+	}
+}
+
+static int vfs_usb_read_hid(struct device *pdev, struct vfs_usb_client *cli, void *report,
+			    size_t len, uint32_t timeout_ms)
+{
+	uint32_t start = (timeout_ms != 0U && timeout_ms != MINI_WAIT_FOREVER) ? mini_time_ms() : 0U;
+
+	for (;;) {
+		uint8_t rep_id = 0U;
+		int	ret = hal_usb_hid_read_report(cli->rhport, cli->itf, report, len, &rep_id);
+		if (ret > 0) {
+			cli->last_rx_rep_id = rep_id;
+			return ret;
+		}
+		if (ret < 0)
+			return ret;
+		if (!vfs_usb_wait_step(pdev, cli, true, start, timeout_ms))
+			return 0;
+	}
+}
+
+static int vfs_usb_write(struct device *pdev, const void *buffer, size_t len, uint32_t timeout_ms)
+{
+	struct vfs_usb_client *cli;
+	struct dev_lifecycle  *lc;
+	int		       ret;
+
+	if (!pdev || !pdev->ops || !buffer || len == 0U)
+		return MINI_ERR_INVAL;
+
+	cli = container_of(pdev->ops, struct vfs_usb_client, ops);
+	if (!cli->base.hw_open || cli->removing)
+		return MINI_ERR_NODEV;
+
+	lc = device_lc(pdev);
+	if (IS_ERR(lc) || dev_lc_io_begin(lc) != MINI_OK)
+		return MINI_ERR_NODEV;
+
+#if !defined(CONFIG_OS_BARE)
+	if (cli->tx_lock && mini_mutex_lock(cli->tx_lock, timeout_ms) != MINI_OK) {
+		dev_lc_io_end(lc);
+		return MINI_ERR_BUSY;
+	}
+#endif
+
+	switch (cli->cls) {
+	case HAL_USB_CLASS_CDC:
+		ret = vfs_usb_write_cdc(pdev, cli, (const uint8_t *)buffer, len, timeout_ms);
+		break;
+	case HAL_USB_CLASS_NET:
+		ret = vfs_usb_write_net(pdev, cli, buffer, len, timeout_ms);
+		break;
+	case HAL_USB_CLASS_HID:
+		ret = vfs_usb_write_hid(pdev, cli, buffer, len, timeout_ms);
+		break;
+	default:
+		ret = MINI_ERR_INVAL;
+		break;
+	}
+
+#if !defined(CONFIG_OS_BARE)
+	if (cli->tx_lock)
+		MINI_IGNORE_RESULT(mini_mutex_unlock(cli->tx_lock));
+#endif
+	dev_lc_io_end(lc);
+	return ret;
+}
+
+static int vfs_usb_read(struct device *pdev, void *buffer, size_t len, uint32_t timeout_ms)
+{
+	struct vfs_usb_client *cli;
+	struct dev_lifecycle  *lc;
+	int		       ret;
+
+	if (!pdev || !pdev->ops || !buffer || len == 0U)
+		return MINI_ERR_INVAL;
+
+	cli = container_of(pdev->ops, struct vfs_usb_client, ops);
+	if (!cli->base.hw_open || cli->removing)
+		return MINI_ERR_NODEV;
+
+	lc = device_lc(pdev);
+	if (IS_ERR(lc) || dev_lc_io_begin(lc) != MINI_OK)
+		return MINI_ERR_NODEV;
+
+#if !defined(CONFIG_OS_BARE)
+	if (cli->rx_lock && mini_mutex_lock(cli->rx_lock, timeout_ms) != MINI_OK) {
+		dev_lc_io_end(lc);
+		return MINI_ERR_BUSY;
+	}
+#endif
+
+	switch (cli->cls) {
+	case HAL_USB_CLASS_CDC:
+		ret = vfs_usb_read_cdc(pdev, cli, (uint8_t *)buffer, len, timeout_ms);
+		break;
+	case HAL_USB_CLASS_NET:
+		ret = vfs_usb_read_net(pdev, cli, buffer, len, timeout_ms);
+		break;
+	case HAL_USB_CLASS_HID:
+		ret = vfs_usb_read_hid(pdev, cli, buffer, len, timeout_ms);
+		break;
+	default:
+		ret = MINI_ERR_INVAL;
+		break;
+	}
+
+#if !defined(CONFIG_OS_BARE)
+	if (cli->rx_lock)
+		MINI_IGNORE_RESULT(mini_mutex_unlock(cli->rx_lock));
+#endif
+	dev_lc_io_end(lc);
+	return ret;
+}
+
+static mt_err_t vfs_usb_ioctl(struct device *pdev, int cmd, void *arg, size_t arg_len,
 			      uint32_t timeout_ms)
 {
-	MINI_IGNORE_RESULT(timeout_ms);
-	if (cmd == USB_CMD_SET_XFER_MODE)
-		return usb_cmd_set_xfer_mode(pdev, arg, arg_len);
-	if (cmd == USB_CMD_GET_XFER_MODE)
-		return usb_cmd_get_xfer_mode(pdev, arg, arg_len);
-	return MINI_ERR_NOTSUPP;
+	struct vfs_usb_client *cli;
+
+	MINI_UNUSED_PARAM(timeout_ms);
+	if (!pdev || !pdev->ops || !arg)
+		return MINI_ERR_INVAL;
+
+	cli = container_of(pdev->ops, struct vfs_usb_client, ops);
+
+	switch (cmd) {
+	case USB_CMD_GET_STATUS: {
+		if (arg_len < sizeof(struct vfs_usb_status))
+			return MINI_ERR_INVAL;
+		struct vfs_usb_status *st = (struct vfs_usb_status *)arg;
+		st->rhport		  = cli->rhport;
+		st->itf			  = cli->itf;
+		st->mounted		  = hal_usb_is_ready(cli->rhport) ? 1U : 0U;
+		if (cli->cls == HAL_USB_CLASS_CDC)
+			st->connected = hal_usb_cdc_is_connected(cli->rhport, cli->itf) ? 1U : 0U;
+		else if (cli->cls == HAL_USB_CLASS_NET)
+			st->connected = hal_usb_net_is_link_up(cli->rhport, cli->itf) ? 1U : 0U;
+		else if (cli->cls == HAL_USB_CLASS_HID)
+			st->connected = hal_usb_hid_is_ready(cli->rhport, cli->itf) ? 1U : 0U;
+		else
+			st->connected = 0U;
+		return MINI_OK;
+	}
+	case USB_CMD_GET_MAC:
+		if (cli->cls != HAL_USB_CLASS_NET || arg_len < HAL_USB_MAC_LEN)
+			return MINI_ERR_INVAL;
+		return hal_usb_net_get_mac(cli->rhport, cli->itf, (uint8_t *)arg);
+	case USB_CMD_GET_MTU:
+		if (cli->cls != HAL_USB_CLASS_NET || arg_len < sizeof(uint16_t))
+			return MINI_ERR_INVAL;
+		*(uint16_t *)arg = cli->net_mtu ? cli->net_mtu
+						: hal_usb_net_get_mtu(cli->rhport, cli->itf);
+		return MINI_OK;
+	case USB_CMD_SET_REPORT_ID:
+		if (cli->cls != HAL_USB_CLASS_HID || arg_len < sizeof(uint8_t))
+			return MINI_ERR_INVAL;
+		cli->tx_report_id = *(const uint8_t *)arg;
+		return MINI_OK;
+	case USB_CMD_GET_REPORT_ID:
+		if (cli->cls != HAL_USB_CLASS_HID || arg_len < sizeof(uint8_t))
+			return MINI_ERR_INVAL;
+		*(uint8_t *)arg = cli->last_rx_rep_id ? cli->last_rx_rep_id : cli->tx_report_id;
+		return MINI_OK;
+	default:
+		return MINI_ERR_NOTSUPP;
+	}
 }
 
-static const struct file_operations usb_fops_template = {
-	.open  = usb_vfs_open,
-	.close = usb_vfs_close,
-	.write = usb_vfs_write,
-	.read  = usb_vfs_read,
-	.ioctl = usb_vfs_ioctl,
+static const struct file_operations usb_client_fops = {
+	.open  = vfs_usb_open,
+	.close = vfs_usb_close,
+	.write = vfs_usb_write,
+	.read  = vfs_usb_read,
+	.ioctl = vfs_usb_ioctl,
 };
 
-/**
- * @brief 注册指定 USB 客户端类 (CDC/ECM/HID): 申请池槽 + 绑定 bus client
- * @param[in] pdev device 指针
- * @param[in] cls 客户端类 (USB_CLIENT_*)
- * @return 成功返回 MINI_OK, 资源不足返回 MINI_ERR_NOMEM, 失败返回负数错误码
- */
-static mt_err_t usb_vfs_client_probe_cls(struct device *pdev, enum usb_client_class cls)
+/* -------------------------------------------------------------------------- */
+/* Client probe / remove                                                      */
+/* -------------------------------------------------------------------------- */
+static uint8_t vfs_usb_parse_itf(const struct device *pdev)
 {
-	struct usb_vfs_client *priv;
-	struct usb_bus_client *bus_cli;
-	int		       pool_idx, ret;
+	int itf = 0;
+
+	if (device_get_prop_int(pdev, "itf", &itf) == MINI_OK && itf >= 0)
+		return (uint8_t)itf;
+	if (pdev->node && pdev->node->reg_count > 0 && pdev->node->regs &&
+	    pdev->node->regs[0].addr) {
+		return (uint8_t)pdev->node->regs[0].addr[0];
+	}
+	return 0U;
+}
+
+static mt_err_t vfs_usb_client_probe_cls(struct device *pdev, enum hal_usb_class cls)
+{
+	struct vfs_usb_client *cli = NULL;
+	struct vfs_usb_ctrl   *ctrl;
+	uint8_t		       itf;
+	mt_err_t	       ret;
 
 	if (!pdev)
 		return MINI_ERR_INVAL;
 
+	itf = vfs_usb_parse_itf(pdev);
+	if (itf >= HAL_USB_MAX_ITF_PER_CLASS)
+		return MINI_ERR_INVAL;
+
 	MINI_IGNORE_RESULT(MINI_TREE_DEVICE_MAGIC_CREATE(usb, pdev));
 
-	pool_idx = mini_slot_claim(&client_pool_ctrl);
-	if (pool_idx < 0)
-		return MINI_ERR_NOMEM;
-
-	priv = &client_pool[pool_idx];
-	mini_mem_set(priv, 0, sizeof(*priv));
-	priv->pool_idx	= pool_idx;
-	priv->cls	= cls;
-	priv->xfer_mode = USB_XFER_AUTO; /* write/read 默认 AUTO */
-	priv->ops	= usb_fops_template;
-
-	ret = usb_bus_client_register(pdev, cls, &bus_cli);
+	ret = bus_client_register(&client_pool, pdev, BUS_TYPE_USB,
+				  (struct bus_client_desc **)&cli);
 	if (ret != MINI_OK)
-		goto err_pool;
+		return ret;
 
-	priv->bus_cli = bus_cli;
-	pdev->ops     = &priv->ops;
-	if (device_set_priv(pdev, priv) != MINI_OK) {
-		usb_bus_client_unregister(priv->bus_cli);
-		ret = MINI_ERR_IO;
-		goto err_pool;
+	ctrl	      = (struct vfs_usb_ctrl *)cli->base.host;
+	cli->cls      = cls;
+	cli->rhport   = ctrl->usb.cfg.rhport;
+	cli->itf      = itf;
+	cli->removing = 0U;
+	cli->ops      = usb_client_fops;
+
+	if (cls == HAL_USB_CLASS_HID) {
+		int rep_id = 0;
+		if (device_get_prop_int(pdev, "report-id", &rep_id) == MINI_OK && rep_id >= 0 &&
+		    rep_id <= 255)
+			cli->tx_report_id = (uint8_t)rep_id;
+	} else if (cls == HAL_USB_CLASS_NET) {
+		int mtu_val = (int)hal_usb_net_get_mtu(cli->rhport, cli->itf);
+		MINI_IGNORE_RESULT(device_get_prop_int(pdev, "mtu", &mtu_val));
+		if (mtu_val <= 64 || mtu_val > 2048) {
+			ret = MINI_ERR_INVAL;
+			goto err_unreg;
+		}
+		cli->net_mtu = (uint16_t)mtu_val;
+
+		int mac_elems[HAL_USB_MAC_LEN];
+		if (device_get_prop_int_array(pdev, "mac-addr", mac_elems, (int)HAL_USB_MAC_LEN) ==
+		    (int)HAL_USB_MAC_LEN) {
+			uint8_t mac[HAL_USB_MAC_LEN];
+			for (size_t i = 0U; i < HAL_USB_MAC_LEN; i++)
+				mac[i] = (uint8_t)mac_elems[i];
+			MINI_IGNORE_RESULT(hal_usb_net_set_mac(cli->rhport, cli->itf, mac));
+		}
 	}
 
-	MT_LOG_INFO(client_tag, "probe OK: %s cls=%d", device_get_name(pdev), (int)cls);
+#if !defined(CONFIG_OS_BARE)
+	if (mini_sem_create_binary_static(&cli->rx_sem, cli->rx_sem_buf, sizeof(cli->rx_sem_buf)) !=
+		    MINI_OK ||
+	    mini_sem_create_binary_static(&cli->tx_sem, cli->tx_sem_buf, sizeof(cli->tx_sem_buf)) !=
+		    MINI_OK ||
+	    mini_mutex_create_static(&cli->rx_lock, cli->rx_lock_buf, sizeof(cli->rx_lock_buf)) !=
+		    MINI_OK ||
+	    mini_mutex_create_static(&cli->tx_lock, cli->tx_lock_buf, sizeof(cli->tx_lock_buf)) !=
+		    MINI_OK) {
+		ret = MINI_ERR_NOMEM;
+		goto err_sync;
+	}
+#endif
+
+	ret = hal_usb_register_event_cb(cli->rhport, cli->cls, cli->itf, vfs_usb_on_event, cli);
+	if (ret != MINI_OK)
+		goto err_sync;
+
+	pdev->ops = &cli->ops;
+	if (device_set_priv(pdev, cli) != MINI_OK) {
+		MINI_IGNORE_RESULT(
+			hal_usb_register_event_cb(cli->rhport, cli->cls, cli->itf, NULL, NULL));
+		pdev->ops = NULL;
+		ret	  = MINI_ERR_IO;
+		goto err_sync;
+	}
+
+	MT_LOG_INFO(client_tag, "probe OK: %s cls=%d rhport=%u itf=%u", device_get_name(pdev),
+		    (int)cls, (unsigned)cli->rhport, (unsigned)cli->itf);
 	return MINI_OK;
 
-err_pool:
-	pdev->ops = NULL;
-	dev_lc_reset(device_lc(pdev));
-	MINI_IGNORE_RESULT(mini_slot_release(&client_pool_ctrl, pool_idx));
+err_sync:
+#if !defined(CONFIG_OS_BARE)
+	if (cli->tx_lock)
+		mini_mutex_destroy(cli->tx_lock);
+	if (cli->rx_lock)
+		mini_mutex_destroy(cli->rx_lock);
+	if (cli->tx_sem)
+		mini_sem_destroy(cli->tx_sem);
+	if (cli->rx_sem)
+		mini_sem_destroy(cli->rx_sem);
+#endif
+err_unreg:
+	bus_client_unregister(&client_pool, &cli->base, NULL);
 	return ret;
 }
 
-/**
- * @brief USB 客户端 device remove: 注销 bus client + 排空生命周期 + 释放池槽
- * @param[in] pdev device 指针
- * @return 成功返回 MINI_OK, 排空失败返回负数错误码
- */
-MINI_WEAK mt_err_t usb_vfs_client_remove(struct device *pdev)
+MINI_WEAK mt_err_t vfs_usb_client_remove(struct device *pdev)
 {
-	struct usb_vfs_client *priv;
+	struct vfs_usb_client *cli;
 	struct dev_lifecycle  *lc;
-	int		       pool_idx;
 
 	if (!pdev || !pdev->ops)
 		return MINI_ERR_INVAL;
 
-	priv = container_of(pdev->ops, struct usb_vfs_client, ops);
-	lc   = device_lc(pdev);
+	cli = container_of(pdev->ops, struct vfs_usb_client, ops);
+	lc  = device_lc(pdev);
 	if (IS_ERR(lc))
 		return PTR_ERR(lc);
 
-	pool_idx = priv->pool_idx;
+	cli->removing = 1U;
 	dev_lc_remove_start(lc);
+#if !defined(CONFIG_OS_BARE)
+	if (cli->rx_sem)
+		MINI_IGNORE_RESULT(mini_sem_post(cli->rx_sem));
+	if (cli->tx_sem)
+		MINI_IGNORE_RESULT(mini_sem_post(cli->tx_sem));
+#endif
 	device_ops_unregister(pdev);
 	if (dev_lc_remove_drain(lc, MINI_WAIT_FOREVER) != MINI_OK) {
 		dev_lc_remove_finish(lc);
 		return MINI_ERR_IO;
 	}
 
-	usb_bus_client_unregister(priv->bus_cli);
-	mini_mem_set(priv, 0, sizeof(*priv));
-	MINI_IGNORE_RESULT(mini_slot_release(&client_pool_ctrl, pool_idx));
+	MINI_IGNORE_RESULT(hal_usb_register_event_cb(cli->rhport, cli->cls, cli->itf, NULL, NULL));
+#if !defined(CONFIG_OS_BARE)
+	if (cli->tx_lock)
+		mini_mutex_destroy(cli->tx_lock);
+	if (cli->rx_lock)
+		mini_mutex_destroy(cli->rx_lock);
+	if (cli->tx_sem)
+		mini_sem_destroy(cli->tx_sem);
+	if (cli->rx_sem)
+		mini_sem_destroy(cli->rx_sem);
+#endif
+	bus_client_unregister(&client_pool, &cli->base, NULL);
 	dev_lc_remove_finish(lc);
 	return MINI_OK;
 }
 
-/** CDC ACM 客户端 probe (DRIVER_REGISTER) */
-MINI_WEAK mt_err_t usb_cdc_probe(struct device *pdev)
+MINI_WEAK mt_err_t vfs_usb_cdc_probe(struct device *pdev)
 {
-	return usb_vfs_client_probe_cls(pdev, USB_CLIENT_CDC);
-}
-/** CDC-ECM 客户端 probe (DRIVER_REGISTER) */
-MINI_WEAK mt_err_t usb_ecm_probe(struct device *pdev)
-{
-	return usb_vfs_client_probe_cls(pdev, USB_CLIENT_ECM);
-}
-/** HID 客户端 probe (DRIVER_REGISTER) */
-MINI_WEAK mt_err_t usb_hid_probe(struct device *pdev)
-{
-	return usb_vfs_client_probe_cls(pdev, USB_CLIENT_HID);
+	return vfs_usb_client_probe_cls(pdev, HAL_USB_CLASS_CDC);
 }
 
-DRIVER_REGISTER_WEAK(usb_otg_host, "mt-usb-otg-host", vfs_usb_priv_probe, vfs_usb_priv_remove)
-DRIVER_REGISTER_WEAK(usb_cdc_acm, "mt-usb-cdc-acm", usb_cdc_probe, usb_vfs_client_remove)
-DRIVER_REGISTER_WEAK(usb_cdc_ecm, "mt-usb-cdc-ecm", usb_ecm_probe, usb_vfs_client_remove)
-DRIVER_REGISTER_WEAK(usb_hid, "mt-usb-hid", usb_hid_probe, usb_vfs_client_remove)
+MINI_WEAK mt_err_t vfs_usb_ecm_probe(struct device *pdev)
+{
+	return vfs_usb_client_probe_cls(pdev, HAL_USB_CLASS_NET);
+}
+
+MINI_WEAK mt_err_t vfs_usb_hid_probe(struct device *pdev)
+{
+	return vfs_usb_client_probe_cls(pdev, HAL_USB_CLASS_HID);
+}
+
+DRIVER_REGISTER_WEAK(vfs_usb_ctrl, "mt-usb", vfs_usb_ctrl_probe, vfs_usb_ctrl_remove)
+DRIVER_REGISTER_WEAK(vfs_usb_cdc_acm, "mt-usb-cdc-acm", vfs_usb_cdc_probe, vfs_usb_client_remove)
+DRIVER_REGISTER_WEAK(vfs_usb_cdc_ecm, "mt-usb-cdc-ecm", vfs_usb_ecm_probe, vfs_usb_client_remove)
+DRIVER_REGISTER_WEAK(vfs_usb_hid, "mt-usb-hid", vfs_usb_hid_probe, vfs_usb_client_remove)

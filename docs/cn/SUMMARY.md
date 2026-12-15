@@ -37,7 +37,7 @@
 | `device_tree_porting.md` | **设备树移植大长文（集中版，含完整示例代码）**：dtc-lite 流水线、节点模板、板级 DTS、生成物详解、驱动对接、CMake 注入（`mini_tree_register(DTS/DTSI/LIB ...)` / `MINI_TREE_BOARD_PORT`）、验证、排坑。实际移植通常只需改 DTS + HAL | **P0** | [cn](device_tree_porting.md) |
 | `driver_guide.md` | DTS 布局、`dtc-lite` 流水线、`DRIVER_REGISTER`、compatible 属性、`board_*` 运行期 API、remove 生命周期 | **P0** | [cn](driver_guide.md) |
 | `peripherals.md` | 外设 compatible / ioctl 一览 | P1 | [cn](peripherals.md) |
-| `usb_tusb_port.md` | TinyUSB 板级契约（`usb_tusb_port`） | P1（USB） | [cn](usb_tusb_port.md) |
+| `usb_tusb_port.md` | USB Device 子系统与板级移植（内置 TinyUSB 后端 / `hal_usb` 契约） | P1（USB） | [cn](usb_tusb_port.md) |
 | `amp.md` | 双核 AMP（异构多核） | P2 | [cn](amp.md) |
 | `lib/mini-os/docs/mini-os.md` | mini-os 自研内核：调度器/时间轮/PI/堆/port/三层配置/集成接线/内存实测（**文档为英文，随内核存放**）| P1 | [en](../../lib/mini-os/docs/mini-os.md) |
 | `backend_switching.md` | OS 后端切换（`LIB freertos` / `rt-thread` / `rt-nano` / `mini-os`；不注册即裸机；优先级语义随后端变化） | P1 | [cn](backend_switching.md) |

@@ -1,5 +1,59 @@
 ## [Unreleased] / 未发布
 
+### 结构体排布优化 + 内存占用文档重写
+
+- **SPSC FIFO 句柄去除强制 cache-line 对齐**：`algorithm/buffer/buffer.h` 中 `fifo_spsc` 192→12 B、`fifo_uni_spsc` 192→16 B、`double_buffer_spsc`/`dual_buffer_spsc` 约 192/320→16/24 B；`BUFF_SPSC_CACHE_ALIGN` 默认 0（自然对齐），多核伪共享场景可用 `-DBUFF_SPSC_CACHE_ALIGN=64` 恢复原布局。
+- **锁/信号量静态存储按后端实测值收紧**：`MINI_MUTEX_STORAGE_SIZE` bare 12 / mini-os 64 / RT-Thread 56 / FreeRTOS 80，`MINI_SEM_STORAGE_SIZE` bare 16 / mini-os 48 / RT-Thread 44 / FreeRTOS 76；`vfs_usb_client`、`event_bus`、`wq_ctrl`、`device_lock_storage` 等内嵌缓冲同步缩小（测试板 21 槽设备锁 FreeRTOS 2016→1680 B、RT-Thread 1344→1176 B）。
+- **大结构体字段重排**：`hal_adc_private_cfg` 1792→1568 B、`vfs_dac_priv` 1536→1248 B、`hal_uart_bus_host` 2496→2252 B、`uart_bus_host` 2560→2272 B、`vfs_usb_client` FreeRTOS 460→384 B、裸机 `mini_queue` 2304→2080 B。
+- **重写 `docs/{cn,en}/memory_footprint.md`**：更新默认裁剪项、锁尺寸表、结构体优化明细与测试固件 BSS 组成说明（测试夹具/静态堆占大头，真实项目按模板仅 17 个宏）。
+
+### Kconfig 统一收口 + 可选功能默认关闭
+
+- **配置项统一写入 `Kconfig.mini_tree`**：原 `Kconfig.local` 中的 10 个网络扩展符号（`LWIP_ALTCP` / `LWIP_ALTCP_TLS` / `LWIP_ALTCP_TLS_MBEDTLS`、`TLS_CONTENT_LEN`、`TLS_HANDSHAKE_TIMEOUT_MS`、`NET_HTTP_USE_COREHTTP`、`NET_MQTTS_USE_COREMQTT`、`MQTT_BROKER_MAX_SUBSCRIPTIONS` / `MQTT_BROKER_MAX_TOPIC_LEN` / `MQTT_BROKER_KEEPALIVE_FACTOR`）并入主 Kconfig 的 `if LWIP` 段，删除 `Kconfig.local`；`Kconfig.non_esp` / `Kconfig.projbuild` 继续只作入口 source 同一份 `Kconfig.mini_tree`。
+- **可选开关默认全部关闭**（按需显式 `=y` 才编入）：
+  - lwIP：`LWIP_NETCONN`、`LWIP_SOCKET`、`LWIP_DHCP`、`LWIP_DNS`、`IP_REASSEMBLY`、`IP_FRAG`、`LWIP_NETIF_STATUS_CALLBACK`、`LWIP_NETIF_LINK_CALLBACK` 默认 `n`（保留 TCP/UDP/ARP/IPv4/ICMP/校验和等核心）；`LWIP_NETCONN_RECVTIMEO` / `LWIP_SO_*` 等随之默认关闭。
+  - USB：`USB_NET` 默认 `n`（只开 CDC/HID 不再带 ECM/RNDIS 描述符与网卡节点）。
+  - 网络扩展：`LWIP_ALTCP` / `LWIP_ALTCP_TLS` / `LWIP_ALTCP_TLS_MBEDTLS` / `NET_HTTP_USE_COREHTTP` / `NET_MQTTS_USE_COREMQTT` 默认 `n`；`net/local.cmake` 的 MQTTS 编入门控补齐 `CONFIG_NET_MQTTS_USE_COREMQTT`。
+  - 同步清理测试配置与根 `.config` 中固化的旧 `=y` 行。
+- 9 个后端重建全量回归通过：bare 931 / bare-preempt 885 / freertos 881 / mini_os 880 / rtthread 881 / net 962 / net-mini_os 911 / net-freertos 912 / net-rtthread 912，均 0 fail。
+
+### Kconfig 清理：lwIP 依赖、本地重复定义、USB 数量约束与死选项
+
+- **lwIP 菜单补齐开关包裹**：`Kconfig.mini_tree` 的 lwIP 菜单下所有子选项用 `if LWIP ... endif` 包裹（`LWIP` 自身在 if 之前，避免自依赖）。修复前关闭 `CONFIG_LWIP` 时，模板 bare 配置仍生成 60+ 个 `CONFIG_LWIP_*` / `CONFIG_TCP_*` 宏且 menuconfig 永远可见；修复后模板 bare 生成宏 97 → 17，非网络 test 配置同步移除全部 lwIP 残留项。
+- **`Kconfig.local` 去重**：删除与主 Kconfig 重复定义的 7 个符号（`TLS_CLIENT_{RX,TX}_BUFFER_SIZE`、`HTTP_{REQUEST,RESPONSE}_BUFFER_SIZE`、`HTTPS_{REQUEST,RESPONSE}_BUFFER_SIZE`、`MQTT_BROKER_PACKET_BUFFER_SIZE`），只保留 10 个独有扩展项。
+- **`SYS_LOG_USE_ESP` 增加 `depends on PLATFORM_ESP32`**；`USB_CDC_COUNT` / `USB_HID_COUNT` 范围由 `1..4` 收紧为 `1..2`（描述符只组装到 2 个实例）；删除全仓无引用的死选项 `HARD_PRIORITY`。
+- 修正 `docs/{cn,en}/memory_footprint.md`、`docs/{cn,en}/net.md` 中与 Kconfig 默认值不符的描述（`SYSTEM_WDT` 默认关、`OS_BARE_QUEUE_BUF_SZ` 2048、`EVENT_BUS`/`VIRQ`、`NET_MQTT_USE_COREMQTT` 默认 n）。
+
+
+### 内存默认裁剪：锁池按需编入 + EventBus/下半部默认关闭
+
+- **锁池不再按 Kconfig 盲目静态分配**：`CONFIG_OS_MUTEX_POOL_SIZE` / `CONFIG_OS_SEM_POOL_SIZE` 范围改为 `0..256`，默认 `0`；仅当 `LWIP && !SYS`（lwIP NO_SYS=0 的 RTOS 网络构建）时默认 `8` / `4`（lwIP 内核 2 + 每个 tcp_client 1）。容量为 0 时 FreeRTOS / mini-os / RT-Thread 后端的 `mutex_pool` / `sem_pool` 整块不编入，`mini_mutex_create` / `mini_sem_create_binary` 返回 `MINI_ERR_NOMEM`（需调用方自备静态存储）。
+  - 实测量级：非网络 RTOS 构建省 1.5–2.2 KiB BSS（FreeRTOS 1920+304 B、mini-os 1536+192 B、RT-Thread 1344+176 B）；`net-*` 构建锁池从 24 槽缩到 8 槽再省 0.9–1.3 KiB。
+  - 同步清理 `test/board/config/*.config` 与 CH32V307VCT 工程里写死的 `24/4`。
+- **设备运行时锁改为紧凑按需分配（不再固定 128 B × DEV_ID_COUNT）**：
+  - `core/include/mini_backend.h`：`MINI_MUTEX_STORAGE_SIZE` / `MINI_SEM_STORAGE_SIZE` 按后端实际内核对象取值（BARE 16 / MINI_OS 64 / RTTHREAD 64 / FREERTOS 96；信号量 16 / 48 / 48 / 96，各后端 `_Static_assert` 兜底），同步缩小 EventBus / USB VFS / TinyUSB OSAL 的静态缓冲。
+  - `tools/dts/dtc_lite/generator.py`：生成 `BOARD_DEV_LOCK_COUNT` 与 `board_dev_lock_slot(id)`，只为设备树 `status != disabled`、非 `direct` 且绑定真实驱动的节点分配锁槽（平台容器/根节点/无驱动节点不再占槽）。
+  - `board/src/board_device.c` / `board_driver.c`：`device_tree_init` 不再给所有设备预建互斥锁；改为驱动 probe 成功的单线程阶段调用 `device_lock_bind()` 动态创建（幂等），运行期 VFS 入口继续走 `device_lock()` 保护资源与优先级，语义不变。
+  - 测试板 22 节点（21 个驱动节点）实测 `device_lock_storage`：bare 2816→336 B、mini-os/RT-Thread 2816→1344 B、FreeRTOS 2816→2016 B；未 probe 的平台节点无内核锁对象。
+- **EventBus / 下半部（BH_WORK_QUEUE）在新项目默认关闭**：`cmake/esp_idf.cmake` 不再采用"未写 is not set 就默认 ON"，改为与 Kconfig 默认一致——`SYSTEM` 默认开，`EVENT_BUS` / `BH_WORK_QUEUE` / `USB` 只有显式 `CONFIG_X=y` 才开启；`bh/work_queue.c` 仅在 `CONFIG_BH_WORK_QUEUE=y` 时编入（此前 ESP-IDF 路径无条件编译，静态 `s_wq` 白占 RAM）。sdkconfig 镜像正则补充 `BH_WORK_QUEUE` / `USB_TINYUSB`；`porting/template`、`ide/stubs/config.h` 同步为默认关闭。
+
+
+### USB Device 子系统重构（内置 TinyUSB 后端 / 移除 bus/usb）
+
+- **删除 `bus/usb`**（`usb_bus.c/h`、`usb_net_cb.c`、`usb_tusb_port.h`）：USB 不再经总线层，改为 `vfs/usb` 直接驱动 `hal/usb`；`system_init` 不再调用 `usb_bus_task()`。
+- **`hal/usb/hal_usb.{h,c}` 重定义为设备 HAL 契约**：板级只实现 4 个硬件钩子（`hal_usb_hw_init/deinit`、`hal_usb_irq_enable/disable`）并在 USB ISR 调用 `hal_usb_irq_handler(rhport)`；协议栈生命周期与 CDC-ACM / ECM-RNDIS-NCM / HID 非阻塞数据面提供 weak 实现。
+- **内置 TinyUSB Device 后端**（`hal/usb/hal_usb_tusb.c`、`hal_usb_tusb_desc.c`、`board/include/tusb_os_custom.h`、`tusb_compat/`）：默认复合设备（双 CDC + HID + ECM/RNDIS/NCM），RTOS 下由专用 `usb_daemon` 线程事件驱动（零轮询），裸机走 `hal_usb_poll()`；`CONFIG_USB_TINYUSB=n` 可完全关闭，改由原厂库/CherryUSB 覆盖。
+- **Kconfig**：移除 `USB_TUSB_OS_*` 与各 OS 的 `select`；新增 `CONFIG_USB_TINYUSB`（默认 y）、`USB_TUSB_MCU`、`USB_TUSB_DCD_SRC`、`USB_TUSB_DEBUG`、`USB_DAEMON_STACK_SIZE` / `PRIO`，以及 CDC/HID/NET（RNDIS/NCM/MTU/队列深度/MAC）类配置。
+- **`vfs/usb/vfs-usb.{h,c}` 重写**：控制器节点 `mt-usb` + 功能类接口 `mt-usb-cdc-acm` / `mt-usb-cdc-ecm` / `mt-usb-hid`（`board/dtsi/vfs/vfs-usb.dtsi` 模板），事件回调 + 信号量阻塞同步，`USB_CMD_GET_STATUS/GET_MAC/GET_MTU/SET_REPORT_ID/GET_REPORT_ID` ioctl；`board_define_usb.h` 更新属性宏。
+- **`net/port/usb/usbethif.{h,c}` 重写**：改为经 VFS 虚拟网卡拉帧 / `usb_ethif_poll()`，修复链式 `pbuf` 的 `linkoutput` 发送；MAC 取设备树 `mac-addr`。
+- **测试与文档**：`test/board/src/hal_usb_virtual.c` 虚拟 USB HAL 让 Renode 用例覆盖双 CDC / HID / 虚拟网卡 / `usbethif` ARP 与链式 pbuf（VFS 09、net-api 18）；四套 USB 编译配置校验通过；更新 `test/TEST.md` 与 USB 相关文档（`docs/{cn,en}/usb_tusb_port.md` 等）。
+
+### 修复 RT-Thread 节拍不递增（`rt_thread_mdelay` 永久卡死）
+
+- **根因**：`mini_backend_rtthread.c` 与 `arch/arm/cortex-m/arch_tick.c` 都定义了 `MINI_WEAK SysTick_Handler`；链接器先拉入 `arch_tick.o` 时选中其空桩（`arch_tick_irq_handler` 为空），RT-Thread 的 `rt_tick_increase()` 从未执行，Phase 12 的 `rt_thread_mdelay()` 等不到超时。
+- **修复**：RT-Thread 后端的 `SysTick_Handler` 改为强符号（tick 语义归后端所有，压过裸机 `arch_tick.c` 弱默认兜底）。`rtthread` 881 / 0、`net-rtthread` 912 / 0 全部通过。
+
+
 ### 移除 GCC poison 机制 / Remove GCC poison
 
 - **删除 libc 毒化层**：移除 `core/include/compiler_compat_poison.h`（`malloc` / `printf` / `str*` / `mem*` 及 C++ `new`/`delete`/异常），同步清掉 47 处 include、`ALLOW_HEAP_ALLOC` / `ALLOW_STDIO_OUTPUT` 豁免与 `test/host/run.sh` 的对应宏。

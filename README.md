@@ -17,7 +17,8 @@
   - Weak driver registration (`DRIVER_REGISTER_WEAK`) allows upper-layer boards to override or rename drivers without modifying in-tree VFS sources.
 - **Unified Bus Lifecycle (`board/src/bus.c`, `bus/*`)**:
   - Shared host/client pool, parent-child bus type checks, idempotent pointer registration, exclusive/shared hardware refcounting, and critical-section-protected async bridges.
-  - Protocol buses (`spi`, `i2c`, `uart`, `can`, `i2s`, `usb`) expose O(1) typed `struct xxx_bus_client *` handles with no virtual-function table overhead.
+  - Protocol buses (`spi`, `i2c`, `uart`, `can`, `i2s`) expose O(1) typed `struct xxx_bus_client *` handles with no virtual-function table overhead.
+- **USB Device Subsystem (`hal/usb/`, `vfs/usb/`)**: the built-in TinyUSB Device backend (`CONFIG_USB_TINYUSB`, default on) exposes CDC-ACM / HID / CDC-ECM-RNDIS-NCM through the VFS (`mt-usb`, `mt-usb-cdc-acm`, `mt-usb-cdc-ecm`, `mt-usb-hid`). A board only implements the 4 hardware hooks in `hal_usb.c` and calls `hal_usb_irq_handler()` from its USB ISR; disabling `CONFIG_USB_TINYUSB` lets it override `hal_usb_*` with a vendor stack.
 - **Thin HAL & Architecture Layer (`hal/`, `arch/`)**:
   - Weak HAL stubs (`hal_*.c`) overridden by strong symbols in the board project.
   - Real assembly primitives (`arch/arm/cortex-m/`, `arch/riscv/`, `arch/esp/`, `arch/stub/`) for critical sections, WFI, and tick hooks.
@@ -35,7 +36,7 @@
 | `core/` | Status codes (`status.h`), critical sections, time, slot bitmap (`mini_slot`), EventBus, and backend dispatch (`bare`, `mini_os`, `freertos`, `rtthread`) |
 | `hal/` | Weak hardware HAL contracts (`gpio`, `spi`, `i2c`, `uart`, `can`, `i2s`, `usb`, `tim`, `adc`, `dac`, `opa`, `rtc`, `iwdg`, `wwdg`, `flash`, `eth`, `rng`, `crc`, `amp`, `system`) |
 | `board/` | `device`, `dev_lifecycle`, `driver` probe/remove, unified `bus.c`, and DTS fragments (`board/dtsi/`) |
-| `bus/` | Protocol bus layers (`spi`, `i2c`, `uart`, `can`, `i2s`, `usb`) |
+| `bus/` | Protocol bus layers (`spi`, `i2c`, `uart`, `can`, `i2s`) |
 | `vfs/` | Device VFS drivers (`file_operations` + `ioctl`) |
 | `system/` | Two-stage startup (`system_init`), safe shutdown (`safe_state`), and Flash bridge (`flash_bridge`) |
 | `porting/` | Unified porting entry ([porting/README.md](porting/README.md)), ready-to-copy [template/](porting/template/), and [CHECKLIST.md](porting/CHECKLIST.md) |
@@ -72,7 +73,8 @@
   - 支持弱注册 `DRIVER_REGISTER_WEAK`，上层板级工程可随时强覆盖或自定义驱动名，无需改动库内 VFS 源码。
 - **统一总线生命周期（`board/src/bus.c`、`bus/*`）**：
   - 公共的 host/client 池分配、父子总线类型校验、指针幂等注册、独占/共享硬件引用计数与临界区保护的异步桥接。
-  - 六条总线（`spi`、`i2c`、`uart`、`can`、`i2s`、`usb`）全部对外暴露强类型 O(1) 句柄 `struct xxx_bus_client *`，无虚表开销。
+  - 五条总线（`spi`、`i2c`、`uart`、`can`、`i2s`）全部对外暴露强类型 O(1) 句柄 `struct xxx_bus_client *`，无虚表开销。
+- **USB Device 子系统（`hal/usb/`、`vfs/usb/`）**：默认内置 TinyUSB Device 后端（`CONFIG_USB_TINYUSB`），经 VFS 暴露 CDC-ACM / HID / CDC-ECM-RNDIS-NCM（`mt-usb`、`mt-usb-cdc-acm`、`mt-usb-cdc-ecm`、`mt-usb-hid`）。板级只需实现 `hal_usb.c` 的 4 个硬件钩子并在 USB ISR 调用 `hal_usb_irq_handler()`；关闭 `CONFIG_USB_TINYUSB` 可用原厂栈/CherryUSB 强覆盖 `hal_usb_*`。
 - **薄 HAL 与架构汇编层（`hal/`、`arch/`）**：
   - 全套弱符号 `hal_*.c` 供板级按需强覆盖。
   - 独立汇编与节拍层（`arch/arm/cortex-m/`、`arch/riscv/`、`arch/esp/`、`arch/stub/`）统一提供临界区、WFI 与系统节拍接入。
@@ -90,7 +92,7 @@
 | `core/` | 状态码（`status.h`）、临界区、时间、槽位位图（`mini_slot`）、EventBus 与四后端适配（`bare`/`mini_os`/`freertos`/`rtthread`） |
 | `hal/` | 弱符号硬件抽象契约（`gpio`、`spi`、`i2c`、`uart`、`can`、`i2s`、`usb`、`tim`、`adc`、`dac`、`opa`、`rtc`、`iwdg`、`wwdg`、`flash`、`eth`、`rng`、`crc`、`amp`、`system`） |
 | `board/` | `device`、`dev_lifecycle`、`driver` probe/remove、统一 `bus.c` 及共享 DTSI 片段（`board/dtsi/`） |
-| `bus/` | 协议总线层（`spi`、`i2c`、`uart`、`can`、`i2s`、`usb`） |
+| `bus/` | 协议总线层（`spi`、`i2c`、`uart`、`can`、`i2s`） |
 | `vfs/` | 统一设备 VFS 驱动（`file_operations` + `ioctl`） |
 | `system/` | 两段式启动（`system_init`）、安全停机（`safe_state`）与 Flash 转发层（`flash_bridge`） |
 | `porting/` | 统一移植入口（[porting/README.md](porting/README.md)）、开箱模板（[template/](porting/template/)）与移植清单（[CHECKLIST.md](porting/CHECKLIST.md)） |

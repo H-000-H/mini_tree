@@ -41,23 +41,22 @@
 #define BOARD_SAFE_STATE_FAULT_LED_PIN 0
 #endif
 
+/* 池化互斥锁/二值信号量: 仅供拿不出静态存储的调用方 (lwIP sys_mutex_new /
+ * sys_sem_new) 使用。默认 0 → 静态池整块不编入 (0 B RAM)；只有显式配置
+ * （Kconfig 在 LWIP && !SYS 的网络构建里默认 8 / 4）或构建脚本强定义才分配。 */
 #ifndef MINI_MUTEX_POOL_SIZE
 #ifdef CONFIG_OS_MUTEX_POOL_SIZE
 #define MINI_MUTEX_POOL_SIZE CONFIG_OS_MUTEX_POOL_SIZE
 #else
-#define MINI_MUTEX_POOL_SIZE 12
+#define MINI_MUTEX_POOL_SIZE 0
 #endif
-#endif
-
-#ifndef MINI_MUTEX_STORAGE_SIZE
-#define MINI_MUTEX_STORAGE_SIZE 128
 #endif
 
 #ifndef MINI_SEM_POOL_SIZE
 #ifdef CONFIG_OS_SEM_POOL_SIZE
 #define MINI_SEM_POOL_SIZE CONFIG_OS_SEM_POOL_SIZE
 #else
-#define MINI_SEM_POOL_SIZE 4
+#define MINI_SEM_POOL_SIZE 0
 #endif
 #endif
 

@@ -43,7 +43,9 @@ if(_usb_net)
         port/usb/usbethif.h
         port/usb/usbethif.c)
     target_include_directories(mini_tree_net PRIVATE
-        "${MINI_TREE_ROOT}/board/define/vfs")
+        "${MINI_TREE_ROOT}/board/define/vfs"
+        "${MINI_TREE_ROOT}/hal/usb"
+        "${MINI_TREE_ROOT}/vfs/usb")
 endif()
 
 target_include_directories(mini_tree_net PUBLIC

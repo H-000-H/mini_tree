@@ -19,6 +19,12 @@
 #include "compiler_compat.h"
 #include "status.h"
 #include <stdbool.h>
+
+#if defined(__has_include)
+#if __has_include("config.h")
+#include "config.h"
+#endif
+#endif
 #include <stddef.h>
 #include <stdint.h>
 
@@ -41,12 +47,40 @@ extern "C" {
 #endif
 #endif
 
+/* 静态存储尺寸按后端实际内核对象取值 (各后端 .c 内有 _Static_assert 卡住下限);
+ * 不再统一预留 128B: 裸机锁 12B, RTOS 锁 44~80B。板级可用 -D 覆盖。
+ * 若板级 FreeRTOS 打开 queue sets / trace facility 等增大 StaticSemaphore_t
+ * 的选项, 请 -D 覆盖 MINI_MUTEX_STORAGE_SIZE / MINI_SEM_STORAGE_SIZE。 */
 #ifndef MINI_MUTEX_STORAGE_SIZE
-#define MINI_MUTEX_STORAGE_SIZE 128 /**< 互斥锁静态存储字节数 (覆盖各后端最大内核对象) */
+#if defined(CONFIG_OS_BARE)
+#if defined(CONFIG_CPU_CORES) && (CONFIG_CPU_CORES > 1)
+#define MINI_MUTEX_STORAGE_SIZE 16U /* AMP 变体多一个 owner 字段 */
+#else
+#define MINI_MUTEX_STORAGE_SIZE 12U
+#endif
+#elif defined(CONFIG_OS_MINI_OS)
+#define MINI_MUTEX_STORAGE_SIZE 64U
+#elif defined(CONFIG_OS_RTTHREAD)
+#define MINI_MUTEX_STORAGE_SIZE 56U
+#elif defined(CONFIG_OS_FREERTOS)
+#define MINI_MUTEX_STORAGE_SIZE 80U /* handle 4 + StaticSemaphore_t 72 + type 1 -> 对齐 80 */
+#else
+#define MINI_MUTEX_STORAGE_SIZE 128U
+#endif
 #endif
 
 #ifndef MINI_SEM_STORAGE_SIZE
-#define MINI_SEM_STORAGE_SIZE 128 /**< 二值信号量静态存储字节数 */
+#if defined(CONFIG_OS_BARE)
+#define MINI_SEM_STORAGE_SIZE 16U
+#elif defined(CONFIG_OS_MINI_OS)
+#define MINI_SEM_STORAGE_SIZE 48U
+#elif defined(CONFIG_OS_RTTHREAD)
+#define MINI_SEM_STORAGE_SIZE 44U
+#elif defined(CONFIG_OS_FREERTOS)
+#define MINI_SEM_STORAGE_SIZE 76U /* handle 4 + StaticSemaphore_t 72 */
+#else
+#define MINI_SEM_STORAGE_SIZE 128U
+#endif
 #endif
 
 /* -------------------------------------------------------------------------- */

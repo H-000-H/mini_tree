@@ -32,7 +32,7 @@ All peripherals are matched at compile time via dtc-lite using device-tree nodes
 | I2C | `hal/i2c/hal_i2c.{h,c}` | depends on `bus/i2c` |
 | CAN | `hal/can/hal_can.{h,c}` | depends on `bus/can` |
 | I2S | `hal/i2s/hal_i2s.{h,c}` | depends on `bus/i2s` |
-| USB | `hal/usb/hal_usb.{h,c}` | depends on `bus/usb` |
+| USB | `hal/usb/hal_usb.{h,c}` | no `bus/usb`; 4 board hardware hooks + built-in TinyUSB Device backend (`hal_usb_tusb.c`) by default |
 | TIM / PWM | `hal/tim/hal_tim.{h,c}` | exposed via `vfs/tim` |
 | ADC / DAC / OPA | `hal/{adc,dac,opa}/hal_*.{h,c}` | exposed via `vfs/{adc,dac,opa}` |
 | RTC / IWDG / WWDG | `hal/{rtc,iwdg,wwdg}/hal_*.{h,c}` | exposed via `vfs/{rtc,iwdg,wwdg}` |
@@ -54,7 +54,7 @@ All peripherals are matched at compile time via dtc-lite using device-tree nodes
 | Flash | `vfs/flash/vfs-flash.{c,h}` | `hal/flash` (bridged to `mini-log` / `mini-ota` via `flash_bridge`) |
 | Ethernet | `vfs/eth/vfs-eth.{c,h}` | `hal/eth` (zero lwIP dependency) |
 | UART / SPI / I2C / CAN / I2S | `vfs/{uart,spi,i2c,can,i2s}/` | `hal/*` + `bus/*` (O(1) client handles) |
-| USB device/host | `vfs/usb/vfs-usb.{c,h}` | TinyUSB + `bus/usb` |
+| USB device (CDC-ACM / ECM-RNDIS-NCM / HID) | `vfs/usb/vfs-usb.{c,h}` | `hal/usb` (built-in TinyUSB backend by default; disable `CONFIG_USB_TINYUSB` to override with a vendor stack) |
 
 ---
 

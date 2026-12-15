@@ -47,7 +47,7 @@
 | [device_tree_porting.md](device_tree_porting.md) | 平台移植清单 |
 | [driver_guide.md](driver_guide.md) | DTS / `DRIVER_REGISTER` |
 | [peripherals.md](peripherals.md) | 外设 compatible / ioctl 一览 |
-| [usb_tusb_port.md](usb_tusb_port.md) | TinyUSB 板级契约 |
+| [usb_tusb_port.md](usb_tusb_port.md) | USB Device 子系统与板级移植 |
 | [amp.md](amp.md) | 双核 AMP |
 | [mini-os.md](../../lib/mini-os/docs/mini-os.md) | mini-os 自研内核（调度/时间轮/PI/堆/port/集成接线） |
 | [backend_switching.md](backend_switching.md) | OS 后端切换 |

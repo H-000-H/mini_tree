@@ -96,7 +96,6 @@ choice
 
 config OS_MINI_OS
     bool "mini-os (in-tree, 自研 RTOS)"
-    select USB_TUSB_OS_NONE
     depends on !PLATFORM_RISCV && !PLATFORM_ESP32
     help
       使用 mini-os 内核 (lib/mini-os 子模块或 LIB mini-os 注册路径, 无 libc 依赖,
@@ -130,7 +129,6 @@ config OS_MINI_OS
 
 config OS_FREERTOS
     bool "FreeRTOS"
-    select USB_TUSB_OS_FREERTOS
     help
       使用 LIB freertos 注册的外部 FreeRTOS-Kernel。
 
@@ -138,7 +136,6 @@ config OS_FREERTOS
 
 config OS_RTTHREAD
     bool "RT-Thread"
-    select USB_TUSB_OS_RTTHREAD
     help
       使用 LIB rt-thread / rt-nano 注册的外部 RT-Thread（标准版或 Nano）。
 
@@ -146,7 +143,6 @@ config OS_RTTHREAD
 
 config OS_BARE
     bool "None (bare-metal)"
-    select USB_TUSB_OS_NONE
     help
       无 RTOS。队列使用环形缓冲 + 忙等待。
 
@@ -929,17 +925,6 @@ config XTASK_TICK_WHEEL
       Slot count of the bare-metal xtask timing wheel (power of two in 4..128),
       used for O(1) periodic sleep, PT_DELAY, and semaphore timeouts.
 
-config HARD_PRIORITY
-    int "Maximum hardware interrupt priority levels (N+1 preemptive scheduler)"
-    default 8
-    depends on XTASK_PREEMPT
-    help
-      抢占式调度器 (xtask_preempt.c) N+1 链表中硬件中断优先级的数量上限。
-      默认 8。
-
-      Maximum hardware interrupt priority slots reserved in the N+1
-      preemptive scheduler linked-list. Default 8.
-
 config X_PREEMPT_MAX_TASKS
     int "Preemptive scheduler task pool size"
     default 8
@@ -1143,6 +1128,7 @@ config SYS_LOG_USE_MINI_LOG
 
 config SYS_LOG_USE_ESP
     bool "ESP-IDF esp_log (ESP_LOG*, IDF only)"
+    depends on PLATFORM_ESP32
     help
       通过 ESP-IDF esp_log.h 输出 (ESP_LOGI/ESP_LOGW/ESP_LOGE),
       带 tag 颜色与等级过滤, 受 menuconfig CONFIG_LOG_* 控制。
@@ -1269,105 +1255,95 @@ endmenu
 menu "Components"
 
 config USB
-    bool "USB bus/VFS (TinyUSB)"
+    bool "USB Device VFS/HAL (CDC / ECM-RNDIS-NCM / HID)"
     default n
     help
-      USB host/client 总线与 VFS（bus/usb + vfs/usb + hal/usb）。
-      启用时板级必须提供 usb_tusb_port 粘合层（docs/usb_tusb_port.md）
-      并自行链接 TinyUSB DCD；置 "not set" 时整条 USB 通路与
-      TinyUSB 均不编入（CMake 对齐 Kconfig 语义：显式 =y 才编入）。
+      USB Device 外设子系统 (vfs/usb + hal/usb)。
+      默认开启 CONFIG_USB_TINYUSB 使用内置 TinyUSB 协议栈后端 (板级仅需实现
+      hal_usb.c 的 4 个时钟/引脚/IRQ 钩子并在 ISR 调用 hal_usb_irq_handler);
+      也可关闭 CONFIG_USB_TINYUSB, 由板级使用原厂 USB 库或 CherryUSB 强覆盖
+      hal_usb_* 接口。未启用时整条 USB 通路与 TinyUSB 均不编入。
 
-      USB host/client bus and VFS (bus/usb + vfs/usb + hal/usb).
-      When enabled, the board must supply the usb_tusb_port glue layer
-      (docs/usb_tusb_port.md) and link TinyUSB DCD itself; setting it
-      "not set" excludes the whole USB path and TinyUSB (CMake aligns
-      with Kconfig semantics: only explicit =y pulls USB in).
+      USB Device subsystem (vfs/usb + hal/usb).
+      By default CONFIG_USB_TINYUSB enables the built-in TinyUSB backend
+      (the board only implements the 4 hardware hooks in hal_usb.c and calls
+      hal_usb_irq_handler in the USB ISR); disabling CONFIG_USB_TINYUSB lets
+      a board override hal_usb_* with a vendor USB SDK or CherryUSB.
 
-    menu "TinyUSB 适配层"
+    menu "USB Device Stack & Classes"
+
+        config USB_TINYUSB
+            bool "Built-in TinyUSB Device stack backend"
+            default y
+            depends on USB
+            help
+              使用仓内内置的 TinyUSB Device 后端 (hal/usb/hal_usb_tusb.c + 默认复合描述符)。
+              所有 RTOS 后端 (mini-os / FreeRTOS / RT-Thread / ESP-IDF) 自动经
+              tusb_os_custom.h 建立事件驱动的 usb_daemon 守护线程, 裸机由
+              mini_tree_system_loop 非阻塞推进。关闭本项时 TinyUSB 不编入,
+              由板级自行实现 hal_usb_stack_* 与类数据面钩子。
+
+              Use the in-tree TinyUSB Device backend with weak default composite
+              descriptors. Disable to supply a custom/vendor USB stack via hal_usb_*.
 
         config USB_TUSB_MCU
             int "TinyUSB MCU target (OPT_MCU_* value)"
             default 0
-            depends on USB
+            depends on USB_TINYUSB
             help
               TinyUSB 编译期芯片目标, 直接填 tusb_option.h 的 OPT_MCU_* 数值
               (tusb_config.h 里 #define CFG_TUSB_MCU CONFIG_USB_TUSB_MCU):
                 900 ESP32-S2   901 ESP32-S3   903 ESP32-C3
-                304 STM32F4    306 STM32H7    1100 RP2040
-              其他芯片查 lib/tinyusb/src/tusb_option.h 第 62-150 行的 OPT_MCU_*。
+                304 STM32F4    306 STM32H7    1100 RP2040    2200 CH32V307
+              默认 0 = OPT_MCU_NONE (未配置): 启用 USB_TINYUSB 必须显式填目标芯片值,
+              否则 board/include/tusb_config.h 会 #error 中止编译。
 
-              默认 0 = OPT_MCU_NONE (未配置): 启用 USB 必须显式填目标芯片的值,
-              否则 board/include/tusb_config.h 会 #error 中止编译。这样是为了
-              避免 TinyUSB 按错误的芯片分支静默编译 —— 例如把 STM32F4 板配成
-              ESP32-S3 时, OS 端口的头文件前缀 (freertos/) 与 DCD 驱动选择都
-              会走错分支, 且因为该分支不编 DCD 源, 构建还能"正常通过"。
-              Default 0 = OPT_MCU_NONE: enabling USB requires an explicit
+              Default 0 = OPT_MCU_NONE: enabling USB_TINYUSB requires an explicit
               target, otherwise tusb_config.h fails the build with #error.
 
         config USB_TUSB_DCD_SRC
-            string "TinyUSB device-controller driver source (relative to lib/tinyusb/src)"
+            string "TinyUSB device-controller driver source (relative to tinyusb/src)"
             default ""
-            depends on USB
+            depends on USB_TINYUSB
             help
-              TinyUSB 核心源**不含** DCD/HCD —— 官方 src/CMakeLists.txt 顶部即写明
-              "DCD and HCD drivers are not included", 需集成方按目标芯片补:
+              TinyUSB 核心源不含 DCD, 按目标芯片填相对 tinyusb/src 的路径:
                 portable/synopsys/dwc2/dcd_dwc2.c            STM32 F2/F4/F7/H7 等 DWC2
                 portable/st/stm32_fsdev/dcd_stm32_fsdev.c    STM32 F0/F1/F3/L0 等 FSDEV
                 portable/raspberrypi/rp2040/dcd_rp2040.c     RP2040
-              完整清单见 lib/tinyusb/src/portable 下的 dcd_*.c (31 个)。
+                portable/wch/usbhs_v1/dcd_usbhs.c            CH32V307 USBHS
 
-              留空 = 只编协议栈核心, 静态库能编过, 但链接 ELF 时会缺 dcd_init /
-              dcd_edpt_open 等符号。STM32 的 DWC2 驱动经 dwc2_stm32.h 包含芯片头
-              (如 stm32f4xx.h), 由板级 BSP / CMSIS 提供 —— 本仓不含芯片头文件。
-
-              TinyUSB core sources deliberately exclude the DCD/HCD drivers; set
-              the driver source for your MCU here, or the ELF link will miss
-              dcd_init and friends.
-
-        # TinyUSB OS 端口: 由 OS 后端 select 派生, 不是可手填的选项。
-        # 对应 tusb_option.h 的 OPT_OS_*: NONE=1 / FREERTOS=2 / RTTHREAD=3。
-        # 注意: 选 uC/OS 或 ThreadX (本地扩展, 见 Kconfig.local) 时 TinyUSB 无对应
-        # 适配, 自动回退 NONE。
-        #
-        # 刻意不用 choice: Kconfig 的 select 对 choice 成员无效, 而本组符号必须由
-        # OS_BARE / OS_MINI_OS / OS_FREERTOS / OS_RTTHREAD 强行派生 —— 用 choice 时
-        # 后端选 FreeRTOS / RT-Thread 仍会停在 NONE 端口 (TinyUSB 跑错 OS 适配)。
-        # 改成无 prompt 的普通 bool 后, 可见性交给 select, 且无法被手工改错。
-        config USB_TUSB_OS_NONE
-            bool
-            default y if !OS_FREERTOS && !OS_RTTHREAD
-
-        config USB_TUSB_OS_FREERTOS
-            bool
-
-        config USB_TUSB_OS_RTTHREAD
-            bool
+              TinyUSB core sources exclude DCD drivers; set the driver source
+              for your MCU here (or compile the DCD source in your board target).
 
         config USB_TUSB_DEBUG
             bool "TinyUSB debug output (CFG_TUSB_DEBUG)"
             default n
-            depends on USB
+            depends on USB_TINYUSB
             help
-              使能 TinyUSB 内部调试打印 (CFG_TUSB_DEBUG=1)。
-              生产固件建议关闭。
+              使能 TinyUSB 内部调试打印 (CFG_TUSB_DEBUG=1)。生产固件建议关闭。
 
-        choice
-            prompt "USB port0 role"
-            default USB_RHPORT0_DEVICE
-            depends on USB
+        config USB_DAEMON_STACK_SIZE
+            int "USB daemon thread stack size (bytes)"
+            default 2048
+            range 512 8192
+            depends on USB_TINYUSB && !OS_BARE
             help
-              USB 端口0 角色 (CFG_TUSB_RHPORT0_MODE 的模式位)。
+              RTOS 后端下专职推进 TinyUSB 事件与网络 TX 队列的守护线程栈大小。
 
-            config USB_RHPORT0_DEVICE
-                bool "Device"
-            config USB_RHPORT0_HOST
-                bool "Host"
-        endchoice
+        config USB_DAEMON_PRIO
+            int "USB daemon thread priority"
+            default 26 if OS_FREERTOS
+            default 2
+            range 1 31
+            depends on USB_TINYUSB && !OS_BARE
+            help
+              USB 守护线程优先级 (FreeRTOS 数值越大越高, 默认 26;
+              mini-os / RT-Thread 数值越小越高, 默认 2)。
 
         choice
             prompt "USB port0 max speed"
             default USB_RHPORT0_SPEED_FULL
-            depends on USB
+            depends on USB_TINYUSB
             help
               USB 端口0 最大速度 (CFG_TUSB_RHPORT0_MODE 的速度位)。
 
@@ -1391,7 +1367,13 @@ config USB
             default n
             depends on USB
             help
-              人机交互 class (CFG_TUD_HID)。
+              双向人机交互 class (CFG_TUD_HID, 支持 IN/OUT Report)。
+
+        config USB_HID_COUNT
+            int "Max USB HID interfaces (composite descriptor: 1..2)"
+            default 1
+            range 1 2
+            depends on USB_HID
 
         config USB_VENDOR
             bool "USB Vendor class"
@@ -1406,6 +1388,12 @@ config USB
             depends on USB
             help
               通信设备 class (虚拟串口, CFG_TUD_CDC)。
+
+        config USB_CDC_COUNT
+            int "Max USB CDC-ACM interfaces (composite descriptor: 1..2)"
+            default 1
+            range 1 2
+            depends on USB_CDC
 
         config USB_CDC_RX_BUFSIZE
             int "USB CDC RX buffer size (bytes)"
@@ -1433,12 +1421,11 @@ config USB
 
         config USB_NET
             bool "USB network class (ECM/RNDIS/NCM)"
-            default y
+            default n
             depends on USB
             help
-              网络 class (net_device): 虚拟网卡数据面
-              (usb_net_frame_push_tx/pop_rx + tud_network_* 回调)。
-              lwIP 侧由 net/port/usbethif.c 经 usb_bus_ecm_* 接入。
+              虚拟网卡数据面 (ECM/RNDIS/NCM)。lwIP 侧由 net/port/usb/usbethif.c
+              经 VFS (mt-usb-cdc-ecm) 接入。
 
         choice
             prompt "USB network protocol (RNDIS / NCM)"
@@ -1893,25 +1880,33 @@ config BH_WORK_QUEUE_TASK_PRIO
 
 config OS_MUTEX_POOL_SIZE
     int "OS static mutex pool size"
-    default 24
-    range 4 256
+    default 8 if LWIP && !SYS
+    default 0
+    range 0 256
     depends on !OS_BARE
     help
-      供无法自备静态存储的调用方 (如 lwIP sys_mutex_new) 按需分配的互斥锁池容量。
+      供无法自备静态存储的调用方 (lwIP NO_SYS=0 的 sys_mutex_new / tcp_client)
+      按需领取的静态互斥锁池容量。0 = 不编入池 (0 B RAM，默认)；
+      只有 LWIP && !SYS (NO_SYS=0) 的 RTOS 网络构建默认给 8。
+      每个 tcp_client 实例占 1 个，lwIP 内核占 2 个 (mem_mutex / lock_tcpip_core)。
 
       Static mutex pool capacity for callers without caller-owned storage
-      (e.g. lwIP sys_mutex_new).
+      (lwIP NO_SYS=0 sys_mutex_new / tcp_client). 0 disables the pool entirely
+      (0 B RAM, default); RTOS network builds with LWIP && !SYS default to 8.
 
 config OS_SEM_POOL_SIZE
     int "OS static binary semaphore pool size"
-    default 4
-    range 1 256
+    default 4 if LWIP && !SYS
+    default 0
+    range 0 256
     depends on !OS_BARE
     help
-      供无法自备静态存储的调用方 (如 lwIP sys_sem_new) 按需分配的二值信号量池容量。
+      供无法自备静态存储的调用方 (lwIP NO_SYS=0 的 sys_sem_new) 按需领取的
+      静态二值信号量池容量。0 = 不编入池 (0 B RAM，默认)；只有 LWIP && !SYS
+      的 RTOS 网络构建默认给 4。
 
       Static binary semaphore pool capacity for callers without caller-owned
-      storage (e.g. lwIP sys_sem_new).
+      storage (lwIP NO_SYS=0 sys_sem_new). 0 disables the pool (default).
 
 config OS_LOCK_TIMEOUT_DEFAULT_MS
     int "Default mutex lock timeout (ms)"
@@ -1998,6 +1993,8 @@ menu "lwIP (TCP/IP Stack)"
           应用工程需调用 mini_tree_link_lwip() 拉取 lwIP 源码。关闭则端口层
           与 lwIP 均不编译 (不占 Flash/RAM)。CMake 经 .config 的 CONFIG_LWIP
           桥接决定是否 add_subdirectory(net)。
+
+    if LWIP
 
     config SYS
         bool "lwIP NO_SYS mode (bare-metal polling)"
@@ -2376,6 +2373,111 @@ menu "lwIP (TCP/IP Stack)"
               Timeout (ms) waiting for underlying TCP connection setup.
     endmenu
 
+    menu "TLS Client (net/port/tls/tls_client.c)"
+        depends on LWIP_TCP
+
+        config LWIP_ALTCP
+            bool "Application layered TCP (altcp)"
+            default n
+            depends on LWIP_TCP
+            help
+              lwIP 应用层 TCP 抽象: 上层 (TLS 等) 与底层 TCP 之间的可插拔层。
+              https/mqtts 经 altcp_tls 走加密通道, 依赖本项。
+              Application-layer TCP abstraction required by altcp_tls.
+
+        config LWIP_ALTCP_TLS
+            bool "altcp TLS layer"
+            default n
+            depends on LWIP_ALTCP
+            help
+              altcp 之上的 TLS 层 (lwip/altcp_tls.h), https/mqtts 的加密通道。
+              TLS layer on top of altcp; encrypted channel for https/mqtts.
+
+        config LWIP_ALTCP_TLS_MBEDTLS
+            bool "altcp TLS mbedTLS backend"
+            default n
+            depends on LWIP_ALTCP_TLS
+            help
+              altcp TLS 的 mbedTLS 2.28 后端 (lwIP 官方仅适配 2.x)。启用后
+              链接 lib/mbedtls, 并需要板级提供强随机源 (替换 tls_client.c 的
+              占位实现)。
+              mbedTLS 2.28 backend for altcp TLS.
+
+        config TLS_CONTENT_LEN
+            int "TLS single-direction record buffer (bytes)"
+            default 2048
+            range 1024 16384
+            depends on LWIP_ALTCP_TLS
+            help
+              mbedtls SSL_MAX_CONTENT_LEN (收发两方向各自一份)。须能容纳握手
+              期最大 TLS 记录 (证书链通常 2~6KB): 连公网服务器握手失败时调大
+              本项, 且需保持 TCP_WND >= 本值 (altcp_tls 要求), 否则握手可能停滞。
+              mbedTLS per-direction content length; keep TCP_WND >= this value.
+
+        config TLS_HANDSHAKE_TIMEOUT_MS
+            int "TLS handshake timeout (ms)"
+            default 20000
+            range 1000 120000
+            depends on LWIP_ALTCP_TLS
+            help
+              TLS 客户端发起建连后等待握手完成 (connected 回调) 的超时上限。
+              Upper bound waiting for the TLS handshake to complete.
+    endmenu
+
+    menu "HTTP Client (net/port/http/http_client.c)"
+        depends on LWIP_TCP
+
+        config NET_HTTP_USE_COREHTTP
+            bool "Use coreHTTP as HTTP protocol engine"
+            default n
+            help
+              用 FreeRTOS coreHTTP 做请求组装/响应解析, 包装层只留连接管理
+              与缓冲。关闭时不编入 http_client 与 coreHTTP 依赖。
+              Use FreeRTOS coreHTTP for request building & response parsing.
+    endmenu
+
+    menu "MQTT-S Client (net/port/mqtts/mqtts_client.c)"
+        depends on LWIP_ALTCP_TLS && LWIP_TCP && NET_MQTT_USE_COREMQTT
+
+        config NET_MQTTS_USE_COREMQTT
+            bool "Use coreMQTT engine over altcp_tls"
+            default n
+            help
+              MQTT-S = MQTT over TLS: 协议引擎复用 coreMQTT (与 MQTT 客户端
+              共享其开关与缓冲配置), 传输不走 transport_glue, 直接基于 lwIP
+              altcp_tls 封装。
+              MQTT over TLS: reuses the coreMQTT engine; transport goes straight
+              over lwIP altcp_tls (not through transport_glue).
+    endmenu
+
+    menu "MQTT Broker (net/port/mqtt_broker/mqtt_broker.c)"
+        depends on LWIP_TCP
+
+        config MQTT_BROKER_MAX_SUBSCRIPTIONS
+            int "Max broker subscriptions (global table)"
+            default 16
+            range 1 64
+            help
+              broker 全局订阅表容量 (主题过滤器定长存储), 所有客户端共享。
+              Capacity of the broker-wide subscription table.
+
+        config MQTT_BROKER_MAX_TOPIC_LEN
+            int "Max topic filter length (bytes)"
+            default 64
+            range 16 256
+            help
+              订阅表与转发时单个主题/过滤器的最大长度。
+              Max length of one topic filter in the subscription table.
+
+        config MQTT_BROKER_KEEPALIVE_FACTOR
+            int "Keep-alive timeout factor"
+            default 2
+            range 1 10
+            help
+              会话空闲超时 = 客户端 Keep-Alive x 本因子; <=1 关闭超时检查。
+              Session idle timeout = client Keep-Alive times this factor.
+    endmenu
+
         config LWIP_ETHERNET
             bool "Ethernet support"
             default y
@@ -2386,11 +2488,11 @@ menu "lwIP (TCP/IP Stack)"
 
         config LWIP_NETIF_STATUS_CALLBACK
             bool "Netif status callback"
-            default y
+            default n
 
         config LWIP_NETIF_LINK_CALLBACK
             bool "Netif link callback"
-            default y
+            default n
 
         config LWIP_NETIF_API
             bool "Netif API"
@@ -2423,11 +2525,11 @@ menu "lwIP (TCP/IP Stack)"
 
         config IP_REASSEMBLY
             bool "IP reassembly"
-            default y
+            default n
 
         config IP_FRAG
             bool "IP fragmentation"
-            default y
+            default n
 
         config IP_FRAG_USES_STATIC_BUF
             bool "IP frag uses static buffer"
@@ -2435,7 +2537,7 @@ menu "lwIP (TCP/IP Stack)"
 
         config LWIP_DHCP
             bool "DHCP client"
-            default y
+            default n
 
         config LWIP_AUTOIP
             bool "AutoIP (APIPA)"
@@ -2443,7 +2545,7 @@ menu "lwIP (TCP/IP Stack)"
 
         config LWIP_DNS
             bool "DNS resolver"
-            default y
+            default n
             depends on LWIP_UDP
             help
               DNS 解析器基于 UDP, 需先启用 LWIP_UDP。
@@ -2585,13 +2687,13 @@ menu "lwIP (TCP/IP Stack)"
 
         config LWIP_NETCONN
             bool "Netconn API"
-            default y
+            default n
             help
               Netconn 顺序 API, Socket API 的底层。关闭后 Socket 亦不可用。
 
         config LWIP_SOCKET
             bool "BSD Socket API"
-            default y
+            default n
             depends on LWIP_NETCONN
             help
               BSD Socket API, 建立在 Netconn 之上, 需先启用 LWIP_NETCONN。
@@ -2631,7 +2733,7 @@ menu "lwIP (TCP/IP Stack)"
     endmenu
 
     menu "Socket/Netconn Memory Pools"
-        # 仅 RTOS 后端可见: 与 Socket/Netconn API 同生命周期
+        # 仅 RTOS 后端可见: lwIP tcpip 线程的 API/输入消息池始终需要这组尺寸
         depends on !SYS && !OS_BARE
 
         config MEMP_NUM_NETCONN
@@ -2669,6 +2771,7 @@ menu "lwIP (TCP/IP Stack)"
             bool "lwIP statistics"
             default n
     endmenu
+    endif # LWIP
 endmenu
 
 endmenu

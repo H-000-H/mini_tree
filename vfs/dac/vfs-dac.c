@@ -28,11 +28,12 @@ struct vfs_dac_priv {
 	struct hal_dac_platform_unique_cfg unique; /**< 平台特有配置 */
 	struct hal_dac_dev		   dac;	   /**< HAL DAC 设备 */
 	struct fifo_spsc dma_fifo; /**< DMA 模式 FIFO 句柄 (dma_enable 时由 probe 初始化) */
-	fifo_data_type
-		dma_data_buf[DAC_DMA_BUFFER_SIZE] MINI_ALIGNED(32); /**< DMA 波形数据缓冲区 */
+	/* 标量放在 32B 对齐大数组之前, 正好填满对齐空隙, 去掉结构体尾部 32B 填充 */
 	uint32_t resolution_bits; /**< 硬件满量程位宽 (DTS resolution-bits, 缺省 12) */
 	int32_t	 offset_q16;	  /**< 软件偏移, 以输入满量程归一化的 Q16.16 定点 */
 	int	 pool_idx;	  /**< 池索引 */
+	fifo_data_type
+		dma_data_buf[DAC_DMA_BUFFER_SIZE] MINI_ALIGNED(32); /**< DMA 波形数据缓冲区 */
 };
 
 /* 输入位宽 / 硬件位宽的合法范围 (16 位足够覆盖所有片上 DAC) */

@@ -48,7 +48,7 @@
 
 1. Without a vendor SDK, this repo can only do static analysis / empty-stub linking; peripherals cannot be validated standalone.
 2. the unified interface priority number semantics vary with the backend.
-3. USB depends on the board-level `usb_tusb_port`; the middleware does not embed any MCU-specific TinyUSB port.
+3. `bus/usb` has been removed; a built-in TinyUSB Device backend is enabled by default (`CONFIG_USB_TINYUSB`). A board only implements the 4 hardware hooks in `hal_usb`; disabling the built-in backend lets a vendor stack override it.
 4. The default `board.dts` has no real peripheral nodes.
 
 ---

@@ -1,10 +1,6 @@
 # ==============================================================================
 # board_component — STM32H743 (Renode) 板级启动、向量表与全量强符号 HAL 实现
 # ==============================================================================
-# 使用 OBJECT 库以便将全部强符号 (Reset_Handler / g_vectors / hal_*_stm32h7)
-# 直接并入可执行文件，确保 100% 覆盖 mini_tree 静态库内的 weak HAL 桩函数。
-# ==============================================================================
-
 set(BOARD_COMPONENT_NAME board_component)
 
 set(BOARD_COMPONENT_SRC
@@ -20,6 +16,7 @@ set(BOARD_COMPONENT_SRC
     ${CMAKE_CURRENT_SOURCE_DIR}/src/hal_iwdg_stm32h7.c
     ${CMAKE_CURRENT_SOURCE_DIR}/src/hal_rtc_stm32h7.c
     ${CMAKE_CURRENT_SOURCE_DIR}/src/hal_eth_stm32h7.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/hal_usb_virtual.c
 )
 
 set(BOARD_COMPONENT_INC

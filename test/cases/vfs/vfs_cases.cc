@@ -21,6 +21,7 @@
 #include "vfs-rtc.h"
 #include "vfs-spi.h"
 #include "vfs-tim.h"
+#include "vfs-usb.h"
 
 #if defined(CONFIG_OS_BARE) && !defined(CONFIG_XTASK_NONE) && !defined(CONFIG_XTASK_PREEMPT)
 #include "xtask.h"
@@ -155,7 +156,7 @@ namespace test
     private:
         void node_shape()
         {
-            check_eq("device count matches DTS", static_cast<std::uint32_t>(board_dev_count()), 17u);
+            check_eq("device count matches DTS", static_cast<std::uint32_t>(board_dev_count()), 22u);
             check_eq("find uart by compat",
                      static_cast<std::uint32_t>(board_dev_find_by_compat("mt-uart")),
                      static_cast<std::uint32_t>(DEV_ID_UART_1));
@@ -206,7 +207,7 @@ namespace test
 
             const device_id_t* order = board_probe_order();
             check("probe order non-null", order != nullptr);
-            check_eq("probe order count=17", static_cast<std::uint32_t>(board_probe_order_count()), 17u);
+            check_eq("probe order count=22", static_cast<std::uint32_t>(board_probe_order_count()), 22u);
         }
 
         void drives_uart()
@@ -283,7 +284,7 @@ namespace test
         void run() override
         {
             check("device tree initialized", device_get_count() > 0);
-            check_eq("device count=17", static_cast<std::uint32_t>(device_get_count()), 17u);
+            check_eq("device count=22", static_cast<std::uint32_t>(device_get_count()), 22u);
             check("idempotent probe_all OK", board_driver_probe_all() == MINI_OK);
             check("find LED by label", device_find_by_label("gpio-led0") != nullptr);
             check("find UART client by label", device_find_by_label("uart1_client") != nullptr);
@@ -349,6 +350,7 @@ namespace test
             i2c();
             can();
             eth();
+            usb();
         }
 
     private:
@@ -605,6 +607,131 @@ namespace test
             }
             check("ETH: received ARP reply from Renode host (192.168.100.100)", got_arp_reply);
             check("ETH: close", device_close(dev) == MINI_OK);
+        }
+
+        void usb()
+        {
+            using vfs_periph_detail::kTimeoutMs;
+
+            /* 1. 双 CDC 虚拟串口 (itf=0 与 itf=1) 独立收发 + 部分读立即返回 */
+            struct device* cdc0 = device_find_by_label("usb0_cdc0");
+            struct device* cdc1 = device_find_by_label("usb0_cdc1");
+            check("USB CDC0: found", !IS_ERR_OR_NULL(cdc0));
+            check("USB CDC1: found", !IS_ERR_OR_NULL(cdc1));
+            if (IS_ERR_OR_NULL(cdc0) || IS_ERR_OR_NULL(cdc1))
+                return;
+
+            check("USB CDC0: open", device_open(cdc0, 0) == MINI_OK);
+            check("USB CDC1: open", device_open(cdc1, 0) == MINI_OK);
+
+            vfs_usb_status st0{}, st1{};
+            check("USB CDC0: GET_STATUS",
+                  device_ioctl(cdc0, USB_CMD_GET_STATUS, &st0, sizeof(st0), 0u) == MINI_OK);
+            check("USB CDC1: GET_STATUS",
+                  device_ioctl(cdc1, USB_CMD_GET_STATUS, &st1, sizeof(st1), 0u) == MINI_OK);
+            check("USB CDC0/1: mounted & distinct itf (0 vs 1)",
+                  st0.mounted == 1u && st0.connected == 1u && st0.itf == 0u && st1.itf == 1u);
+
+            char rx0[32]{}, rx1[32]{};
+            check_eq("USB CDC0: empty non-blocking read returns 0",
+                     device_read(cdc0, rx0, sizeof(rx0), 0u), 0);
+
+            const char* msg0 = "AT+USB0";
+            const char* msg1 = "CH1_PAYLOAD";
+            check_eq("USB CDC0: write",
+                     device_write(cdc0, msg0, std::strlen(msg0), kTimeoutMs),
+                     static_cast<int>(std::strlen(msg0)));
+            check_eq("USB CDC1: write",
+                     device_write(cdc1, msg1, std::strlen(msg1), kTimeoutMs),
+                     static_cast<int>(std::strlen(msg1)));
+
+            /* 请求 32 字节缓冲但仅收到 7/11 字节时应立即返回已有字节, 不死等凑满 32 字节 */
+            check_eq("USB CDC0: partial read returns exact 7B",
+                     device_read(cdc0, rx0, sizeof(rx0), kTimeoutMs),
+                     static_cast<int>(std::strlen(msg0)));
+            check_eq("USB CDC1: partial read returns exact 11B",
+                     device_read(cdc1, rx1, sizeof(rx1), kTimeoutMs),
+                     static_cast<int>(std::strlen(msg1)));
+            check("USB CDC0/1: no cross-talk",
+                  std::memcmp(rx0, msg0, std::strlen(msg0)) == 0 &&
+                      std::memcmp(rx1, msg1, std::strlen(msg1)) == 0);
+
+            check("USB CDC0: close", device_close(cdc0) == MINI_OK);
+            check("USB CDC1: close", device_close(cdc1) == MINI_OK);
+
+            /* 2. 双向 HID Report + Report ID ioctl */
+            struct device* hid = device_find_by_label("usb0_hid0");
+            check("USB HID: found", !IS_ERR_OR_NULL(hid));
+            if (!IS_ERR_OR_NULL(hid))
+            {
+                check("USB HID: open", device_open(hid, 0) == MINI_OK);
+                std::uint8_t rep_id = 0u;
+                check("USB HID: DTS report-id=3",
+                      device_ioctl(hid, USB_CMD_GET_REPORT_ID, &rep_id, sizeof(rep_id), 0u) ==
+                              MINI_OK &&
+                          rep_id == 3u);
+                rep_id = 7u;
+                check("USB HID: SET_REPORT_ID=7",
+                      device_ioctl(hid, USB_CMD_SET_REPORT_ID, &rep_id, sizeof(rep_id), 0u) ==
+                          MINI_OK);
+
+                const std::uint8_t tx_rep[8] = { 0x10u, 0x20u, 0x30u, 0x40u,
+                                                 0x55u, 0xAAu, 0x01u, 0xFEu };
+                std::uint8_t       rx_rep[8]{};
+                check_eq("USB HID: write IN report",
+                         device_write(hid, tx_rep, sizeof(tx_rep), kTimeoutMs), 8);
+                check_eq("USB HID: read OUT report",
+                         device_read(hid, rx_rep, sizeof(rx_rep), kTimeoutMs), 8);
+                bool xor_ok = true;
+                for (int i = 0; i < 8; ++i)
+                {
+                    if (rx_rep[i] != static_cast<std::uint8_t>(tx_rep[i] ^ 0xFFu))
+                        xor_ok = false;
+                }
+                std::uint8_t got_id = 0u;
+                MINI_IGNORE_RESULT(
+                    device_ioctl(hid, USB_CMD_GET_REPORT_ID, &got_id, sizeof(got_id), 0u));
+                check("USB HID: OUT payload & report_id=7 match", xor_ok && got_id == 7u);
+                check("USB HID: close", device_close(hid) == MINI_OK);
+            }
+
+            /* 3. USB 虚拟网卡 (ECM/RNDIS): DTS MAC/MTU + 非阻塞空读返回 0 + L2 收发 */
+            struct device* unet = device_find_by_label("usb0_net0");
+            check("USB NET: found", !IS_ERR_OR_NULL(unet));
+            if (!IS_ERR_OR_NULL(unet))
+            {
+                check("USB NET: open", device_open(unet, 0) == MINI_OK);
+                std::uint8_t mac[HAL_USB_MAC_LEN]{};
+                std::uint16_t mtu = 0u;
+                check("USB NET: GET_MAC matches DTS (02:..:22)",
+                      device_ioctl(unet, USB_CMD_GET_MAC, mac, sizeof(mac), 0u) == MINI_OK &&
+                          mac[0] == 0x02u && mac[5] == 0x22u);
+                check("USB NET: GET_MTU=1514",
+                      device_ioctl(unet, USB_CMD_GET_MTU, &mtu, sizeof(mtu), 0u) == MINI_OK &&
+                          mtu == 1514u);
+
+                std::uint8_t frame[64]{};
+                check_eq("USB NET: empty non-blocking read returns 0 (no timeout error)",
+                         device_read(unet, frame, sizeof(frame), 0u), 0);
+
+                for (int i = 0; i < 6; ++i)
+                    frame[i] = 0xFFu;
+                std::memcpy(&frame[6], mac, 6u);
+                frame[12] = 0x88u;
+                frame[13] = 0xB5u;
+                frame[14] = 0xCAu;
+                frame[15] = 0xFEu;
+                check_eq("USB NET: write L2 frame",
+                         device_write(unet, frame, 60u, kTimeoutMs), 60);
+
+                std::uint8_t rx_frame[64]{};
+                check_eq("USB NET: read L2 frame",
+                         device_read(unet, rx_frame, sizeof(rx_frame), kTimeoutMs), 60);
+                check("USB NET: peer MAC derived without collision (0x23 != 0x22)",
+                      rx_frame[6] == 0x02u && rx_frame[11] == 0x23u && rx_frame[14] == 0xCAu &&
+                          rx_frame[15] == 0xFEu);
+                check("USB NET: close", device_close(unet) == MINI_OK);
+            }
         }
     };
 

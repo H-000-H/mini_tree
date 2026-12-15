@@ -32,7 +32,7 @@
 | I2C | `hal/i2c/hal_i2c.{h,c}` | 依赖 `bus/i2c` |
 | CAN | `hal/can/hal_can.{h,c}` | 依赖 `bus/can` |
 | I2S | `hal/i2s/hal_i2s.{h,c}` | 依赖 `bus/i2s` |
-| USB | `hal/usb/hal_usb.{h,c}` | 依赖 `bus/usb` |
+| USB | `hal/usb/hal_usb.{h,c}` | 无 `bus/usb`；板级 4 个硬件钩子 + 默认内置 TinyUSB Device 后端 (`hal_usb_tusb.c`) |
 | TIM / PWM | `hal/tim/hal_tim.{h,c}` | 经 `vfs/tim` 暴露 |
 | ADC / DAC / OPA | `hal/{adc,dac,opa}/hal_*.{h,c}` | 经 `vfs/{adc,dac,opa}` 暴露 |
 | RTC / IWDG / WWDG | `hal/{rtc,iwdg,wwdg}/hal_*.{h,c}` | 经 `vfs/{rtc,iwdg,wwdg}` 暴露 |
@@ -54,7 +54,7 @@
 | Flash | `vfs/flash/vfs-flash.{c,h}` | `hal/flash`（并由 `flash_bridge` 桥接 `mini-log` / `mini-ota`） |
 | Ethernet | `vfs/eth/vfs-eth.{c,h}` | `hal/eth`（零 lwIP 依赖） |
 | UART / SPI / I2C / CAN / I2S | `vfs/{uart,spi,i2c,can,i2s}/` | `hal/*` + `bus/*`（O(1) 客户端句柄） |
-| USB 设备/主机 | `vfs/usb/vfs-usb.{c,h}` | TinyUSB + `bus/usb` |
+| USB Device（CDC-ACM / ECM-RNDIS-NCM / HID） | `vfs/usb/vfs-usb.{c,h}` | `hal/usb`（默认内置 TinyUSB 后端；可关闭 `CONFIG_USB_TINYUSB` 改用原厂栈覆盖） |
 
 ---
 

@@ -2,7 +2,7 @@
  * @file buffer.h
  * @author H-000-H
  * @brief buffer 头文件
- * @note 字节，这里强制对齐 64 字节。
+ * @note 指针默认自然对齐；多核场景可编译期定义 BUFF_SPSC_CACHE_ALIGN=64。
  * @copyright SPDX-License-Identifier: Apache-2.0
  */
 
@@ -41,6 +41,19 @@ typedef uintptr_t fifo_data_type;
 #define BUFF_ALIGN(x)
 #endif
 
+/* SPSC 读写指针的缓存行隔离对齐 (默认关闭, 自然对齐):
+ * 单核 MCU 上 uint16_t 半字自然对齐即可; 强制 64 字节对齐会让每个 FIFO 句柄
+ * 膨胀到 ~192 B (100+ 字节空洞). 仅多核且存在跨核缓存行伪共享时, 编译期
+ * 定义 BUFF_SPSC_CACHE_ALIGN=64 恢复独占缓存行布局. */
+#ifndef BUFF_SPSC_CACHE_ALIGN
+#define BUFF_SPSC_CACHE_ALIGN 0
+#endif
+#if BUFF_SPSC_CACHE_ALIGN > 0
+#define BUFF_SPSC_PTR_ALIGN BUFF_ALIGN(BUFF_SPSC_CACHE_ALIGN)
+#else
+#define BUFF_SPSC_PTR_ALIGN
+#endif
+
 /**
  * @brief SPSC 无锁原子操作原语 (全部 buffer 家族统一使用: fifo / fifo_uni / double_buffer)
  * @note acquire/release 内存序: 发布侧 STORE_RELEASE, 观察侧 LOAD_ACQUIRE, 私有侧 LOAD_RELAXED
@@ -74,18 +87,16 @@ typedef uintptr_t fifo_data_type;
 /* -------------------------------------------------------------------------- */
 /**
  * @brief 环形FIFO SPSC无锁缓冲区实现
- * @note 使用编译器原生对齐标签替代硬编码 Padding。
- * @note 针对主流嵌入式核心（Cortex-M7/A、ESP32双核等），Cache Line 一般为 32 或 64
- * 字节，这里强制对齐 64 字节。
+ * @note 读写指针默认自然对齐(避免结构体空洞); 多核伪共享场景可编译期定义 BUFF_SPSC_CACHE_ALIGN=64。
  * @warning 本文件不允许引入 mini_tree 的其他文件。且允许不遵守 VFS 的警告规则。
  */
 struct fifo_spsc {
-	fifo_data_type *buf BUFF_ALIGN(32); /**< 数据缓冲区 (32 字节对齐) */
+	fifo_data_type *buf; /**< 数据缓冲区 (物理缓冲区由调用方按需对齐) */
 	uint16_t	    size;	    /**< 缓冲区容量 */
 	uint16_t	    mask; /**< 掩码值等于 size - 1，用于在最后一步映射物理数组下标 */
 
-	BUFF_ALIGN(64) uint16_t w_ptr; /**< 写指针  */
-	BUFF_ALIGN(64) uint16_t r_ptr; /**< 读指针  */
+	uint16_t w_ptr BUFF_SPSC_PTR_ALIGN; /**< 写指针  */
+	uint16_t r_ptr BUFF_SPSC_PTR_ALIGN; /**< 读指针  */
 };
 
 /**
@@ -168,13 +179,13 @@ int fifo_get_count(struct fifo_spsc *handle, uint16_t *p_count);
  * @warning 本文件不允许引入 mini_tree 的其他文件。且允许不遵守 VFS 的警告规则。
  */
 struct fifo_uni_spsc {
-	uint8_t *buf BUFF_ALIGN(32); /**< 数据缓冲区 (字节数组, 32 字节对齐) */
+	uint8_t *buf; /**< 数据缓冲区 (物理缓冲区由调用方按需对齐) */
 	uint16_t     size;	     /**< 缓冲区容量 (元素个数, 须为 2 的幂) */
 	uint16_t     item_size;	     /**< 单个元素宽度 (字节) */
 	uint16_t     mask;	     /**< 掩码值等于 size - 1，用于在最后一步映射物理数组下标 */
 
-	BUFF_ALIGN(64) uint16_t w_ptr; /**< 写指针 (元素个数, 64 字节对齐, 独占缓存行) */
-	BUFF_ALIGN(64) uint16_t r_ptr; /**< 读指针 (元素个数, 64 字节对齐, 独占缓存行) */
+	uint16_t w_ptr BUFF_SPSC_PTR_ALIGN; /**< 写指针 (元素个数) */
+	uint16_t r_ptr BUFF_SPSC_PTR_ALIGN; /**< 读指针 (元素个数) */
 };
 
 /**
@@ -261,19 +272,17 @@ int fifo_uni_get_count(struct fifo_uni_spsc *handle, uint16_t *p_count);
 /* -------------------------------------------------------------------------- */
 /**
  * @brief 双缓冲区实现
- * @note 使用编译器原生对齐标签替代硬编码 Padding。
- * @note 针对主流嵌入式核心（Cortex-M7/A、ESP32双核等），Cache Line 一般为 32 或 64
- * 字节，这里强制对齐 64 字节。
+ * @note 读写指针默认自然对齐(避免结构体空洞); 多核伪共享场景可编译期定义 BUFF_SPSC_CACHE_ALIGN=64。
  * @warning 本文件不允许引入 mini_tree 的其他文件。且允许不遵守 VFS 的警告规则。
  */
 
 typedef uintptr_t double_buffer_data_type;
 struct double_buffer_spsc {
-	BUFF_ALIGN(32) double_buffer_data_type *buf1; /**< 缓冲区 1 (32 字节对齐) */
-	BUFF_ALIGN(32) double_buffer_data_type *buf2; /**< 缓冲区 2 (32 字节对齐) */
+	double_buffer_data_type *buf1; /**< 缓冲区 1 */
+	double_buffer_data_type *buf2; /**< 缓冲区 2 */
 	uint16_t size;				      /**< 缓冲区容量 */
-	BUFF_ALIGN(64) uint16_t w_ptr; /**< 写指针  */
-	BUFF_ALIGN(64) uint16_t r_ptr; /**< 读指针  */
+	uint16_t w_ptr BUFF_SPSC_PTR_ALIGN; /**< 写指针  */
+	uint16_t r_ptr BUFF_SPSC_PTR_ALIGN; /**< 读指针  */
 };
 /**
  * @brief 初始化双缓冲区 SPSC (写侧/读侧各自独占缓冲)
@@ -370,10 +379,10 @@ struct dual_buffer_spsc {
 	uint16_t size;	    /**< 单个缓冲区容量 (元素个数, 须为 2 的幂) */
 	uint16_t item_size; /**< 单个元素宽度 (字节) */
 
-	BUFF_ALIGN(64) uint16_t w1; /**< 缓冲区 1 写指针  */
-	BUFF_ALIGN(64) uint16_t r1; /**< 缓冲区 1 读指针  */
-	BUFF_ALIGN(64) uint16_t w2; /**< 缓冲区 2 写指针  */
-	BUFF_ALIGN(64) uint16_t r2; /**< 缓冲区 2 读指针  */
+	uint16_t w1 BUFF_SPSC_PTR_ALIGN; /**< 缓冲区 1 写指针  */
+	uint16_t r1 BUFF_SPSC_PTR_ALIGN; /**< 缓冲区 1 读指针  */
+	uint16_t w2 BUFF_SPSC_PTR_ALIGN; /**< 缓冲区 2 写指针  */
+	uint16_t r2 BUFF_SPSC_PTR_ALIGN; /**< 缓冲区 2 读指针  */
 	uint8_t active_w;	    /**< 当前活跃写缓冲索引 (0=buf1, 1=buf2) */
 	uint8_t active_r;	    /**< 当前活跃读缓冲索引 (0=buf1, 1=buf2) */
 };

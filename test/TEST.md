@@ -25,15 +25,19 @@ cd test
 实测结果（默认 `--sim 45`，固件带 `-g`）
 | 后端 | 模式 | 结果 |
 |---|---|---|
-| bare | NO_SYS=1 | 567 pass / 0 fail |
-| bare-preempt | NO_SYS=1 | 502 / 0 |
-| freertos | — | 502 / 0 |
-| rtthread | — | 502 / 0 |
-| mini_os | — | 501 / 0 |
-| net (lwIP loopback) | NO_SYS=1 | 567 / 0 |
-| net-freertos | NO_SYS=0 | 521 / 0 |
-| net-rtthread | NO_SYS=0 | 521 / 0 |
-| net-mini_os | NO_SYS=0 | 520 / 0 |
+| bare | NO_SYS=1 | 931 pass / 0 fail |
+| bare-preempt | NO_SYS=1 | 885 / 0 |
+| freertos | — | 881 / 0 |
+| rtthread | — | 881 / 0 |
+| mini_os | — | 880 / 0 |
+| net (lwIP loopback) | NO_SYS=1 | 962 / 0 |
+| net-freertos | NO_SYS=0 | 912 / 0 |
+| net-rtthread | NO_SYS=0 | 912 / 0 |
+| net-mini_os | NO_SYS=0 | 911 / 0 |
+
+> 测试配置已启用 `CONFIG_USB=y`（`CONFIG_USB_TINYUSB` 关闭，使用 `test/board/src/hal_usb_virtual.c`
+> 虚拟 USB Device HAL），设备树共 22 个设备节点；VFS 09 与 net-api 18 覆盖 USB CDC/HID/NET 与 usbethif。
+> 重新验证前请清掉 `test/build/mt-*` / `fw-*`（曾出现旧 `mini-os` 目标文件未随配置头重编，误报架构不匹配）。
 
 > net 系列配置（`net-freertos` / `net-rtthread` / `net-mini_os`）在 `board/config/` 下，
 > 开启 `CONFIG_LWIP=y` 且保持 `CONFIG_SYS` 未选（NO_SYS=0）。线程模型与加锁顺序见
@@ -151,7 +155,7 @@ sudo ./run.sh "" mqtts-client
 - **链路自动选择**：有线网卡 UP（`en*`/`eth*` 且 `carrier=1`）→ AF_PACKET 绑真实网卡；否则自动建 TAP（`192.168.99.1/24`，lwip 用 `.2`）。
 - **依赖**：root（AF_PACKET / `/dev/net/tun`）、Python 3；TLS 相关还需要 host 版 mbedTLS（配置须加 `-DCMAKE_POLICY_VERSION_MINIMUM=3.5`）。
 - **覆盖**：tcp_client / tcp_server / mqtt_client / mqtt_broker / http_client / tls_client / https_client / mqtts_client。
-- **未覆盖**：`pppif`（4G 模组）、`usbethif`（USB CDC-ECM/RNDIS），需要硬件。
+- **未覆盖**：`pppif`（4G 模组）；`usbethif` 的真实硬件枚举仍需硬件，Renode 侧已由虚拟 USB HAL 覆盖。
 
 ## 目录
 
@@ -159,7 +163,7 @@ sudo ./run.sh "" mqtts-client
 test/
 ├── CMakeLists.txt          固件工程（include 库导出的 usage）
 ├── run.sh                  构建 + 运行入口
-├── board/                  板级：src（board.c + HAL 实现）/ inc / config（四后端 .config）/ dts / linker / renode
+├── board/                  板级：src（board.c + HAL 实现，含 hal_usb_virtual.c）/ inc / config（四后端 .config）/ dts / linker / renode
 ├── common/                 check / check_eq、TestCase 基类、hw-spin
 ├── cases/
 │   ├── hal/                hal_cases.{hh,cc}  —— 00/01/02/03/05/06/07
@@ -188,20 +192,24 @@ test/
 | 01 | `gpio` | **GPIO HAL 全函数**：init/deinit（含 `is_used` 标记、MODER、端口时钟使能）、set/get level、toggle、mode、pull（PUPDR）、speed（OSPEEDR）、output type（开漏/推挽）、AF（AFR0/AFR1 两套寄存器都覆盖：PA5 用 AFR0、PB14 用 AFR1，并验证两个引脚互不串）、空指针与重复 deinit 的拒绝。 |
 | 02 | `uart` | **UART HAL**：init/引脚复用（PA9/PA10 AF7）/BRR=115200、UE/TE/RE 位、写发送、空缓冲与零长度边界、空闲接收超时、DMA 未实现返回 `NOTSUPP`、`VIRQ` 索引映射（USART1/2/6 + 未知基址）、以及**双节点互收**（USART2→USART3 来回各一次，靠 Renode 的 UART hub）。 |
 | 03 | `spi` | **SPI HAL**：总线 init（基址缓存、bus_ready）、hw_open（SPE、CFG1 位宽、CFG2 master、CS 空闲高、MOSI 复用）、与 Renode 从机的**主从交换**（A5 5A 3C 99 逐字节比对）、4 字节同步传输的 CR2 TSIZE、从机队列取空后读回 0x00、只发/只收、动态改 16 位 + LSB 再改回 8 位 MSB、异步与从机 API 均 `NOTSUPP`、关闭后 SPE 清零/CS 抬高。 |
-| 04 | `dts` | **设备树与直接注入**：编译期 DTS 表（16 个节点）里按 label / compatible 查找、节点全路径与 status、逐条属性值（uart-base/baud/tx-pin/af、gpio-port/pin/mode/clk、spi-base 与三根引脚）、缺失 label/prop 返回哨兵、SPI host 级联 1 个 client、probe 顺序表长度；然后**用 DTS 里的数值真的驱动一次 UART 与 GPIO**（init→open→写→BRR 校验 / 置高置低）。 |
+| 04 | `dts` | **设备树与直接注入**：编译期 DTS 表（22 个节点）里按 label / compatible 查找、节点全路径与 status、逐条属性值（uart-base/baud/tx-pin/af、gpio-port/pin/mode/clk、spi-base 与三根引脚）、缺失 label/prop 返回哨兵、SPI host 级联 1 个 client、probe 顺序表长度；然后**用 DTS 里的数值真的驱动一次 UART 与 GPIO**（init→open→写→BRR 校验 / 置高置低）。 |
 | 05 | `adc` | **ADC HAL**：device_init 绑定、hal_adc_init（ADEN、CFGR 分辨率、SQR1 序列长度与首通道）、start/stop、poll_for_conversion 与状态、单通道 read_value、通道表（数量、id、采样时间）与越界/负索引拒绝、删通道后序列同步收缩、deinit_all 清 ADEN 并解绑、四条 DMA 接口全部 `NOTSUPP`、空指针守卫。 |
 | 06 | `can` | **FDCAN HAL**：总线 host 绑定与重入、hw_open（退出 INIT、开回环 TEST.LBCK、位时序写入）、过滤器（ANFS/ANFE 路由到 FIFO0）、状态读取、**回环收发**（标准帧 + 扩展帧，ID/DLC/负载/EFF 标志）、空 FIFO 的超时与零超时 `AGAIN`、非法 DLC/FIFO 索引拒绝、FIFO1 `NOTSUPP`；再切普通模式经 Renode CAN hub 做**双节点互通**（两个方向各一帧，并验证发送方不回收自己的帧）。 |
 | 07 | `i2c` | **I2C HAL**：host/dev 绑定、hw_open（CR1 PE）、写 4 字节、读 4 字节、与回显从机（0x50）的内容比对、先写后读的合并事务、无应答从机的干净失败、空/零长度边界、三条 DMA 接口 `NOTSUPP`、关闭后 PE 清零。 |
-| 08 | `vfs-core` | **VFS 核心链路**：设备树初始化 + 设备数（16）+ probe 幂等；按 label / compatible 找设备；`device_open`→`set/get/toggle`→`close` 走的是 `file_operations` 而不是 HAL 直调；同一套流程**分两遍跑**——裸机在 xtask 协程里（`PT_DELAY` 主动让出，验证不会阻塞主循环），RTOS 在测试任务里；还验证 `device priv` 绑定与协程/任务序列完整。 |
-| 09 | `vfs-periph` | **每类外设都走一遍 VFS**（open → ioctl → 校验 → close）：ADC（通道数、poll、读值）、DAC（写读一致 + 启动输出）、TIM（PWM 更新、读 ARR=249、裸标量参数尺寸不匹配被拒、读计数器）、SPI（close+open 复位格式后做 4 字节全双工）、I2C（写 4 读 4 回显一致）、CAN（回环收帧，ID=0x321 / DLC=4）。 |
+| 08 | `vfs-core` | **VFS 核心链路**：设备树初始化 + 设备数（22）+ probe 幂等；按 label / compatible 找设备；`device_open`→`set/get/toggle`→`close` 走的是 `file_operations` 而不是 HAL 直调；同一套流程**分两遍跑**——裸机在 xtask 协程里（`PT_DELAY` 主动让出，验证不会阻塞主循环），RTOS 在测试任务里；还验证 `device priv` 绑定与协程/任务序列完整。 |
+| 09 | `vfs-periph` | **每类外设都走一遍 VFS**（open → ioctl → 校验 → close）：ADC（通道数、poll、读值）、DAC（写读一致 + 启动输出）、TIM（PWM 更新、读 ARR=249、裸标量参数尺寸不匹配被拒、读计数器）、SPI（close+open 复位格式后做 4 字节全双工）、I2C（写 4 读 4 回显一致）、CAN（回环收帧，ID=0x321 / DLC=4）、**USB**（双 CDC 虚拟串口各 `reg` 独立收发/部分读/无串扰，HID 双向 Report 与 report-id，虚拟网卡 MAC=02:..:22 / MTU=1514 / 二层帧回环且对端 MAC 不冲突）。 |
 | 10 | `wdt-rtc` | **看门狗与 RTC（经 VFS）**：RTC 设置/读取时间（年月日时分全部比对）、亚秒计数器在走、重复读取仍有效且日期小时不被走时打乱、闹钟 A 与唤醒定时器的设置/取消、强制停止；IWDG 打开并启动、喂狗、改超时到 3s、改完再喂、零尺寸参数被拒、拉到上限再恢复到 2s（反算 PR=2 / RLR=3999 回读）、周期喂狗下不死、收尾留最长超时。 |
 | 11 | `iwdg-reset` | **真复位**（破坏性，默认不跑，`./run.sh 11` 才跑）：开 IWDG 100ms 超时后**故意不喂**，断言机器被复位；靠 backup SRAM 里的标记跨复位存活来区分"重启过"与"没跑起来"。所以它和其它用例不能连跑。 |
 | 12 | `backend-task` | **后端原生任务 API 的可调度性**（故意不走内部可移植层）：bare 用 `xscheduler_task_create` 建周期任务，先断言"不推 tick 就不跑"，再推 8 个 tick 断言正好跑 8 次、调度时钟前进；FreeRTOS `xTaskCreate`（任务末尾 `vTaskDelete(NULL)`）；RT-Thread `rt_thread_create`+`rt_thread_startup`；mini-os `mini_os_thread_create`。三者都用 5ms 轮询等任务把计数/标志写完（单次长延时会被高优先级主任务抢在中间读到半成品）。 |
 | 13 | `coroutine` | **多协程交错**（裸机 xtask protothread 专用，其它后端只有一条 skip 断言）：两个协程各自 `PT_DELAY`，断言事件序列 6 条、A 先 B 后、延时短的先醒（`b` 早于 `a`）、各自只被调度 3 次（`PT_END` 之后不再进入）、总 tick ≤ 20（证明是并行推进而不是串行相加）；结束时把 TCB 摘链。 |
 | 14 | `event-bus` | **事件总线**（用 `event_bus_start_poll` 手动推进，不建分发任务，四后端一致）：区间订阅两个范围、投递命中区间且单轮只消费 1 条、参数与 ID 原样传递、另一区间不被打扰、无人订阅的 ID 被消费但不算丢弃、队列打满后继续投递返回 `NOSPC` 且丢弃计数增长、一次 poll 排空整队、封表后订阅被拒。 |
 
+**17 `bottom-half` / 18 `net-api` / 20 `disproof` / 21 `bug-regress`**（运行时与回归组补充）：
+17 走 `bh/work_queue` 的无界 FIFO + `CLZ` 优先级 + 执行期补跑/抢占；18 在 `CONFIG_LWIP` 配置下跑 TCP 回环 echo，并在 net/net-* 配置追加 `ethif` 与 `usbethif` 的 ARP 解析、链式 pbuf 发送回归；20 校验各类非法输入/状态被干净拒绝；21 是 `mini_slot` 越界写 / 裸机多队列位图等历史 Bug 回归。
+
 **没有覆盖的部分**（都是已知留白，不是漏跑）：UART/SPI/I2C 的中断与 DMA 路径（实现返回
-`NOTSUPP`，用例只断言"干净地拒绝"）、CAN 的 RX FIFO1、RTC 闹钟中断派发、USB / 网络。
+`NOTSUPP`，用例只断言"干净地拒绝"）、CAN 的 RX FIFO1、RTC 闹钟中断派发、`pppif`（4G 模组）、
+真实 USB 控制器硬件枚举（Renode 用 `hal_usb_virtual.c` 虚拟 HAL 覆盖 VFS/lwIP 全链路）。
 
 ## 排错
 

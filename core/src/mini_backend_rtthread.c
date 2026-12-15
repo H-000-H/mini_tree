@@ -155,6 +155,7 @@ mt_err_t mini_mutex_create_static_recursive(mini_mutex_t **out, void *storage, s
 					      "mini_rmtx");
 }
 
+#if MINI_MUTEX_POOL_SIZE > 0
 /* 池化互斥锁: 给拿不出静态存储的调用方 (lwIP sys_mutex_new) 用 */
 static struct mini_mutex	   mutex_pool[MINI_MUTEX_POOL_SIZE] MINI_ALIGNED(4);
 static uint8_t			   mutex_used[MINI_MUTEX_POOL_SIZE] MINI_ALIGNED(4);
@@ -186,6 +187,18 @@ mt_err_t mini_mutex_create(mini_mutex_t **out)
 	*out = (mini_mutex_t *)&mutex_pool[idx];
 	return MINI_OK;
 }
+#else
+mt_err_t mini_mutex_create(mini_mutex_t **out)
+{
+	if (!out)
+		return MINI_ERR_INVAL;
+	if (hal_is_in_isr())
+		return MINI_ERR_ISR;
+	/* 池未编入 (CONFIG_OS_MUTEX_POOL_SIZE=0): 需调用方自备静态存储 */
+	*out = NULL;
+	return MINI_ERR_NOMEM;
+}
+#endif /* MINI_MUTEX_POOL_SIZE > 0 */
 
 mt_err_t mini_mutex_lock(mini_mutex_t *mtx, uint32_t timeout_ms)
 {
@@ -225,9 +238,11 @@ void mini_mutex_destroy(mini_mutex_t *mtx)
 	else
 		rt_sem_detach(&mutex->u.sem);
 
+#if MINI_MUTEX_POOL_SIZE > 0
 	/* 仅池内对象归还槽位; 静态存储的对象不在池内 */
 	if (mutex >= mutex_pool && mutex < &mutex_pool[MINI_MUTEX_POOL_SIZE])
 		MINI_IGNORE_RESULT(mini_slot_release(&mutex_pool_ctrl, (int)(mutex - mutex_pool)));
+#endif
 }
 
 /* -------------------------------------------------------------------------- */
@@ -263,6 +278,7 @@ mt_err_t mini_sem_create_binary_static(mini_sem_t **out, void *storage, size_t s
 	return MINI_OK;
 }
 
+#if MINI_SEM_POOL_SIZE > 0
 /* 池化信号量: 给拿不出静态存储的调用方 (lwIP sys_sem_new) 用 */
 static struct mini_sem		 sem_pool[MINI_SEM_POOL_SIZE] MINI_ALIGNED(4);
 static uint8_t			 sem_used[MINI_SEM_POOL_SIZE] MINI_ALIGNED(4);
@@ -292,6 +308,16 @@ mt_err_t mini_sem_create_binary(mini_sem_t **out)
 	*out = (mini_sem_t *)sem;
 	return MINI_OK;
 }
+#else
+mt_err_t mini_sem_create_binary(mini_sem_t **out)
+{
+	if (!out)
+		return MINI_ERR_INVAL;
+	/* 池未编入 (CONFIG_OS_SEM_POOL_SIZE=0): 需调用方自备静态存储 */
+	*out = NULL;
+	return MINI_ERR_NOMEM;
+}
+#endif /* MINI_SEM_POOL_SIZE > 0 */
 
 mt_err_t mini_sem_wait(mini_sem_t *sem, uint32_t timeout_ms)
 {
@@ -348,9 +374,11 @@ void mini_sem_destroy(mini_sem_t *sem)
 	rt_sem_detach(&obj->sem);
 	obj->inited = false;
 
+#if MINI_SEM_POOL_SIZE > 0
 	/* 仅池内对象归还槽位 */
 	if (obj >= sem_pool && obj < &sem_pool[MINI_SEM_POOL_SIZE])
 		MINI_IGNORE_RESULT(mini_slot_release(&sem_pool_ctrl, (int)(obj - sem_pool)));
+#endif
 }
 
 /* -------------------------------------------------------------------------- */
@@ -517,8 +545,12 @@ mt_err_t mini_task_create_handle(const char *name, uint32_t stack_size, uint32_t
 /* SysTick 入口 (向量表引用)                                                    */
 /* -------------------------------------------------------------------------- */
 /* RT-Thread 的 tick 语义属于后端：进中断 → 加 tick → 出中断。
- * 放在库里，板级不用再抄一遍，也不用 include rtthread.h。 */
-MINI_WEAK void SysTick_Handler(void)
+ * 放在库里，板级不用再抄一遍，也不用 include rtthread.h。
+ * 必须强符号: arch/arm/cortex-m/arch_tick.c 也提供 MINI_WEAK 的 SysTick_Handler
+ * (调空桩 arch_tick_irq_handler)，同为弱符号时链接器先拉入 arch_tick.o 就会
+ * 顶掉本实现 → rt_tick 永不递增, rt_thread_mdelay / 超时全部卡死。
+ * 板级若要换节拍源，应覆盖 rt_hw_board_init() + 自己的时基 ISR。 */
+void SysTick_Handler(void)
 {
 	rt_interrupt_enter();
 	rt_tick_increase();
