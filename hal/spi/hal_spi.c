@@ -5,6 +5,22 @@
  * @note Weak empty HAL stub — board overrides.
  *       移植时直接复制本文件为板级强实现, 按各函数 Doxygen @note 平台内部约定实现。
  * @copyright SPDX-License-Identifier: Apache-2.0
+ 
+ *
+ * +-------------------------------------------------------------------------------------------------------------------------+
+ * | VFS (vfs-spi.c) DTS -> HAL 字段映射                                                                                     |
+ * +-------------+---------------------------------------------------+-------------------------------------------------------+
+ * | 级别        | DTS 属性                                          | HAL 配置字段                                          |
+ * +-------------+---------------------------------------------------+-------------------------------------------------------+
+ * | Host 必选   | spi-base / spi-clk                                | cfg.spi / cfg.spi_clk_periph                          |
+ * | Host 必选   | mosi/miso/sclk-{port,pin,clk,af}                  | cfg.{mosi,miso,sclk}.*                                |
+ * | Host 可选   | mosi/miso/sclk-{output-type,speed,mode,pull}      | cfg.{mosi,miso,sclk}.*                                |
+ * | Host 可选   | irqn / irq-priority / it-enable                   | cfg.{irqn,irq_priority,it_enable}                     |
+ * | Host 可选   | max-trans(fer)-buffer / dma-{tx,rx}-cfg[14]       | cfg.{max_transfer_sz,dma_tx,dma_rx}                   |
+ * | Client 必选 | cs-{port,pin,clk} / spi-mode / spi-max-frequency  | dev_cfg.{cs_*,mode,clock_speed_hz}                    |
+ * | Client 可选 | transfer-direction / data-width / nss / bit-order | dev_cfg.{transfer_direction,data_width,nss,bit_order} |
+ * | Client 可选 | crc-calculation / crc-poly / standard             | dev_cfg.{crc_calculation,crc_poly,standard}           |
+ * +-------------+---------------------------------------------------+-------------------------------------------------------+
  */
 
 #include "hal_spi.h"

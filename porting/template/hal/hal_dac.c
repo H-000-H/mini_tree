@@ -5,6 +5,21 @@
  * @note Weak empty HAL stub — board overrides.
  *       移植时直接复制本文件为板级强实现, 按各函数 Doxygen @note 平台内部约定实现。
  * @copyright SPDX-License-Identifier: Apache-2.0
+ 
+ *
+ * +---------------------------------------------------------------------------------------------------+
+ * | VFS (vfs-dac.c) DTS -> HAL 字段映射                                                               |
+ * +------+-----------------------------------------+--------------------------------------------------+
+ * | 级别 | DTS 属性                                | HAL 配置字段                                     |
+ * +------+-----------------------------------------+--------------------------------------------------+
+ * | 必选 | dac-base / dac-clk                      | host->dac_handle / config.dac_clk_periph         |
+ * | 必选 | channel / trigger-source                | config.{channel,trigger_source}                  |
+ * | 可选 | data-align / output-buf / dma-enable    | config.{data_align,output_buf,dma_enable}        |
+ * | 可选 | it-enable / sw-trigger / dma-data-align | config.{it_enable,dac_sw_trigger,dma_data_align} |
+ * | 可选 | wave-auto-generation-{mode,config}      | config.wave_auto_generation_*                    |
+ * | 可选 | gpio-pin[8]                             | host->gpio_cfg.*                                 |
+ * | 可选 | dma-cfg[...] + dma-*                    | host->dma_cfg.*                                  |
+ * +------+-----------------------------------------+--------------------------------------------------+
  */
 
 #include "hal_dac.h"

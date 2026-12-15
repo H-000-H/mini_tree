@@ -5,6 +5,21 @@
  * @note Weak empty HAL stub — board overrides.
  *       移植时直接复制本文件为板级强实现, 按各函数 Doxygen @note 平台内部约定实现。
  * @copyright SPDX-License-Identifier: Apache-2.0
+ 
+ *
+ * +----------------------------------------------------------------------------------------------+
+ * | VFS (vfs-uart.c) DTS -> HAL 字段映射                                                         |
+ * +------+---------------------------------------------+-----------------------------------------+
+ * | 级别 | DTS 属性                                    | HAL 配置字段                            |
+ * +------+---------------------------------------------+-----------------------------------------+
+ * | 必选 | uart-base / uart-clk / uart-baud            | cfg.{uart,uart_clk_periph,baud_rate}    |
+ * | 必选 | data-width / parity / stop-bits             | cfg.{data_width,parity,stop_bits}       |
+ * | 必选 | tx-{port,pin,clk,af} / rx-{port,pin,clk,af} | cfg.tx.* / cfg.rx.*                     |
+ * | 可选 | direction / hw-control / oversampling       | cfg.{direction,hw_control,oversampling} |
+ * | 可选 | tx/rx-{output-type,speed,mode,pull}         | cfg.{tx,rx}.*                           |
+ * | 可选 | irqn / irq-priority / it-enable             | cfg.{irqn,irq_priority,it_enable}       |
+ * | 可选 | dma-cfg[15]                                 | cfg.dma_cfg.*                           |
+ * +------+---------------------------------------------+-----------------------------------------+
  */
 
 #include "hal_uart.h"

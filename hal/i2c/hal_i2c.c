@@ -5,6 +5,20 @@
  * @note Weak empty HAL stub — board overrides.
  *       移植时直接复制本文件为板级强实现, 按各函数 Doxygen @note 平台内部约定实现。
  * @copyright SPDX-License-Identifier: Apache-2.0
+ 
+ *
+ * +------------------------------------------------------------------------------------------------------------+
+ * | VFS (vfs-i2c.c) DTS -> HAL 字段映射                                                                        |
+ * +-----------+--------------------------------------------------+---------------------------------------------+
+ * | 级别      | DTS 属性                                         | HAL 配置字段                                |
+ * +-----------+--------------------------------------------------+---------------------------------------------+
+ * | Host 必选 | i2c-base / i2c-clk                               | cfg.i2c / cfg.i2c_clk_periph                |
+ * | Host 必选 | scl-{port,pin,clk,af} / sda-{port,pin,clk,af}    | cfg.scl.* / cfg.sda.*                       |
+ * | Host 可选 | scl/sda-{output-type,speed,mode,pull}            | cfg.{scl,sda}.*                             |
+ * | Host 可选 | irqn / irq-priority / it-enable / i2c-mode       | cfg.{irqn,irq_priority,it_enable,mode}      |
+ * | Host 可选 | max-transfer-buffer / dma-{tx,rx}-cfg[14]        | cfg.{max_transfer_sz,dma_tx,dma_rx}         |
+ * | Client    | reg / i2c-address / clock-frequency / ack-enable | dev_cfg.{address,clock_speed_hz,ack_enable} |
+ * +-----------+--------------------------------------------------+---------------------------------------------+
  */
 
 #include "hal_i2c.h"

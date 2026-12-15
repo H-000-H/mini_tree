@@ -5,6 +5,18 @@
  * @note Weak empty HAL stub — board overrides.
  *       移植时直接复制本文件为板级强实现, 按各函数 Doxygen @note 平台内部约定实现。
  * @copyright SPDX-License-Identifier: Apache-2.0
+ 
+ *
+ * +--------------------------------------------------------------------------------------------+
+ * | VFS (vfs-rtc.c) DTS -> HAL 字段映射                                                        |
+ * +------+----------------------------------+--------------------------------------------------+
+ * | 级别 | DTS 属性                         | HAL 配置字段                                     |
+ * +------+----------------------------------+--------------------------------------------------+
+ * | 必选 | hw-instance                      | cfg.rtc                                          |
+ * | 可选 | clk-source                       | cfg.clk_source (0 回落 LSE)                      |
+ * | 可选 | async-prediv / sync-prediv       | cfg.{async_prediv,sync_prediv} (均 0 回落 32767) |
+ * | 可选 | format-24h / irqn / irq-priority | cfg.{format_24h,irqn,irq_priority}               |
+ * +------+----------------------------------+--------------------------------------------------+
  */
 
 #include "hal_rtc.h"

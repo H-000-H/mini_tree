@@ -5,6 +5,25 @@
  * @note Weak empty HAL stub — board overrides.
  *       移植时直接复制本文件为板级强实现, 按各函数 Doxygen @note 平台内部约定实现。
  * @copyright SPDX-License-Identifier: Apache-2.0
+ 
+ *
+ * +---------------------------------------------------------------------------------------------------------+
+ * | VFS (vfs-adc.c) DTS -> HAL 字段映射                                                                     |
+ * +--------+------------------------------------------+-----------------------------------------------------+
+ * | 级别   | DTS 属性                                 | HAL 配置字段                                        |
+ * +--------+------------------------------------------+-----------------------------------------------------+
+ * | 必选   | adc-base / adc-clk-bus                   | host->adc_handle / config.adc_clk_bus               |
+ * | 必选   | channel-num / resolution / align         | config.{channel_num,resolution,align}               |
+ * | 必选   | sequencer-mode / continuous-mode         | config.{sequencer_mode,continuous_mode}             |
+ * | 必选   | trigger-src / sequencer-{length,discont} | config.{trigger_src,SequencerLength,Discont}        |
+ * | 必选   | eoc-flag / dma-mode / output-buf         | config.{EOC_flag,dma_mode,output_buf}               |
+ * | 可选   | internal-ch-{enable,select} / sw-trigger | config.{internal_ch_*,sw_trigger}                   |
+ * | 可选   | dma-reg-mode                             | config.dma_reg_mode                                 |
+ * | 可选   | gpio-pin[8]                              | host->gpio_cfg.*                                    |
+ * | 可选   | multi-cfg[4]                             | host->multi_cfg.*                                   |
+ * | 可选   | dma-cfg[16]                              | host->dma_cfg.*                                     |
+ * | 子节点 | channels[*]                              | host->channels[i].{channel_id,rank,sample_time,...} |
+ * +--------+------------------------------------------+-----------------------------------------------------+
  */
 
 #include "hal_adc.h"

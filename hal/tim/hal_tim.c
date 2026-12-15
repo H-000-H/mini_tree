@@ -5,6 +5,20 @@
  * @note Weak empty HAL stub — board overrides.
  *       移植时直接复制本文件为板级强实现, 按各函数 Doxygen @note 平台内部约定实现。
  * @copyright SPDX-License-Identifier: Apache-2.0
+ 
+ *
+ * +--------------------------------------------------------------------------------------------------------------------+
+ * | VFS (vfs-tim.c) DTS -> HAL 字段映射                                                                                |
+ * +----------+---------------------------------------------------+-----------------------------------------------------+
+ * | 级别     | DTS 属性                                          | HAL 配置字段                                        |
+ * +----------+---------------------------------------------------+-----------------------------------------------------+
+ * | 必选     | hw-instance / tim-mode                            | host->tim_handle / host->mode                       |
+ * | 必选     | prescaler / counter-mode / autoreload             | host->base.{prescaler,counter_mode,autoreload}      |
+ * | 可选     | clk-periph / irqn / irq-priority / interrupt-mask | host.{clk_periph,irqn,irq_priority,int_mask}        |
+ * | 可选     | clock-division / repetition-counter               | host->base.{clock_division,repetition_counter}      |
+ * | 可选     | active-chn-mask                                   | host->active_chn_mask                               |
+ * | 模式专属 | oc / ic / encoder / hall 通道与引脚 / bdtr        | host->{oc_mode,ic_mode,encoder_mode,hall_mode,bdtr} |
+ * +----------+---------------------------------------------------+-----------------------------------------------------+
  */
 
 #include "hal_tim.h"

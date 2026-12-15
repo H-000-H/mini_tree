@@ -42,9 +42,9 @@
 | `lib/` | Local optional libraries (`mini-os`, `mini-ota`, `sys_cmd`) |
 | `mini-log/` | Crash / console / flash ring logger |
 | `cmake/` | Build modules, cross toolchain and dependency adapters |
-| `tools/` | `dts/dtc-lite.py`, `kconfig/`, `gen/`, `deps/` |
-| `porting/` | [Porting hub](porting/README.md), ready-to-copy [template/](porting/template/), [checklist](porting/CHECKLIST.md) |
-| `docs/` | Detailed docs — [English](docs/en/SUMMARY.md) / [中文](docs/cn/SUMMARY.md) |
+| `tools/` | `dts/dtc-lite.py`, `kconfig/`, `gen/`, `deps/`, `gen_docs_html.py` |
+| `porting/` | [Porting hub (EN)](porting/en/README.md) / [中文](porting/README.md), ready-to-copy [template/](porting/template/), [checklist](porting/en/CHECKLIST.md), [CH32V307 example](porting/examples/ch32v307/) |
+| `docs/` | [Unified Offline HTML Portal](docs/index.html) · [English](docs/en/SUMMARY.md) / [中文](docs/cn/SUMMARY.md) |
 | `test/` | Integration firmware and 9-backend test matrix ([TEST.md](test/TEST.md)) |
 | `ide/` | Editor stubs |
 
@@ -54,7 +54,19 @@
 2. Edit `board/dts/board.dts` and the SoC `.dtsi`, `board/config/bare.config`, and implement the `hal_*.c` files you need. `board_port.cmake` only needs `mini_tree_register(DTS ...)` — `dtsi/` and `dt-bindings/` next to `board/dts/` are inferred automatically; add `mini_tree_register(LIB ...)` for a kernel or third-party library.
 3. `main()` calls `mini_tree_init()` then `mini_tree_start_with_schedule()` (or `mini_tree_start()` plus your own loop).
 
-Follow [porting/CHECKLIST.md](porting/CHECKLIST.md) for the full bring-up list. The board only provides strong HAL symbols via an OBJECT library — no custom linker script.
+Follow [porting/en/CHECKLIST.md](porting/en/CHECKLIST.md) for the full bring-up list. The board only provides strong HAL symbols via an OBJECT library — no custom linker script.
+
+### Offline Documentation Portal
+
+All repository documentation, the interactive porting checklist, and the 20-module / 193-function HAL catalog with CH32V307 reference code are bundled into a single portable offline file: **[docs/index.html](docs/index.html)** (zero external dependencies, no machine-specific paths).
+
+- **Open**: Double-click `docs/index.html` (or drag into any browser) on Windows / macOS / Linux.
+- **Navigate**: Switch between **中文文档 / HAL 与示例 / 移植清单 / English**; press `/` for instant global search (`Esc` to clear); click **🌐 EN / 中文版** on any bilingual doc to toggle languages; check off items in **移植清单** (saved in browser `localStorage`); switch between 4 built-in themes.
+- **Regenerate** after editing or adding any `.md` file or HAL example:
+
+```bash
+python3 tools/gen_docs_html.py
+```
 
 ### Verify
 
@@ -100,9 +112,9 @@ Follow [porting/CHECKLIST.md](porting/CHECKLIST.md) for the full bring-up list. 
 | `lib/` | 本地可选库（`mini-os`、`mini-ota`、`sys_cmd`） |
 | `mini-log/` | 故障 / 控制台 / Flash 环形日志 |
 | `cmake/` | 构建模块、交叉工具链与依赖适配 |
-| `tools/` | `dts/dtc-lite.py`、`kconfig/`、`gen/`、`deps/` |
-| `porting/` | [移植入口](porting/README.md)、可复制模板 [template/](porting/template/)、[清单](porting/CHECKLIST.md) |
-| `docs/` | 详细文档 — [中文导航](docs/cn/SUMMARY.md) / [English](docs/en/SUMMARY.md) |
+| `tools/` | `dts/dtc-lite.py`、`kconfig/`、`gen/`、`deps/`、`gen_docs_html.py` |
+| `porting/` | [移植入口](porting/README.md) / [EN](porting/en/README.md)、可复制模板 [template/](porting/template/)、[清单](porting/CHECKLIST.md)、[CH32V307 示例](porting/examples/ch32v307/) |
+| `docs/` | [统一离线文档门户](docs/index.html) · [中文导航](docs/cn/SUMMARY.md) / [English](docs/en/SUMMARY.md) |
 | `test/` | 集成测试固件与九后端矩阵（[TEST.md](test/TEST.md)） |
 | `ide/` | 编辑器桩文件 |
 
@@ -113,6 +125,18 @@ Follow [porting/CHECKLIST.md](porting/CHECKLIST.md) for the full bring-up list. 
 3. `main()` 调用 `mini_tree_init()` 再调 `mini_tree_start_with_schedule()`（或 `mini_tree_start()` + 自写主循环）。
 
 完整移植项见 [porting/CHECKLIST.md](porting/CHECKLIST.md)。板级只需在 OBJECT 库里提供强 HAL 符号，不需要自定义链接脚本。
+
+### 离线统一文档中心
+
+全仓库中英文文档、交互式移植清单以及 20 个 HAL 模块 / 193 函数（含 VFS→DTS 映射表与 CH32V307 参考源码）已整合为单文件可移植门户：**[docs/index.html](docs/index.html)**（零外部依赖，无本机路径）。
+
+- **打开方式**：在任意电脑（Windows / macOS / Linux）直接双击 `docs/index.html` 或拖进浏览器即可离线查阅。
+- **常用操作**：顶部/左侧切换 **中文文档 / HAL 与示例 / 移植清单 / English**；按 `/` 全局实时搜索（`Esc` 清空）；中英文双语文档右上角点 **🌐 EN 英文版 / 中文版** 一键互切；**移植清单** 支持勾选并本地持久化；右上角支持 4 套主题切换。
+- **更新生成**：修改或新增任意 `.md` 文档或 HAL 示例后，在仓库根目录运行后刷新浏览器即可：
+
+```bash
+python3 tools/gen_docs_html.py
+```
 
 ### 验证状态
 

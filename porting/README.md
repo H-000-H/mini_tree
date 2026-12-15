@@ -1,7 +1,7 @@
 # mini-tree 板级移植入口 (`porting/`)
 
 > **逐文件移植指导（推荐入口）**：见 [PORTING_GUIDE.md](PORTING_GUIDE.md)——按"每个文件怎么移植"组织的左目录右方法手册，复制 `template/` 后逐项对照即可；含三类静默坑（`-I`/`.dtsi`、`OBJECT` 库、主频）的非静默加固代码。
-> **离线 HTML 版**：[PORTING_GUIDE.html](PORTING_GUIDE.html)——带左侧目录、实时搜索、锚点跳转、代码高亮，双击即开、可直接分享，零外部依赖。内容源仍是 md，改完运行 `python3 porting/md2html.py` 重新生成（生成器 [md2html.py](md2html.py)，零第三方库）。
+> **离线文档中心**：[../docs/index.html](../docs/index.html)（用法与更新方式见根目录 [../README.md](../README.md)）。
 > **移植检查清单**：见 [CHECKLIST.md](CHECKLIST.md)（分类清单形式，直接在编辑器中勾选 `[x]` 跟踪进度）。
 > **开箱即用移植模板**：直接复制本目录下的 [template/](template/) 到新工程根目录（内含 `board/` 与去除了 `MINI_WEAK` 的全套 `hal_*.c` 强覆盖模板 + `CMakeLists.txt`），按需删留外设文件即可。
 > **完整原理与设备树细节**：见 [../docs/cn/device_tree_porting.md](../docs/cn/device_tree_porting.md)。

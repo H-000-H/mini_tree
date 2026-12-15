@@ -9,6 +9,17 @@
  *        - 若关闭 CONFIG_USB_TINYUSB 改用原厂 USB 库或 CherryUSB, 可参照 mini-tree/hal/usb/hal_usb.c
  *          后半部分一并实现协议栈与类数据面钩子。
  * @copyright SPDX-License-Identifier: Apache-2.0
+ 
+ *
+ * +--------------------------------------------------------------------------------------------------+
+ * | VFS (vfs-usb.c) DTS -> HAL 字段映射                                                              |
+ * +------+---------------------------------------------+---------------------------------------------+
+ * | 级别 | DTS 属性                                    | HAL 配置字段                                |
+ * +------+---------------------------------------------+---------------------------------------------+
+ * | 必选 | usb-base / rhport (或 reg)                  | cfg.usb_base / cfg.rhport                   |
+ * | 可选 | irqn / high-speed / vbus-sense / dma-enable | cfg.{irqn,high_speed,vbus_sense,dma_enable} |
+ * | 可选 | dp-{port,pin,af} / dm-{port,pin,af}         | cfg.dp.* / cfg.dm.*                         |
+ * +------+---------------------------------------------+---------------------------------------------+
  */
 
 /* 整个文件由 CONFIG_USB 守门: 关闭 USB 时 hal/usb 不在 include 路径里,

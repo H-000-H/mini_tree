@@ -3,6 +3,19 @@
  * @author H-000-H
  * @brief Ethernet HAL 弱桩实现 (供板级 OBJECT 库强符号覆盖)
  * @copyright SPDX-License-Identifier: Apache-2.0
+ 
+ *
+ * +---------------------------------------------------------------------+
+ * | VFS (vfs-eth.c) DTS -> HAL 字段映射                                 |
+ * +------+------------------------------------+-------------------------+
+ * | 级别 | DTS 属性                           | HAL 配置字段            |
+ * +------+------------------------------------+-------------------------+
+ * | 必选 | eth-base                           | cfg.base_addr           |
+ * | 可选 | eth-clk                            | cfg.clk_reg             |
+ * | 可选 | phy-addr / phy-mode (0=RMII,1=MII) | cfg.phy_addr / cfg.mode |
+ * | 可选 | mtu / flags                        | cfg.mtu / cfg.flags     |
+ * | 可选 | mac-addr[6]                        | cfg.mac[0..5]           |
+ * +------+------------------------------------+-------------------------+
  */
 
 #include "hal_eth.h"

@@ -4,6 +4,21 @@
  * @brief CAN HAL 弱符号默认桩 — 板级提供强实现覆盖
  * @note  移植时直接复制本文件为板级强实现, 按各函数 Doxygen @note 平台内部约定实现。
  * @copyright SPDX-License-Identifier: Apache-2.0
+ 
+ *
+ * +------------------------------------------------------------------------------------------------+
+ * | VFS (vfs-can.c) DTS -> HAL 字段映射                                                            |
+ * +------+---------------------------------------------+-------------------------------------------+
+ * | 级别 | DTS 属性                                    | HAL 配置字段                              |
+ * +------+---------------------------------------------+-------------------------------------------+
+ * | 必选 | can-base / can-clk                          | cfg.can / cfg.can_clk_periph              |
+ * | 必选 | tx-{port,pin,clk,af} / rx-{port,pin,clk,af} | cfg.tx.* / cfg.rx.*                       |
+ * | 可选 | tx/rx-{output-type,speed,mode,pull}         | cfg.{tx,rx}.*                             |
+ * | 可选 | irqn / irq-priority / it-enable             | cfg.{irqn,irq_priority,it_enable}         |
+ * | 可选 | prescaler / mode / sjw / bs1 / bs2          | cfg.{prescaler,mode,sjw,bs1,bs2}          |
+ * | 可选 | auto-{bus-off,wakeup,retransmit}            | cfg.auto_*                                |
+ * | 可选 | rx-fifo-locked / tx-fifo-prio / tt-mode     | cfg.{rx_fifo_locked,tx_fifo_prio,tt_mode} |
+ * +------+---------------------------------------------+-------------------------------------------+
  */
 
 #include "hal_can.h"

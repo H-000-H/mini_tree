@@ -4,6 +4,11 @@
  * @brief hal platform safety 实现
  * @note  移植时按各函数 Doxygen @note 平台内部约定实现。
  * @copyright SPDX-License-Identifier: Apache-2.0
+ 
+ *
+ * +----------------------------------------------------------------------+
+ * | HAL-Only: 无 VFS / 无 DTS (由安全停机与 BOD NMI 路径直接调用)        |
+ * +----------------------------------------------------------------------+
  */
 
 #include "hal_platform_safety.h"

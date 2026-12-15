@@ -3,6 +3,17 @@
  * @author H-000-H
  * @brief OPA HAL 弱桩实现 (供板级 OBJECT 库强符号覆盖)
  * @copyright SPDX-License-Identifier: Apache-2.0
+ 
+ *
+ * +--------------------------------------------------------------------------+
+ * | VFS (vfs-opa.c) DTS -> HAL 字段映射                                      |
+ * +------+-------------------------------+-----------------------------------+
+ * | 级别 | DTS 属性                      | HAL 配置字段                      |
+ * +------+-------------------------------+-----------------------------------+
+ * | 必选 | instance                      | cfg.instance (0..3 -> OPA1..OPA4) |
+ * | 可选 | mode / pga-gain               | cfg.mode / cfg.pga_gain           |
+ * | 可选 | pos-input / neg-input / flags | cfg.{pos_input,neg_input,flags}   |
+ * +------+-------------------------------+-----------------------------------+
  */
 
 #include "hal_opa.h"

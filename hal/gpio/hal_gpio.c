@@ -5,6 +5,19 @@
  * @note Weak empty HAL stub — board overrides.
  *       移植时直接复制本文件为板级强实现, 按各函数 Doxygen @note 平台内部约定实现。
  * @copyright SPDX-License-Identifier: Apache-2.0
+ 
+ *
+ * +---------------------------------------------------------------------------------+
+ * | VFS (vfs-gpio.c) DTS -> HAL 字段映射                                            |
+ * +------+-------------------------------------+------------------------------------+
+ * | 级别 | DTS 属性                            | HAL 配置字段                       |
+ * +------+-------------------------------------+------------------------------------+
+ * | 必选 | gpio-port / gpio-pin / gpio-clk     | pdev.{port,pin,clk_bus}            |
+ * | 必选 | gpio-mode / gpio-pull               | cfg.{mode,pull}                    |
+ * | 可选 | gpio-speed / gpio-otype / gpio-af   | cfg.{speed,output_type,af}         |
+ * | 可选 | gpio-intr / gpio-deinit-{mode,pull} | cfg.{intr,deinit_mode,deinit_pull} |
+ * | 可选 | default-level                       | VFS init 后自动设初始电平          |
+ * +------+-------------------------------------+------------------------------------+
  */
 
 #include "hal_gpio.h"

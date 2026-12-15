@@ -5,6 +5,21 @@
  * @note Weak empty HAL stub — board overrides.
  *       移植时直接复制本文件为板级强实现, 按各函数 Doxygen @note 平台内部约定实现。
  * @copyright SPDX-License-Identifier: Apache-2.0
+ 
+ *
+ * +---------------------------------------------------------------------------------------------------------------+
+ * | VFS (vfs-i2s.c) DTS -> HAL 字段映射                                                                           |
+ * +-----------+-------------------------------------------------+-------------------------------------------------+
+ * | 级别      | DTS 属性                                        | HAL 配置字段                                    |
+ * +-----------+-------------------------------------------------+-------------------------------------------------+
+ * | Host 必选 | spi-base / hw-instance / spi-clk                | cfg.spi / cfg.spi_clk_periph                    |
+ * | Host 可选 | ws/ck/sd/mck 引脚属性                           | cfg.{ws,ck,sd,mck}.*                            |
+ * | Host 可选 | dma-{tx,rx}-cfg                                 | cfg.{dma_tx,dma_rx}.*                           |
+ * | Host 可选 | dma-tx-irqn / dma-rx-irqn / dma-irqn            | cfg.irqn / cfg.irqn_rx                          |
+ * | Host 可选 | irq-priority / it-enable                        | cfg.{irq_priority,it_enable}                    |
+ * | Client    | i2s-{mode,standard} / data-format / mclk-output | dev_cfg.{mode,standard,data_format,mclk_output} |
+ * | Client    | audio-freq / cpollarity                         | dev_cfg.{audio_freq,cpollarity}                 |
+ * +-----------+-------------------------------------------------+-------------------------------------------------+
  */
 
 #include "hal_i2s.h"
