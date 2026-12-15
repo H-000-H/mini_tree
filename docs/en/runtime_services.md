@@ -1,150 +1,136 @@
 # Runtime Services
 
-> Boot with `mini_tree_init()` → create objects → `mini_tree_start()`; the step-by-step flow in this document is the implementation behind those calls. Full example: [getting_started.md §6.1](getting_started.md#61-csystem_inith).
-
-> Horizontal capabilities used after boot: event bus, VIRQ, the system runtime backend, plus optional watchdog / safe-state modules. Layer overview: [architecture.md](architecture.md).
+> The normal boot sequence is `mini_tree_init()` → create objects → `mini_tree_start_with_schedule()`. This page covers the capabilities available after boot: EventBus, interrupt bottom halves, the system layer, and optional watchdog / safe-state modules.
+> Layer overview: [architecture.md](architecture.md).
 
 | Item | Content |
 | :--- | :--- |
-| **Audience** | Business-task & bottom-half writers |
-| **Prereq** | [getting_started.md](getting_started.md) boot · [service_spec.md](service_spec.md) |
-| **Related** | [fast_path.md](fast_path.md) · [amp.md](amp.md) · [ecosystem.md](ecosystem.md) |
+| **Audience** | Application task and driver bottom-half authors |
+| **Prerequisites** | [getting_started.md §6 boot sequence](getting_started.md#6-点火时序) · [service_spec.md](service_spec.md) |
+| **Related** | [fast_path.md](fast_path.md) · [memory_footprint.md](memory_footprint.md) |
 
 ---
 
-## Contents
+## 1. Optional modules and defaults
 
-1. [EventBus](#1-eventbus)
-2. [VIRQ & Top/Bottom Halves](#2-virq-topbottom-halves)
-3. [System Runtime Backend](#3-system-runtime-backend)
-4. [Buffer (algorithm/buffer)](#4-buffer-algorithmbuffer)
-5. [Optional Safety Modules (Bricks)](#5-optional-safety-modules-bricks)
+The default configuration is **minimal**: the core (device model / VFS / BUS / HAL) is always compiled; everything else is opt-in.
+
+| Module | Kconfig | Default | Effect when off |
+| :--- | :--- | :---: | :--- |
+| System layer | `SYSTEM` | **y** | `system/` not compiled; WDT / EventBus unavailable |
+| EventBus | `EVENT_BUS` | **n** | `core/src/event_bus.c` not compiled; no `EVENT_SYS_*` broadcasts |
+| Bottom-half work queue | `BH_WORK_QUEUE` | **n** | `bh/work_queue.c` not compiled; main loop does not poll |
+| Boot watchdog | `SYSTEM_WDT` | **n** | Framework does not start / feed IWDG |
+| Safe shutdown | `SAFETY_SHUTDOWN` | **n** | `system/src/safe_state.c` not compiled |
+| USB | `USB` | **n** | USB HAL / VFS not compiled |
+| OTA | `MINI_OTA` | **n** | `lib/mini-ota` not linked |
+| Command parser | `SYS_CMD` | **n** | `lib/sys_cmd` not linked |
+| lwIP | `LWIP` | **n** | `net/` not linked |
 
 ---
 
-## 1. EventBus
+## 2. EventBus
 
-> **Optional module (off by default)**: `CONFIG_EVENT_BUS` (depends on `SYSTEM`). When on, `core/src/event_bus.c` is compiled and the `event_bus_*` APIs work; when off (default), it is not compiled and no `EVENT_SYS_*` events are posted.
+Header: `core/include/event_bus.h`. Switch `CONFIG_EVENT_BUS` (default n, depends on `SYSTEM`).
 
-Header: `core/include/event_bus.h`.
-
-### 1.1 Event IDs
+### 2.1 Event IDs
 
 | Range | Macro | Notes |
 | :--- | :--- | :--- |
-| Framework | `EVENT_SYS_BOOT` / `READY` / `FAULT` / `DEVICE_REMOVED` | Framework semantics; avoid in business code |
-| User | `EVENT_USER_BASE` (`0x1000`) onwards | Business custom: `EVENT_USER_BASE + n` |
+| Framework | `EVENT_SYS_BOOT` / `READY` / `FAULT` / `DEVICE_REMOVED` | Framework semantics; do not reuse |
+| User | from `EVENT_USER_BASE` (`0x1000`) | `EVENT_USER_BASE + n` |
 
-The framework only carries **ID + `uintptr_t arg`**; it never interprets business meaning.
+The framework only transports ID + `uintptr_t arg`; it does not interpret the payload.
 
-### 1.2 API Highlights
+### 2.2 API
 
 | API | Notes |
 | :--- | :--- |
-| `event_bus_init` | Called early at cold boot (already on the `mini_tree_pre_os_init` path) |
-| `event_bus_subscribe(id_min, id_max, cb, user)` | Range subscription |
-| `event_bus_post` / `post_from_isr` | Task / ISR posting |
-| `event_bus_start` / `stop` | Run control |
-| `event_bus_seal` | **No further `subscribe` after seal** (typically after boot completes) |
-| `event_bus_dropped_count` | Dropped-event counter when the queue is full |
+| `event_bus_init()` | Called from `mini_tree_pre_os_init()` |
+| `event_bus_subscribe(id_min, id_max, cb, user)` | Range subscription, returns `mt_err_t` |
+| `event_bus_post(id, arg)` / `event_bus_post_from_isr(id, arg, *woken)` | Task / ISR posting |
+| `event_bus_start()` / `event_bus_stop()` | Run control |
+| `event_bus_start_poll()` / `event_bus_poll()` | Polling entry for bare metal without a scheduler |
+| `event_bus_seal()` | Seal; further subscriptions are rejected |
+| `event_bus_dropped_count()` | Dropped-event counter |
 
-Recommendations:
+Notes:
 
-1. Subscribe after `pre_os_init` and before `seal` (or within a documented platform window).
-2. ISRs must use only `post_from_isr`; keep callbacks light.
-3. If `arg` is a pointer, it must outlive the callback (static/pooled; never a stack pointer).
-
-Capacity: `CONFIG_EVENT_BUS_*` (see Kconfig Runtime); master switch `CONFIG_EVENT_BUS`.
+1. Subscribe after `mini_tree_init()` returns and before `mini_tree_start*()` seals the table.
+2. In an ISR, use only `post_from_isr()` and keep callbacks short ([fast_path.md](fast_path.md)).
+3. If `arg` is a pointer, its lifetime must outlive the callback (static / pooled, never a stack pointer).
 
 ---
 
-## 2. VIRQ & Top/Bottom Halves
+## 3. Interrupt bottom halves (BH work queue)
 
-Header: `bh/work_queue.h`.
+Header: `bh/work_queue.h`. Switch `CONFIG_BH_WORK_QUEUE` (default n).
 
 ```text
 HW IRQ
   → platform ISR (keep short)
-  → interrupt_virtual_dispatch(virq) / top_half
-  → auto-submit bottom half
-  → bh_work_queue_poll() or a bottom-half task
-  → bottom-half callback (device_ioctl / EventBus / protocol)
-
+  → bh_work_queue_submit(handle) on a statically bound node
+  → RTOS: bottom-half thread wakes / bare metal: main loop calls bh_work_queue_poll()
+  → callback fn(arg) (device_ioctl / EventBus / protocol)
 ```
 
-| Concept | Notes |
+This is a static-node + priority-bitmap + FIFO implementation.
+
+| API | Notes |
 | :--- | :--- |
-| Virtual blocks | `system` / `tim` / `gpio` / `adc` / `uart` / `spi` / `i2c` / `i2s` / `user` etc. |
-| Block size | `VIRTUAL_IRQ_BLOCK_SIZE` (power of two) |
-| Bare-metal | Main loop polls `bh_work_queue_poll` (usually via `mini_tree_system_loop`) |
-| RTOS | Bottom-half task + semaphore wake (compile-time) |
+| `bh_work_queue_init()` | Initialize the node pool |
+| `bh_work_queue_start()` | Start the worker (xtask on bare metal) |
+| `bh_work_queue_bind(node, fn, arg, prio)` | Bind a static node into a handle |
+| `bh_work_queue_submit(handle)` | Submit work, returns `mt_err_t` |
+| `bh_work_queue_poll()` | Bare-metal stepping (already called by `mini_tree_system_loop()`) |
+| `bh_work_queue_inited()` / `bh_work_queue_in_isr()` | State queries |
 
-ISR forbidden: `printf`, long-held locks, unbounded work — [fast_path.md](fast_path.md).
+Build gate: `CONFIG_BH_WORK_QUEUE` must be on, and the combination “bare metal + `CONFIG_XTASK_NONE`” must be absent — with neither a scheduler nor a main loop there is nothing to drive the queue, so it is trimmed out.
 
-### 2.1 Disabling VIRQ
-
-Master switch `CONFIG_VIRQ` (on by default); when off, `bh/work_queue.c` is not compiled and the system loop stops polling the bottom half.
-
-**Confirm these are unneeded before disabling (trim board/driver code accordingly):**
-
-| Feature | Effect When Off |
-| :--- | :--- |
-| Bare-metal time-slice scheduler (`time_slice/xtask`) | **SysTick default path is unaffected** (core exception, not via VIRQ); only when DTS explicitly sets `chosen { scheduler-tim = &timN; }` to use a generic TIM does disabling VIRQ break TIM IRQ routing and leave the scheduler with no tick source |
-| ADC / I2S DMA bottom-half | `vfs-adc` / `i2s_bus` skip VIRQ registration & IRQ enable — async/DMA callbacks dead (polling drivers unaffected) |
-| GPIO HW-interrupt routing | the virq_idx slot goes inert |
-| Board/driver ISR | must not call `interrupt_virtual_dispatch()` / `interrupt_virtual_register()` or the link fails |
-
-**Memory saving ≈ 1.3 KB RAM + 1 KB Flash** (three VIRQ tables 864 B + bottom-half poller 320 B + work item; FIFO depth `CONFIG_BOTTOM_HALF_QUEUE_DEPTH` costs 4 B/slot). See [memory_footprint.md](memory_footprint.md).
+No `printf`, long-held locks or unbounded work in an ISR.
 
 ---
 
-## 3. System Runtime Backend
+## 4. System layer and boot API
 
-> **Optional module (default on)**: master switch `CONFIG_SYSTEM`. When off, `system/` is not compiled (`CONFIG_SYSTEM_WDT` / `CONFIG_EVENT_BUS` also depend on this switch).
+Header: `system/include/system_init.h`. `system/` is pure C.
 
-The system layer is **pure C** (`system/`). The former C/C++ language-backend choice is gone — it avoided maintaining two equivalent API sets.
-
-| Stage | C API (`system/include/system_init.h`) |
+| API | Purpose |
 | :--- | :--- |
-| Phase 1 | `mini_tree_pre_os_init()` |
-| Phase 2 | `mini_tree_start_tasks()` |
-| Finalize | `mini_tree_start()` |
-| Bare loop | `mini_tree_system_loop()` |
-| Task create | `mini_task_create_handle()` (`core/include/mini_backend.h`, unified across backends) |
+| `mini_tree_init()` | Phase 1 + 2: disable IRQ → device tree → EventBus → probe → framework tasks; EventBus is still subscribable on return |
+| `mini_tree_start_with_schedule()` | Seal + enable IRQ, then start the scheduler / bare-metal loop (normally does not return) |
+| `mini_tree_start()` | Seal + enable IRQ and return; scheduling or `while(1)` is the caller's job |
+| `mini_tree_pre_os_init()` / `mini_tree_start_tasks()` | Low-level primitives behind the two steps above |
+| `mini_tree_system_loop()` | One bare-metal loop step: watchdog feed / bottom-half poll / EventBus / USB / xtask |
+| `mini_task_create_handle()` | Unified task creation in `core/include/mini_backend.h` |
 
-The command dispatch module has been extracted into the standalone `lib/sys_cmd` submodule (gated by `CONFIG_SYS_CMD`, off by default), so by default the entire middleware body builds as **pure C**.
+The command parser lives in `lib/sys_cmd`, gated by `CONFIG_SYS_CMD` (default n); the main body remains pure C.
 
 ---
 
-## 4. Buffer (algorithm/buffer)
+## 5. Optional safety modules
 
-| Component | Path | Use |
+| Module | Implementation | Kconfig | Default | Notes |
+| :--- | :--- | :--- | :---: | :--- |
+| Boot IWDG | `hal/iwdg` | `SYSTEM_WDT` | n | Framework starts / feeds during boot; application watchdogs use `vfs-iwdg` / `vfs-wwdg` |
+| Safe shutdown | `system/src/safe_state.c` + `hal_platform_safety` | `SAFETY_SHUTDOWN` | n | `enter_safe_state(reason)` freezes scheduler, disables IRQ, locks hardware; NMI uses `safe_state_nmi_emergency_stamp()` |
+| Cross-core emergency stop | `hal/amp` | `CPU_CORES > 1` | — | Dual-core AMP must stop output on all cores |
+
+`enter_safe_state()` never returns and **requires a `reason` string**. It cannot be called from NMI (task context required) — use the emergency stamp instead.
+
+---
+
+## 6. Buffers
+
+| Component | Path | Notes |
 | :--- | :--- | :--- |
-| Ring & double buffer | `algorithm/buffer/` | `fifo_spsc`, `double_buffer_spsc` etc. |
+| SPSC FIFO / double buffer / ring | `algorithm/buffer/` | `fifo_spsc`, `double_buffer_spsc`, etc. |
 
-Business code may use them directly; avoid complex allocation in ISRs (ISR-safety is documented per-header).
-
----
-
-## 5. Optional Safety Modules (Bricks)
-
-> These modules are **optional bricks**: linking them into the library is recommended (they compile into `mini_tree` by default), but **not enabling them does not block core development** — just turn off the Kconfig switches.
-
-| Module | Function | Kconfig | Notes |
-| :--- | :--- | :--- | :--- |
-| Watchdog | `hal_iwdg_boot` / `hal_iwdg_boot_feed` (`hal/iwdg`) | `CONFIG_SYSTEM_WDT` | framework boots IWDG and feeds it in the main loop; HAL weak hooks, a platform strong symbol takes over; app-programmable ones go through `vfs-iwdg`/`vfs-wwdg` (DTS) |
-| Safe State | `safe_state` + `hal_platform_safety` | `CONFIG_SAFETY_SHUTDOWN` | shutdown callbacks, NMI stamp, hardware latch + fault LED/buzzer (bootloop counting belongs to OTA / bootloader) |
-| CPU Stop | `hal_cpu_emergency_stop_all_cores` (`hal/amp`) | `CONFIG_CPU_CORES > 1` | Stop all cores on AMP |
-
-Key points:
-
-1. **Recommended**: link and enable these modules (default on for production); they are already part of the `mini_tree` library.
-2. **Optional**: with the Kconfig switches off, the core (device model / VFS / 统一接口 / EventBus) keeps working.
-3. Unrelated to **EventBus seal** — sealing is core runtime behavior, not an optional brick.
+`BUFF_SPSC_CACHE_ALIGN` defaults to 0 (natural alignment); use `-DBUFF_SPSC_CACHE_ALIGN=64` for multi-core false-sharing cases. Whether a component is ISR-safe is documented in its header.
 
 ---
 
-## Related Documents
+## Related
 
 - [architecture.md](architecture.md) · [getting_started.md](getting_started.md) · [fast_path.md](fast_path.md)
-- [amp.md](amp.md) · [peripherals.md](peripherals.md) · [ecosystem.md](ecosystem.md)
+- [memory_footprint.md](memory_footprint.md) · [amp.md](amp.md)

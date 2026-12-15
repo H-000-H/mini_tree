@@ -1,100 +1,138 @@
-# mini_tree Build Tools
+# Build Tools
 
-> **Unified entry**: `python3 tools/build_tools.py --help` lists every tool; subcommands pass
-> arguments through unchanged (e.g. `python3 tools/build_tools.py dts --help`). Sections below
-> still work by invoking each script directly.
+> Every tool has a unified entry point: `python3 tools/build_tools.py --help` lists all commands, and `python3 tools/build_tools.py <command> --help` shows arguments for one command.
+> This page only covers **manual invocation**; a normal build runs genconfig / dtc-lite / magic automatically from CMake.
 
-| 项 / Item | 内容 / Content |
+| Item | Content |
 | :--- | :--- |
-| **读者 / Audience** | 集成构建或改工具链的人 / People integrating builds or changing the toolchain |
-| **相关 / Related** | [driver_guide.md](../driver_guide.md) · [getting_started.md](../getting_started.md) |
+| **Audience** | People integrating builds, changing the toolchain, or debugging generated artifacts |
+| **Related** | [driver_guide.md](driver_guide.md) · [getting_started.md](getting_started.md) |
 
 ---
-## Contents
 
----
-## 1. dtc-lite / dtc-lite
+## 1. Unified entry point
+
+| Command | Purpose |
+| :--- | :--- |
+| `genconfig` | Kconfig → `config.h` (called automatically by CMake at build time) |
+| `menuconfig` | Terminal Kconfig configurator (curses TUI) |
+| `guiconfig` | Graphical Kconfig configurator (tkinter GUI) |
+| `dts` | Device-tree compiler: `*.dts` / `*.dtsi` → C static tables |
+| `magic` | Scan `MINI_MAGIC_REGISTER` and emit `-DMINI_IOTCAL_MAGIC_*` |
+| `compile-db` | Generate `compile_commands.json` (clangd / clang-tidy) |
+| `deps` | Fetch dependencies from a Git URL into a local directory |
 
 ```bash
-python3 tools/dts/dtc-lite.py <board.dts> <output_dir> [driver_source_dirs...] [-I <include_dir> ...] [-D NAME[=VALUE] ...]
+python3 tools/build_tools.py dts board/dts/board.dts build/generated
+python3 tools/build_tools.py menuconfig
+python3 tools/build_tools.py compile-db --clean
 ```
 
-### Dependency
+Each section below also shows direct script invocation, with the same effect.
 
-**No third-party dependencies**: `dtc_lite` ships a hand-written recursive-descent parser and only
-uses the Python stdlib (`re` / `typing` / `pathlib`). The historical `lark` requirement is gone.
+---
 
-### 包结构（`tools/dts/dtc_lite/`）/ Package Layout (`tools/dts/dtc_lite/`)
+## 2. dtc-lite (device-tree compiler)
 
-| 模块 / Module | 职责 / Responsibility |
+Compiles a board DTS into C headers/sources and scans for `DRIVER_REGISTER`. **No third-party dependencies** — a hand-written recursive-descent parser using only the Python standard library.
+
+```bash
+python3 tools/dts/dtc-lite.py <board.dts> <output_dir> \
+    [driver_source_dirs...] [-I <include_dir> ...] [-D NAME[=VALUE] ...]
+```
+
+- `-I <dir>`: extra vendor-header search path (lets dtc expand `#include <dt-bindings/...>` and chip macros via cpp); maps to CMake's `VENDOR_INC_DIRS`.
+- `-D NAME[=VALUE]`: extra preprocessor define; maps to `VENDOR_DEFINES`.
+
+### 2.1 Module layout
+
+| Module | Responsibility |
 | :--- | :--- |
-| `grammar.py` | 词法/常量表达式求值 / Tokenizer & C constant-expression evaluator |
+| `grammar.py` | Tokenizer / C constant-expression evaluator |
 | `parser.py` | parse tree → AST |
 | `dts_ast.py` | `DtsNode` / `DtsProperty` |
-| `compiler.py` | `#include`、overlay 合并、驱动扫描 / `#include`, overlay merging, driver scan |
-| `generator.py` | 生成 `board_*` / `dt_config_gen.h` / Generates `board_*` / `dt_config_gen.h` |
-| `platform.py` | 平台相关预处理 / 宏展开辅助 / Platform-specific preprocessing / macro-expansion helpers |
-| `main.py` | CLI 入口 / CLI entry |
+| `compiler.py` | `#include`, overlay merging, driver scan, `status` parent-chain trimming |
+| `generator.py` | Generates `board_*` / `dt_config_gen.h` / `dt_used_drivers.txt` |
+| `platform.py` | Platform preprocessing and macro-expansion helpers |
+| `main.py` | CLI entry |
 
-### 输出（常见）/ Outputs (Typical)
+### 2.2 Outputs
 
-`board_nodes.h`、`board_devtable.h/.c`、`board_probe.c`、`board_handles.h`、`dt_config_gen.h`。
+| File | Content |
+| :--- | :--- |
+| `board_nodes.h` | `device_id_t`, `DEV_ID_*`, `DEV_ID_COUNT`, chosen macros |
+| `board_devtable.h/.c` | `board_node_get`, `board_dev_find*`, cascade |
+| `board_probe.c` | probe/remove tables, ordering, `board_dev_lock_slot` |
+| `board_handles.h` | chosen handle macros |
+| `dt_config_gen.h` | `DTC_GEN_*` (including explicit zeros), CPU clock, tick rate |
+| `dt_used_drivers.txt` | Actually used driver sources, for CMake trimming |
 
-### 1.1 `gen_magic_defs.py` / Magic-number generator
+Nodes with `status = "disabled"` are removed through the parent chain: they do not enter the device table, probe table, lock slots, or driver source list.
 
-Scans `MINI_MAGIC_REGISTER(NAME[, GROUP])` in the registered source roots and produces CMake `-D`
-definitions (`MINI_IOTCAL_MAGIC_<NAME>=<value>`) at configure time. Values use the registration file's
-ASCII path fold as high bits and the group number as the low byte; conflicts are resolved automatically.
-No generated header is written.
+---
+
+## 3. magic (magic-number generator)
+
+Scans `MINI_MAGIC_REGISTER(NAME[, GROUP])` in the given directories and emits CMake `-D` definitions (`MINI_IOTCAL_MAGIC_<NAME>=<value>`) at configure time. The value folds the registering file path into the high bits and uses the in-group index as the low byte; collisions are resolved automatically. No header is generated.
 
 ```bash
-python3 tools/gen/gen_magic_defs.py vfs drivers --root . --output build/generated/magic/mini_magic_defs.cmake
+python3 tools/gen/gen_magic_defs.py vfs drivers \
+    --root . --output build/generated/magic/mini_magic_defs.cmake
 ```
 
 ---
-## 2. gen_compile_db.py / gen_compile_db.py
+
+## 4. genconfig (Kconfig → config.h)
 
 ```bash
-python3 tools/gen/gen_compile_db.py            # 在 mini_tree 根目录生成 / generate at the mini_tree root
-python3 tools/gen/gen_compile_db.py --clean    # 删除已生成的 compile_commands.json / remove the generated compile_commands.json
+python3 tools/kconfig/genconfig.py Kconfig.non_esp <output_dir> --config .config --os bare
 ```
 
+Writes Kconfig symbols into a `config.h` of `#define CONFIG_*` lines. Uses the bundled kconfiglib under `tools/kconfig/_vendor/` — no system package needed.
+
 ---
-## 3. genconfig.py / genconfig.py
+
+## 5. menuconfig / guiconfig (Kconfig configurators)
 
 ```bash
-python3 tools/kconfig/genconfig.py Kconfig <output_dir> --config .config
+python3 tools/build_tools.py menuconfig   # terminal full-screen (curses TUI)
+python3 tools/build_tools.py guiconfig    # graphical window (tkinter GUI)
 ```
 
+Both use the bundled official kconfiglib and share its parser and Kconfig syntax:
+
+- TUI launcher: `tools/kconfig/menuconfig.py`, fixes the top-level `Kconfig.non_esp` and `.config`, then delegates to upstream kconfiglib.
+- GUI launcher: `tools/kconfig/guiconfig.py`, also prepends the vendor path; `.config` defaults to the repo root (override with `KCONFIG_CONFIG`). The GUI additionally needs Python's `tkinter` (usually the `python3-tk` package on Linux).
+
+`kconfiglib.py` / `menuconfig.py` / `guiconfig.py` under `_vendor/` are kept in sync with upstream and are not modified.
+
 ---
-## 4. menuconfig.py / menuconfig.py
+
+## 6. compile-db (clangd indexing)
 
 ```bash
-python tools/kconfig/menuconfig.py                          # terminal full-screen UI (curses TUI, like `make menuconfig`)
-python tools/kconfig/_vendor/guiconfig.py Kconfig.non_esp   # standalone GUI window (Tkinter, like `make xconfig`)
+python3 tools/gen/gen_compile_db.py          # generate compile_commands.json at the repo root
+python3 tools/gen/gen_compile_db.py --clean  # remove the generated file
 ```
 
-### No Dependency
+Generates `compile_commands.json` from the root `compile_flags.txt` (**including header entries**) for clangd / clang-tidy.
 
-Both UIs come from the vendored upstream **kconfiglib** under `tools/kconfig/_vendor/` (ISC license, see [../../tools/kconfig/_vendor/README.md](../../tools/kconfig/_vendor/README.md)) — no system-level kconfig package and no ESP-IDF `esp_idf_kconfig` required. The GUI additionally needs only the stdlib `tkinter` (bundled with the official Windows installer; `python3-tk` on Linux).
-
-`tools/kconfig/menuconfig.py` is the **TUI launcher**: it prepends `tools/kconfig/_vendor` to `sys.path`, pins the top-level `Kconfig.non_esp` and `.config`, then calls upstream `menuconfig`. `tools/kconfig/guiconfig.py` is the **GUI launcher** with the same setup (`.config` defaults to the repo root; `KCONFIG_CONFIG` overrides it):
-
-```bash
-python tools/kconfig/guiconfig.py    # run from the repo root
-```
-
-The `kconfiglib.py` / `menuconfig.py` / `guiconfig.py` under `tools/kconfig/_vendor/` stay in sync with upstream and are unmodified (see the manifest in `tools/kconfig/_vendor/README.md`).
-
-
+Use case: when mini_tree is embedded as a subdirectory in a parent project, the parent's `compile_commands.json` shadows this repo's `compile_flags.txt`, so `hal/bus/vfs` headers go missing. This script generates a local copy at the repo root that clangd prefers, giving full indexing without a parent configure.
 
 ---
-## 5. Relationship with CMake
 
+## 7. Relationship with CMake
 
+The root `CMakeLists.txt` automatically, at configure time:
+
+1. Runs genconfig → `config.h`
+2. Runs dtc-lite → device/probe tables and trims driver sources by `dt_used_drivers.txt`
+3. Runs magic → scans `MINI_MAGIC_REGISTER` and injects `-D`
+
+Manual runs are mainly for debugging generated artifacts or pre-generating for IDEs (e.g. `compile-db`).
 
 ---
-## Related Documents
 
-- [getting_started.md](../getting_started.md) · [faq.md](../faq.md)
-- [file_index.md](../file_index.md)
+## Related
+
+- [driver_guide.md](driver_guide.md) · [device_tree_porting.md](device_tree_porting.md) · [getting_started.md](getting_started.md)

@@ -1,115 +1,121 @@
 # mini-tree
 
-> Platform-agnostic embedded C middleware featuring a Linux-style device tree (`dtc-lite`), zero-allocation static driver model, unified bus lifecycle, and four selectable OS backends (bare-metal / `mini-os` / FreeRTOS / RT-Thread) — without forcing an OS abstraction layer on user applications.
+平台无关的嵌入式 C 中间件。编译期设备树 + 静态驱动模型 + 可选 OS 后端（裸机 / mini-os / FreeRTOS / RT-Thread），应用层直接用各内核原生 API，不被迫套一层 OS 抽象。
+
+[English](#english) · [中文](#中文)
 
 ---
+
+<a id="english"></a>
 
 ## English
 
-### 1. Overview
+### What it is
 
-`mini-tree` separates hardware adaptation from driver logic and application code:
+- **Device tree at configure time.** `tools/dts/dtc-lite.py` parses board `.dts`/`.dtsi` and generates `board_nodes.h`, `board_devtable.h/.c`, `board_probe.c`, `board_handles.h`, `dt_config_gen.h` and `dt_used_drivers.txt`. Device lookup, probe tables and lock slots are all compile-time; no runtime `strcmp`.
+  Disabled nodes (`status = "disabled"`) are removed along with their whole subtree through the parent chain, including probe entries, lock slots and driver source selection. `DTC_GEN_COUNT_*` is emitted explicitly (including `0`), so pool capacities really collapse to zero.
+- **Static device / driver model.** `struct device` holds the compiled node, `file_operations`, a per-device recursive lock, lifecycle I/O state and an O(1) `bus_host` pointer. `open`/`init`/`close` are optional — a driver that fully initializes in `probe()` can leave them `NULL` and enters `DEVICE_STATUS_RUNNING` automatically. `DRIVER_REGISTER_WEAK` lets a board override an in-tree driver name without patching VFS sources.
+- **Unified bus lifecycle.** `board/src/bus.c` plus `bus/{spi,i2c,uart,can,i2s}` share host/client pools, parent-child type checks, idempotent pointer registration, exclusive/shared refcounting andirq-safe async bridges, exposing typed O(1) `struct xxx_bus_client *` handles with no vtable.
+- **Option-in subsystems.** Everything beyond the core runtime defaults to off in Kconfig: `SYSTEM`, `EVENT_BUS`, `BH_WORK_QUEUE`, `USB`, lwIP/TLS/HTTP/MQTT, OTA, `SYS_CMD`. Mutex/semaphore pools default to 0 and are instantiated only when actually required (e.g. lwIP without `SYSTEM`).
+- **Four OS backends.** `core/src/mini_backend_{bare,mini_os,freertos,rtthread}.c`, selected by `CONFIG_OS_*`. Bare metal uses the cooperative/preemptive `time_slice/task` scheduler; RTOS backends hand off to the kernel scheduler via `mini_tree_start_with_schedule()`.
+- **Thin HAL + real arch assembly.** All `hal_*.c` are weak stubs for the board to override with strong symbols in an OBJECT library. `arch/{arm/cortex-m,riscv,esp,stub}` provides critical sections, WFI and tick primitives. ESP-IDF uses the component path (`cmake/esp_idf.cmake`, `Kconfig.projbuild`, `idf_component.yml`).
+- **USB Device.** Optional TinyUSB backend (`CONFIG_USB=y` + `CONFIG_USB_TINYUSB=y`) provides CDC-ACM / HID / CDC-ECM-RNDIS-NCM through VFS with a default composite descriptor. The board implements 4 hardware hooks in `hal_usb.c` and calls `hal_usb_irq_handler()` from its USB ISR; turning TinyUSB off lets a vendor stack override the `hal_usb_*` protocol hooks. **USB is off by default.**
+- **Unified flash bridge.** One `hal_flash` port plus DTS `mt-flash` partitions serves `vfs-flash`, `mini-log` and `mini-ota` via `mini_log_flash_bind_dev()` / `mini_ota_flash_bind_devs()` and `FLASH_CMD_*` ioctls.
+- **No linker-script hack.** `ERR_PTR`/`IS_ERR`/`PTR_ERR` in `core/include/status.h` encode errors via compile-time `ERR_BASE` (`(uintptr_t)(-(intptr_t)4096)`); no `error_symbols.ld` needed.
 
-- **Device Tree & Codegen (`tools/dts/dtc-lite.py`, `tools/kconfig/`)**: Parses board `.dts`/`.dtsi` files at configure time to generate `board_nodes.h`, `board_devtable.c`, `board_probe.c`, and Kconfig `config.h`, with zero runtime `strcmp` lookups.
-- **Unified Device & Driver Model (`board/`)**:
-  - Static device pool (`struct device` with `void *bus_host`) and lockless `dev_lifecycle` reference counting.
-  - Optional `file_operations.open` / `init` / `close`: simple peripherals that initialize in `probe()` can leave `open` and `close` as `NULL` and become `DEVICE_STATUS_RUNNING` automatically.
-  - Weak driver registration (`DRIVER_REGISTER_WEAK`) allows upper-layer boards to override or rename drivers without modifying in-tree VFS sources.
-- **Unified Bus Lifecycle (`board/src/bus.c`, `bus/*`)**:
-  - Shared host/client pool, parent-child bus type checks, idempotent pointer registration, exclusive/shared hardware refcounting, and critical-section-protected async bridges.
-  - Protocol buses (`spi`, `i2c`, `uart`, `can`, `i2s`) expose O(1) typed `struct xxx_bus_client *` handles with no virtual-function table overhead.
-- **USB Device Subsystem (`hal/usb/`, `vfs/usb/`)**: the built-in TinyUSB Device backend (`CONFIG_USB_TINYUSB`, default on) exposes CDC-ACM / HID / CDC-ECM-RNDIS-NCM through the VFS (`mt-usb`, `mt-usb-cdc-acm`, `mt-usb-cdc-ecm`, `mt-usb-hid`). A board only implements the 4 hardware hooks in `hal_usb.c` and calls `hal_usb_irq_handler()` from its USB ISR; disabling `CONFIG_USB_TINYUSB` lets it override `hal_usb_*` with a vendor stack.
-- **Thin HAL & Architecture Layer (`hal/`, `arch/`)**:
-  - Weak HAL stubs (`hal_*.c`) overridden by strong symbols in the board project.
-  - Real assembly primitives (`arch/arm/cortex-m/`, `arch/riscv/`, `arch/esp/`, `arch/stub/`) for critical sections, WFI, and tick hooks.
-- **Unified Flash Bridge (`system/include/flash_bridge.h`)**:
-  - Board ports implement a single `hal_flash` driver + DTS `mt-flash` partitions.
-  - `mini_log_flash_bind_dev()` and `mini_ota_flash_bind_devs()` forward `mini-log` and `mini-ota` operations directly through `vfs-flash` (`device_ioctl(FLASH_CMD_*)`).
-- **Zero Linker-Script Hack (`core/include/status.h`)**:
-  - `ERR_PTR` / `IS_ERR` / `PTR_ERR` encode errors in the top 4 KB via compile-time `ERR_BASE` (`(uintptr_t)(-(intptr_t)4096)`), requiring no `error_symbols.ld` or custom linker script symbols.
-
-### 2. Directory Layout
+### Directory layout
 
 | Directory | Responsibility |
 | :--- | :--- |
-| `arch/` | Architecture assembly (`arch_asm.S`) & tick sources (`arm/cortex-m`, `riscv`, `esp`, `stub`) |
-| `core/` | Status codes (`status.h`), critical sections, time, slot bitmap (`mini_slot`), EventBus, and backend dispatch (`bare`, `mini_os`, `freertos`, `rtthread`) |
-| `hal/` | Weak hardware HAL contracts (`gpio`, `spi`, `i2c`, `uart`, `can`, `i2s`, `usb`, `tim`, `adc`, `dac`, `opa`, `rtc`, `iwdg`, `wwdg`, `flash`, `eth`, `rng`, `crc`, `amp`, `system`) |
-| `board/` | `device`, `dev_lifecycle`, `driver` probe/remove, unified `bus.c`, and DTS fragments (`board/dtsi/`) |
+| `arch/` | Architecture assembly and tick sources (`arm/cortex-m`, `riscv`, `esp`, `stub`) |
+| `core/` | Status codes, critical sections, time, slot bitmap, EventBus, backend dispatch |
+| `hal/` | Weak HAL contracts (`gpio`, `spi`, `i2c`, `uart`, `can`, `i2s`, `usb`, `tim`, `adc`, `dac`, `opa`, `rtc`, `iwdg`, `wwdg`, `flash`, `eth`, `rng`, `crc`, `amp`, `system`) |
+| `board/` | Device/dev_lifecycle/driver/bus core, DTS fragments (`dtsi/`) and dt-bindings |
 | `bus/` | Protocol bus layers (`spi`, `i2c`, `uart`, `can`, `i2s`) |
 | `vfs/` | Device VFS drivers (`file_operations` + `ioctl`) |
-| `system/` | Two-stage startup (`system_init`), safe shutdown (`safe_state`), and Flash bridge (`flash_bridge`) |
-| `porting/` | Unified porting entry ([porting/README.md](porting/README.md)), ready-to-copy [template/](porting/template/), and [CHECKLIST.md](porting/CHECKLIST.md) |
-| `lib/` | Optional in-tree submodules (`mini-os`, `mini-ota`, `sys_cmd`) |
-| `mini-log/` | Crash/console/flash ring logger |
-| `net/` | lwIP netif ports (`ethif`, `usbethif`, `pppif`), TCP, TLS, HTTP/HTTPS, MQTT/MQTTS/Broker glue |
-| `tools/` | `dtc-lite.py`, `kconfig/`, `gen_compile_db.py`, `gen_magic_defs.py` |
-| `docs/` | Detailed documentation ([English](docs/en/SUMMARY.md) / [Chinese](docs/cn/SUMMARY.md)) |
+| `drivers/` | External IC drivers (AHT20, W25QXX, ST7789, SHT30, …) |
+| `system/` | Two-stage startup (`system_init`), safe shutdown (`safe_state`), flash bridge |
+| `time_slice/` | Bare-metal cooperative / preemptive task scheduler (`xtask`) |
+| `bh/` | Interrupt bottom-half work queue |
+| `algorithm/` | Buffers (SPSC FIFO, double buffer, ring) |
+| `net/` | lwIP ports (`ethif`, `usbethif`, `pppif`), TCP/TLS/HTTP/MQTT glue |
+| `lib/` | Local optional libraries (`mini-os`, `mini-ota`, `sys_cmd`) |
+| `mini-log/` | Crash / console / flash ring logger |
+| `cmake/` | Build modules, cross toolchain and dependency adapters |
+| `tools/` | `dts/dtc-lite.py`, `kconfig/`, `gen/`, `deps/` |
+| `porting/` | [Porting hub](porting/README.md), ready-to-copy [template/](porting/template/), [checklist](porting/CHECKLIST.md) |
+| `docs/` | Detailed docs — [English](docs/en/SUMMARY.md) / [中文](docs/cn/SUMMARY.md) |
+| `test/` | Integration firmware and 9-backend test matrix ([TEST.md](test/TEST.md)) |
+| `ide/` | Editor stubs |
 
-### 3. Quick Integration (CMake)
+### Integrate in 3 steps
 
-1. Copy [porting/template/](porting/template/) into your board project (`CMakeLists.txt`, `board/board_port.cmake`, `board/dts/board.dts`, `board/config/bare.config`, and required `hal/*.c` files).
-2. In your project `CMakeLists.txt`, set `MINI_TREE_BOARD_PORT` and `KCONFIG_DOT`, then `add_subdirectory(<path/to/mini-tree> _mini_tree)` and link `mini_tree`.
-3. In your `board_port.cmake`, register your DTS/DTSI and optional OS/libraries via `mini_tree_register(DTS ...)` / `mini_tree_register(LIB ...)`.
-4. Follow [porting/CHECKLIST.md](porting/CHECKLIST.md) to track your board bring-up progress.
+1. Copy [porting/template/](porting/template/) into your project root. Set `MINI_TREE_DIR`, `MINI_TREE_BOARD_PORT` and `KCONFIG_DOT`, then `add_subdirectory(...)` and link `mini_tree`.
+2. Edit `board/dts/board.dts` and the SoC `.dtsi`, `board/config/bare.config`, and implement the `hal_*.c` files you need. `board_port.cmake` only needs `mini_tree_register(DTS ...)` — `dtsi/` and `dt-bindings/` next to `board/dts/` are inferred automatically; add `mini_tree_register(LIB ...)` for a kernel or third-party library.
+3. `main()` calls `mini_tree_init()` then `mini_tree_start_with_schedule()` (or `mini_tree_start()` plus your own loop).
 
-### 4. Documentation Index
+Follow [porting/CHECKLIST.md](porting/CHECKLIST.md) for the full bring-up list. The board only provides strong HAL symbols via an OBJECT library — no custom linker script.
 
-- English docs: [docs/en/SUMMARY.md](docs/en/SUMMARY.md) · [docs/en/getting_started.md](docs/en/getting_started.md) · [docs/en/architecture.md](docs/en/architecture.md) · [docs/en/device_tree_porting.md](docs/en/device_tree_porting.md)
-- Porting hub: [porting/README.md](porting/README.md) · [test/TEST.md](test/TEST.md)
+### Verify
+
+`test/TEST.md` tracks 9 configurations, all passing: bare 931, bare-preempt 885, mini_os 880, FreeRTOS 881, RT-Thread 881, net 962, net-mini_os 911, net-freertos 912, net-rtthread 912 (pass / 0 fail).
+
+`docs/{en,cn}/memory_footprint.md` has measured Flash/RAM across four project sizes (minimal / basic / normal / large) and four optimization levels, built only from in-tree minimal applications.
 
 ---
 
+<a id="中文"></a>
+
 ## 中文
 
-### 1. 概述
+### 它是什么
 
-`mini-tree` 是一个平台无关的嵌入式 C 中间件，采用 Linux 风格设备树（`dtc-lite`）与静态驱动模型，支持 **裸机 / mini-os / FreeRTOS / RT-Thread** 四种后端，同时不向应用层强加 OS 抽象层，也不绑定任何厂商 SDK：
+- **编译期设备树。** `tools/dts/dtc-lite.py` 在 CMake 配置期解析 `.dts`/`.dtsi`，生成 `board_nodes.h`、`board_devtable.h/.c`、`board_probe.c`、`board_handles.h`、`dt_config_gen.h` 和 `dt_used_drivers.txt`。设备查找、probe 表、锁槽位全部编译期确定，运行期零 `strcmp`。
+  `status = "disabled"` 的节点沿父链整棵子树裁掉，probe 项、锁槽、驱动源码选择一并移除；`DTC_GEN_COUNT_*` 显式输出（含 `0`），池容量真正归零。
+- **静态设备 / 驱动模型。** `struct device` 持有编译期节点、`file_operations`、每设备递归锁、生命周期 I/O 状态和 O(1) `bus_host` 指针。`open`/`init`/`close` 可选——在 `probe()` 内完成初始化的驱动可直接留 `NULL`，成功后自动进入 `DEVICE_STATUS_RUNNING`。`DRIVER_REGISTER_WEAK` 允许板级改驱动名而不改库内 VFS。
+- **统一总线生命周期。** `board/src/bus.c` 与 `bus/{spi,i2c,uart,can,i2s}` 共用 host/client 池、父子总线类型校验、指针幂等注册、独占/共享引用计数与临界区保护的异步桥接，对外是强类型 O(1) 的 `struct xxx_bus_client *` 句柄，无虚表开销。
+- **可选模块默认全关。** `EVENT_BUS`、`BH_WORK_QUEUE`、`SYSTEM_WDT`、`USB`、lwIP/TLS/HTTP/MQTT、OTA、`SYS_CMD` 在 Kconfig 里默认 n；系统层总开关 `SYSTEM` 默认 y。互斥锁/信号量池默认 0，只在真正需要时实例化（如 `LWIP && !SYS`）。
+- **四种 OS 后端。** `core/src/mini_backend_{bare,mini_os,freertos,rtthread}.c`，由 `CONFIG_OS_*` 选择。裸机用 `time_slice/task` 协作式/抢占式调度器；RTOS 后端通过 `mini_tree_start_with_schedule()` 把调度交给内核。
+- **薄 HAL + 真实汇编。** `hal_*.c` 全是弱桩，板级在 OBJECT 库里用强符号覆盖。`arch/{arm/cortex-m,riscv,esp,stub}` 提供临界区、WFI 与节拍原语。ESP-IDF 走组件路径（`cmake/esp_idf.cmake`、`Kconfig.projbuild`、`idf_component.yml`）。
+- **USB Device（默认关闭）。** 开启 `CONFIG_USB=y` + `CONFIG_USB_TINYUSB=y` 后，内置 TinyUSB 后端经 VFS 提供 CDC-ACM / HID / CDC-ECM-RNDIS-NCM 与默认复合描述符。板级只需实现 `hal_usb.c` 的 4 个硬件钩子，并在 USB ISR 调用 `hal_usb_irq_handler()`；关闭 TinyUSB 时可由原厂栈强覆盖 `hal_usb_*` 协议钩子。
+- **统一 Flash 转发。** 一份 `hal_flash` 移植 + DTS 里的 `mt-flash` 分区，经 `mini_log_flash_bind_dev()` / `mini_ota_flash_bind_devs()` 和 `FLASH_CMD_*` ioctl 同时服务 `vfs-flash`、`mini-log`、`mini-ota`。
+- **零链接脚本侵入。** `core/include/status.h` 的 `ERR_PTR`/`IS_ERR`/`PTR_ERR` 用编译期 `ERR_BASE`（`(uintptr_t)(-(intptr_t)4096)`）编码，不需要 `error_symbols.ld`。
 
-- **设备树与编译期代码生成（`tools/dts/dtc-lite.py`、`tools/kconfig/`）**：在 CMake 配置期解析板级 `.dts`/`.dtsi`，生成 `board_nodes.h`、`board_devtable.c`、`board_probe.c` 与 Kconfig `config.h`，运行期零 `strcmp` 查找。
-- **统一设备与驱动模型（`board/`）**：
-  - 静态设备池（`struct device` 内置 `void *bus_host` 宿主指针）与无锁 `dev_lifecycle` 引用计数。
-  - `file_operations.open` / `init` / `close` 均为可选：在 `probe()` 内即可完成初始化的常驻外设可直接留 `NULL`，probe 成功后自动进入 `DEVICE_STATUS_RUNNING`。
-  - 支持弱注册 `DRIVER_REGISTER_WEAK`，上层板级工程可随时强覆盖或自定义驱动名，无需改动库内 VFS 源码。
-- **统一总线生命周期（`board/src/bus.c`、`bus/*`）**：
-  - 公共的 host/client 池分配、父子总线类型校验、指针幂等注册、独占/共享硬件引用计数与临界区保护的异步桥接。
-  - 五条总线（`spi`、`i2c`、`uart`、`can`、`i2s`）全部对外暴露强类型 O(1) 句柄 `struct xxx_bus_client *`，无虚表开销。
-- **USB Device 子系统（`hal/usb/`、`vfs/usb/`）**：默认内置 TinyUSB Device 后端（`CONFIG_USB_TINYUSB`），经 VFS 暴露 CDC-ACM / HID / CDC-ECM-RNDIS-NCM（`mt-usb`、`mt-usb-cdc-acm`、`mt-usb-cdc-ecm`、`mt-usb-hid`）。板级只需实现 `hal_usb.c` 的 4 个硬件钩子并在 USB ISR 调用 `hal_usb_irq_handler()`；关闭 `CONFIG_USB_TINYUSB` 可用原厂栈/CherryUSB 强覆盖 `hal_usb_*`。
-- **薄 HAL 与架构汇编层（`hal/`、`arch/`）**：
-  - 全套弱符号 `hal_*.c` 供板级按需强覆盖。
-  - 独立汇编与节拍层（`arch/arm/cortex-m/`、`arch/riscv/`、`arch/esp/`、`arch/stub/`）统一提供临界区、WFI 与系统节拍接入。
-- **统一 Flash 转发层（`system/include/flash_bridge.h`）**：
-  - 板级只需移植唯一一份 `hal_flash` 并在 DTS 中声明 `mt-flash` 分区节点。
-  - 通过 `mini_log_flash_bind_dev()` 与 `mini_ota_flash_bind_devs()`，直接经由 `vfs-flash` 的 `device_ioctl(FLASH_CMD_*)` 转发给 `mini-log` 与 `mini-ota`。
-- **零链接脚本侵入（`core/include/status.h`）**：
-  - `ERR_PTR` / `IS_ERR` / `PTR_ERR` 直接在 C 头文件通过编译期常量 `ERR_BASE`（`((uintptr_t)(-(intptr_t)4096))`）编码，不再需要 `error_symbols.ld` 或外部链接符号。
-
-### 2. 目录结构
+### 目录结构
 
 | 目录 | 职责 |
 | :--- | :--- |
-| `arch/` | 架构汇编（`arch_asm.S`）与系统节拍源（`arm/cortex-m`、`riscv`、`esp`、`stub`） |
-| `core/` | 状态码（`status.h`）、临界区、时间、槽位位图（`mini_slot`）、EventBus 与四后端适配（`bare`/`mini_os`/`freertos`/`rtthread`） |
-| `hal/` | 弱符号硬件抽象契约（`gpio`、`spi`、`i2c`、`uart`、`can`、`i2s`、`usb`、`tim`、`adc`、`dac`、`opa`、`rtc`、`iwdg`、`wwdg`、`flash`、`eth`、`rng`、`crc`、`amp`、`system`） |
-| `board/` | `device`、`dev_lifecycle`、`driver` probe/remove、统一 `bus.c` 及共享 DTSI 片段（`board/dtsi/`） |
+| `arch/` | 架构汇编与节拍源（`arm/cortex-m`、`riscv`、`esp`、`stub`） |
+| `core/` | 状态码、临界区、时间、槽位位图、EventBus、后端分发 |
+| `hal/` | 弱符号 HAL 契约（`gpio`、`spi`、`i2c`、`uart`、`can`、`i2s`、`usb`、`tim`、`adc`、`dac`、`opa`、`rtc`、`iwdg`、`wwdg`、`flash`、`eth`、`rng`、`crc`、`amp`、`system`） |
+| `board/` | device/dev_lifecycle/driver/bus 核心、DTS 片段（`dtsi/`）与 dt-bindings |
 | `bus/` | 协议总线层（`spi`、`i2c`、`uart`、`can`、`i2s`） |
-| `vfs/` | 统一设备 VFS 驱动（`file_operations` + `ioctl`） |
-| `system/` | 两段式启动（`system_init`）、安全停机（`safe_state`）与 Flash 转发层（`flash_bridge`） |
-| `porting/` | 统一移植入口（[porting/README.md](porting/README.md)）、开箱模板（[template/](porting/template/)）与移植清单（[CHECKLIST.md](porting/CHECKLIST.md)） |
-| `lib/` | 可选仓内子模块（`mini-os`、`mini-ota`、`sys_cmd`） |
-| `mini-log/` | 故障/控制台/Flash 环形日志模块 |
-| `net/` | lwIP 网卡适配（`ethif`、`usbethif`、`pppif`）、TCP、TLS、HTTP/HTTPS、MQTT/MQTTS/Broker 胶水层 |
-| `tools/` | `dtc-lite.py`、`kconfig/`、`gen_compile_db.py`、`gen_magic_defs.py` |
-| `docs/` | 详细文档（[中文导航](docs/cn/SUMMARY.md) / [英文导航](docs/en/SUMMARY.md)） |
+| `vfs/` | 设备 VFS 驱动（`file_operations` + `ioctl`） |
+| `drivers/` | 外部 IC 驱动（AHT20、W25QXX、ST7789、SHT30 等） |
+| `system/` | 两段式启动（`system_init`）、安全停机（`safe_state`）、Flash 转发 |
+| `time_slice/` | 裸机协作式 / 抢占式任务调度器（`xtask`） |
+| `bh/` | 中断下半部工作队列 |
+| `algorithm/` | 缓冲区（SPSC FIFO、双缓冲、环形） |
+| `net/` | lwIP 网卡适配（`ethif`、`usbethif`、`pppif`）与 TCP/TLS/HTTP/MQTT 胶水层 |
+| `lib/` | 本地可选库（`mini-os`、`mini-ota`、`sys_cmd`） |
+| `mini-log/` | 故障 / 控制台 / Flash 环形日志 |
+| `cmake/` | 构建模块、交叉工具链与依赖适配 |
+| `tools/` | `dts/dtc-lite.py`、`kconfig/`、`gen/`、`deps/` |
+| `porting/` | [移植入口](porting/README.md)、可复制模板 [template/](porting/template/)、[清单](porting/CHECKLIST.md) |
+| `docs/` | 详细文档 — [中文导航](docs/cn/SUMMARY.md) / [English](docs/en/SUMMARY.md) |
+| `test/` | 集成测试固件与九后端矩阵（[TEST.md](test/TEST.md)） |
+| `ide/` | 编辑器桩文件 |
 
-### 3. 快速接入（CMake）
+### 三步接入
 
-1. 将 [porting/template/](porting/template/) 复制到新工程根目录（包含 `CMakeLists.txt`、`board/board_port.cmake`、`board/dts/board.dts`、`board/config/bare.config` 及所需 `hal/*.c` 强覆盖模板）。
-2. 在工程 `CMakeLists.txt` 中设置 `MINI_TREE_BOARD_PORT` 与 `KCONFIG_DOT`，`add_subdirectory(<mini-tree 路径> _mini_tree)` 并链接 `mini_tree`。
-3. 在 `board_port.cmake` 中通过 `mini_tree_register(DTS ...)` / `mini_tree_register(LIB ...)` 注册设备树与可选 OS/第三方库。
-4. 对照 [porting/CHECKLIST.md](porting/CHECKLIST.md) 逐项勾选推进移植。
+1. 把 [porting/template/](porting/template/) 复制到工程根目录。设置 `MINI_TREE_DIR`、`MINI_TREE_BOARD_PORT`、`KCONFIG_DOT`，`add_subdirectory(...)` 后链接 `mini_tree`。
+2. 改 `board/dts/board.dts` 与芯片 `.dtsi`、`board/config/bare.config`，实现需要的 `hal_*.c`。`board_port.cmake` 只需 `mini_tree_register(DTS ...)`——`board/dts/` 同级的 `dtsi/`、`dt-bindings/` 会自动推断；需要内核或第三方库时再追加 `mini_tree_register(LIB ...)`。
+3. `main()` 调用 `mini_tree_init()` 再调 `mini_tree_start_with_schedule()`（或 `mini_tree_start()` + 自写主循环）。
 
-### 4. 文档导航
+完整移植项见 [porting/CHECKLIST.md](porting/CHECKLIST.md)。板级只需在 OBJECT 库里提供强 HAL 符号，不需要自定义链接脚本。
 
-- 中文文档：[docs/cn/SUMMARY.md](docs/cn/SUMMARY.md) · [docs/cn/getting_started.md](docs/cn/getting_started.md) · [docs/cn/architecture.md](docs/cn/architecture.md) · [docs/cn/device_tree_porting.md](docs/cn/device_tree_porting.md)
-- 移植中心：[porting/README.md](porting/README.md) · [test/TEST.md](test/TEST.md)
+### 验证状态
+
+`test/TEST.md` 记录九套配置，全部通过：bare 931、bare-preempt 885、mini_os 880、FreeRTOS 881、RT-Thread 881、net 962、net-mini_os 911、net-freertos 912、net-rtthread 912（pass / 0 fail）。
+
+`docs/{cn,en}/memory_footprint.md` 是按最小 / 基础 / 正常 / 大项目四阶段、四档优化等级实测的 Flash/RAM 数据，来源仅为本仓自建的最小应用。

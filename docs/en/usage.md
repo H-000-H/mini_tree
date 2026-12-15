@@ -36,7 +36,7 @@
 | **Bus layering** | business code reaches the bus only via `device_*` / VFS, never `hal_*` directly | `bus/*/*_bus.h` |
 | **VFS (this repo)** | the device `file_operations` layer — **not** the Linux-kernel VFS | `vfs/*` |
 | **the unified interface** | a thin backend interface (`mini_backend.h`: IPC + task family, compile-time dispatch) for **in-tree** code only (board/vfs/bus/core/system/net); application code is recommended to use each kernel's native API directly, not forced | `core/include/mini_backend.h` |
-| **VIRQ** | virtual IRQ number + top/bottom halves | `interrupt/` |
+| **Bottom-half work queue** | static nodes + priority bitmap, optional | `bh/work_queue.{c,h}` |
 | **status / MINI_ERR_*** | unified error codes | `core/include/status.h` |
 | **External library** | optional open-source capability block (GUI/network/FS…) | [ecosystem.md](ecosystem.md); `mini_tree_register(LIB ...)` |
 | **In-tree** | only the mini-os / mini-ota git submodules; every other library is registered locally | [ecosystem.md](ecosystem.md) §0 |

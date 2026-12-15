@@ -190,7 +190,7 @@ test/
 |---|---|---|
 | 00 | `smoke` | **寄存器级冒烟**：不经 HAL，直接读改写 GPIO（BSRR 置位/复位反映到 ODR、IDR 跟随、Port A/B 互不干扰、MODER 回读）、ADC（ADEN 能锁存、ADSTART 能真的走完一次转换、DR 落在 16 位范围）、FDCAN（core release 寄存器可读写）。目的只是证明"模型是活的"，后面用例失败时能排除"外设根本没反应"。 |
 | 01 | `gpio` | **GPIO HAL 全函数**：init/deinit（含 `is_used` 标记、MODER、端口时钟使能）、set/get level、toggle、mode、pull（PUPDR）、speed（OSPEEDR）、output type（开漏/推挽）、AF（AFR0/AFR1 两套寄存器都覆盖：PA5 用 AFR0、PB14 用 AFR1，并验证两个引脚互不串）、空指针与重复 deinit 的拒绝。 |
-| 02 | `uart` | **UART HAL**：init/引脚复用（PA9/PA10 AF7）/BRR=115200、UE/TE/RE 位、写发送、空缓冲与零长度边界、空闲接收超时、DMA 未实现返回 `NOTSUPP`、`VIRQ` 索引映射（USART1/2/6 + 未知基址）、以及**双节点互收**（USART2→USART3 来回各一次，靠 Renode 的 UART hub）。 |
+| 02 | `uart` | **UART HAL**：init/引脚复用（PA9/PA10 AF7）/BRR=115200、UE/TE/RE 位、写发送、空缓冲与零长度边界、空闲接收超时、DMA 未实现返回 `NOTSUPP`、以及**双节点互收**（USART2→USART3 来回各一次，靠 Renode 的 UART hub）。 |
 | 03 | `spi` | **SPI HAL**：总线 init（基址缓存、bus_ready）、hw_open（SPE、CFG1 位宽、CFG2 master、CS 空闲高、MOSI 复用）、与 Renode 从机的**主从交换**（A5 5A 3C 99 逐字节比对）、4 字节同步传输的 CR2 TSIZE、从机队列取空后读回 0x00、只发/只收、动态改 16 位 + LSB 再改回 8 位 MSB、异步与从机 API 均 `NOTSUPP`、关闭后 SPE 清零/CS 抬高。 |
 | 04 | `dts` | **设备树与直接注入**：编译期 DTS 表（22 个节点）里按 label / compatible 查找、节点全路径与 status、逐条属性值（uart-base/baud/tx-pin/af、gpio-port/pin/mode/clk、spi-base 与三根引脚）、缺失 label/prop 返回哨兵、SPI host 级联 1 个 client、probe 顺序表长度；然后**用 DTS 里的数值真的驱动一次 UART 与 GPIO**（init→open→写→BRR 校验 / 置高置低）。 |
 | 05 | `adc` | **ADC HAL**：device_init 绑定、hal_adc_init（ADEN、CFGR 分辨率、SQR1 序列长度与首通道）、start/stop、poll_for_conversion 与状态、单通道 read_value、通道表（数量、id、采样时间）与越界/负索引拒绝、删通道后序列同步收缩、deinit_all 清 ADEN 并解绑、四条 DMA 接口全部 `NOTSUPP`、空指针守卫。 |

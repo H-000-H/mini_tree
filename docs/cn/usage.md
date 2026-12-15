@@ -36,7 +36,7 @@
 | **Bus 分层** | 业务只经 `device_*` / VFS 访问总线，不直调 `hal_*` | `bus/*/*_bus.h` |
 | **VFS（本仓库）** | 设备 `file_operations` 层，**不是** Linux 内核 VFS | `vfs/*` |
 | **统一接口** | 极薄后端接口（`mini_backend.h`：IPC + 任务族，编译期分发），仅面向仓内代码（board/vfs/bus/core/system/net）；应用业务层建议直接使用各内核原生 API，非强制 | `core/include/mini_backend.h` |
-| **VIRQ** | 虚拟中断号 + 上/下半部 | `interrupt/` |
+| **下半部工作队列** | 静态节点 + 优先级位图，可选 | `bh/work_queue.{c,h}` |
 | **status / MINI_ERR_*** | 统一错误码 | `core/include/status.h` |
 | **外部库 / External library** | 可选开源能力块（GUI/网络/FS…） | [ecosystem.md](ecosystem.md)；`mini_tree_register(LIB ...)` |
 | **内置 / In-tree** | 仅 mini-os / mini-ota 两个 git 子模块；其它库全部本地注册 | [ecosystem.md](ecosystem.md) §0 |

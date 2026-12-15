@@ -13,7 +13,7 @@
 
 - **中文**：平台无关的嵌入式中间件，采用 Linux 风格设备树与驱动模型，为裸机 / mini-os / FreeRTOS / RT-Thread 提供一致的外设访问，OS 层不强制抽象（上层走各内核原生 API）；不绑定任何厂商 SDK。
 
-关键术语保留原文：`Device Tree (DTS/DTSI)`、`DRIVER_REGISTER`、`dtc-lite`、`统一接口 (mini_backend.h；后端 CONFIG_OS_BARE / CONFIG_OS_MINI_OS / CONFIG_OS_FREERTOS / CONFIG_OS_RTTHREAD)`、`VFS`、`BUS`、`HAL`、`EventBus`、`VIRQ`。
+关键术语保留原文：`Device Tree (DTS/DTSI)`、`DRIVER_REGISTER`、`dtc-lite`、`统一接口 (mini_backend.h；后端 CONFIG_OS_BARE / CONFIG_OS_MINI_OS / CONFIG_OS_FREERTOS / CONFIG_OS_RTTHREAD)`、`VFS`、`BUS`、`HAL`、`EventBus`、`BH_WORK_QUEUE`。
 
 ---
 
@@ -24,17 +24,17 @@
 | 文档 | 中文标题 / 关键点 | 优先级 | 链接 |
 | :--- | :--- | :---: | :--- |
 | `usage.md` | 术语表 + 阅读路线 | P2 | [cn](usage.md) |
-| `getting_started.md` | 依赖（CMake ≥ 3.16、Python 标准库、内置 `kconfiglib`）、Kconfig 双轨、CMake 集成、两段式点火、clangd | **P0** | [cn](getting_started.md) |
+| `getting_started.md` | 依赖（CMake ≥ 3.20、Python 标准库、内置 `kconfiglib`）、Kconfig 双轨、CMake 集成、两段式点火、clangd | **P0** | [cn](getting_started.md) |
 | `faq.md` | 常见问题（生成物重跑、魔数注入等） | P2 | [cn](faq.md) |
 | `architecture.md` | 分层 `app→board→vfs→bus→hal(weak)→vendor`、数据流、启动时序 | **P0** | [cn](architecture.md) |
-| `patterns.md` | 关键机制解剖：mini_pre_execution 注册链 / 两段式点火 / 编译期 probe 表 / xtask 调度 / VIRQ 上下半部 / SPSC 无锁通道 / dev_lifecycle / 非阻塞状态机 | P1 | [cn](patterns.md) |
-| `ecosystem.md` | 外部库显式注册：`mini_tree_register(LIB ...)`，`lib/` 仅保留 mini-os / mini-ota 子模块；无网络拉取 | **P0** | [cn](ecosystem.md) |
+| `patterns.md` | 关键机制解剖：mini_pre_execution 注册链 / 两段式点火 / 编译期 probe 表 / xtask 调度  / 下半部工作队列 / SPSC 无锁通道 / dev_lifecycle / 非阻塞状态机 | P1 | [cn](patterns.md) |
+| `ecosystem.md` | 外部库显式注册：`mini_tree_register(LIB ...)`，`lib/` 保留 mini-os / mini-ota / sys_cmd 本地库；全部 `LIB` 注册本地路径，无网络拉取 | **P0** | [cn](ecosystem.md) |
 
 ### 1.2 平台移植
 
 | 文档 | 中文标题 / 关键点 | 优先级 | 链接 |
 | :--- | :--- | :---: | :--- |
-| `device_tree_porting.md` | **设备树移植大长文（集中版，含完整示例代码）**：dtc-lite 流水线、节点模板、板级 DTS、生成物详解、驱动对接、CMake 注入（`mini_tree_register(DTS/DTSI/LIB ...)` / `MINI_TREE_BOARD_PORT`）、验证、排坑。实际移植通常只需改 DTS + HAL | **P0** | [cn](device_tree_porting.md) |
+| `device_tree_porting.md` | **设备树专题**：dtc-lite 流水线、节点模板、板级 DTS、生成物详解、驱动对接、CMake 注入（`mini_tree_register(DTS ...)` / `MINI_TREE_BOARD_PORT`，dtsi 自动推断）、验证、排坑。只讲设备树本身；HAL / 启动 / 应用接入见 `porting/`。实际移植通常只需改 DTS + HAL | **P0** | [cn](device_tree_porting.md) |
 | `driver_guide.md` | DTS 布局、`dtc-lite` 流水线、`DRIVER_REGISTER`、compatible 属性、`board_*` 运行期 API、remove 生命周期 | **P0** | [cn](driver_guide.md) |
 | `peripherals.md` | 外设 compatible / ioctl 一览 | P1 | [cn](peripherals.md) |
 | `usb_tusb_port.md` | USB Device 子系统与板级移植（内置 TinyUSB 后端 / `hal_usb` 契约） | P1（USB） | [cn](usb_tusb_port.md) |
@@ -50,7 +50,7 @@
 | `service_spec.md` | 应用层允许/禁止；`device_find` 返回 `ERR_PTR` 须用 `IS_ERR` 判错；两段式启动挂载 | **P0** | [cn](service_spec.md) |
 | `app_cpp_guide.md` | 应用层 C++ 限制（仅原生 std、定容、禁则） | P1（C++） | [cn](app_cpp_guide.md) |
 | `coding_style.md` | Linux 内核代码风（`.clang-format` = 内核官方配置：Tab=8、100 列、`BreakBeforeBraces: Linux`、指针靠右）+ `.clang-tidy` 命名 | **P0** | [cn](coding_style.md) |
-| `runtime_services.md` | EventBus / VIRQ / 系统运行时后端 / Buffer | P1 | [cn](runtime_services.md) |
+| `runtime_services.md` | EventBus / 下半部工作队列 / 系统运行时后端 / Buffer | P1 | [cn](runtime_services.md) |
 | `fast_path.md` | ISR / 热路径红线（禁 printf/mutex/malloc/长逻辑） | **P0**（驱动） | [cn](fast_path.md) |
 | `can_hook.md` | CAN 协议超集钩子 | P2 | [cn](can_hook.md) |
 | `memory_footprint.md` | 内存/flash 基准（flash 合计；与 CHANGELOG 的 RAM 下限口径不同）+ 裁剪开关 | P2 | [cn](memory_footprint.md) |
@@ -92,9 +92,9 @@
 | 产品驱动 | 39 个，在 `drivers/<chip>/{include,src}`，GLOB 扫描 |
 | OS 后端 | 裸机（默认，`XTASK_COOP`）/ `LIB mini-os` / `LIB freertos` / `LIB rt-thread` / `LIB rt-nano` |
 | 目标架构 | Cortex-M0/M0+/M3/M4F/M7 · RISC-V 32-bit · 双核 AMP |
-| 外设覆盖 | 总线层 6（SPI/I2C/I2S/UART/CAN/USB）· 无总线 VFS 10（GPIO/ADC/DAC/OPA/TIM/RTC/IWDG/WWDG/FLASH/ETH）· HAL-Only：AMP/RNG/CRC/Platform Safety/**SDIO（预留 reserved）** |
+| 外设覆盖 | 总线层 5（SPI/I2C/I2S/UART/CAN；USB 走独立 Device 子系统）· 无总线 VFS 10（GPIO/ADC/DAC/OPA/TIM/RTC/IWDG/WWDG/FLASH/ETH）· HAL-Only：AMP/RNG/CRC/Platform Safety/**SDIO（预留 reserved）** |
 | 错误码 | `MINI_OK=0`；`MINI_ERR_*`（全名，见 `status.h`）；`device_find` 失败返回 `ERR_PTR` 而非 `NULL` |
-| 构建 | CMake ≥ 3.16；dtc-lite 无第三方依赖；内置 `kconfiglib` 14.1.0；魔数在配置期以 `-D` 注入；不引入第三方 C++ 库 |
+| 构建 | CMake ≥ 3.20；dtc-lite 无第三方依赖；内置 `kconfiglib` 14.1.0；魔数在配置期以 `-D` 注入；不引入第三方 C++ 库 |
 
 ---
 

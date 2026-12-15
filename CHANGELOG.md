@@ -1,5 +1,36 @@
 ## [Unreleased] / 未发布
 
+### 修复 genconfig.py 污染仓库根 .config
+
+- 移除 `_sync_dotconfig()`：它把外部工程传入的 `--config`（如 `<proj>/board/config/bare.config`）无条件复制回 Kconfig 源目录的 `.config`（仓库根、git 跟踪文件）。库自身构建时源==目标直接 return，等于 no-op；只有外部工程构建时真正动作——而那恰恰是有害的：每次配置外部工程都会把库的测试配置整份覆盖掉（CM7/USB/EventBus/BH/mini-log Flash → 外部值），并用 `write_bytes` 绕过 `_needs_update` 每次 touch 触发 `CMAKE_CONFIGURE_DEPENDS` 重配。库配置不应由消费方反向写入。删除后外部工程的 `config.h` 生成不受影响。
+
+### 全仓文档事实核验
+
+- **方法**：把文档里的 `CONFIG_*` 符号、API 调用、版本数字、文件路径与 Kconfig（267 个符号）、源码头文件、实际目录逐项交叉对照；不是关键词扫描。
+- **修掉的错误断言**：
+  - `patterns.md`：`CONFIG_XTASK_COROUTINE`（不存在）改成"PT_ 宏在 `xtask.h` 无条件提供，无需开关"。
+  - `problem_summary.md`：P1/P2/P6 三条"当前问题"的对应功能已删除（`ERR_SECTION` / C++ 任务封装 / `SYS_LOG_LEVEL`），改为删除线标注废弃；P12 历史修复代码加"历史快照"注记，避免照抄已移除的 `interrupt_hw_enable()` / `hal_systick_irq_handler()`。
+  - `getting_started.md`：内部矛盾——同一页写 "`SYSTEM_WDT` 默认开" 与 "默认关"，统一为 Kconfig 事实 **n**；仓库 `.config` 描述从"最小构造、全部关闭"改为"集成测试配置（CM7 + USB/EventBus/BH/mini-log Flash 全开），新工程从 `porting/template/` 复制"。
+  - `README.md`：`SYSTEM` 默认 n → "可选模块除 `SYSTEM` 默认 y 外全部 n"。
+  - `peripherals.md`：`dt-bindings/gpio.h` 等 4 个路径改为实际的 `board/dt-bindings/{gpio,spi,tim,uart}/xxx-parameter.h`。
+  - `board_linux_vs_device_model.md`：`vfs/spi/spi_client.c` → `vfs/spi/vfs-spi.c`。
+- **核验通过项**：文档引用的 API 全部在源码中存在；39 个产品驱动、锁尺寸（bare 12 / mini-os 64 / RT-Thread 56 / FreeRTOS 76 B）、kconfiglib 14.1.0、RT-Thread 5.3.0 等数字与源码一致。
+
+### 重写指南文档，收敛到 porting 层
+
+- **`docs/{cn,en}/device_tree_porting.md` 770→430 行**：删除 §9 应用层移植（325 行 C/C++ 示例）与 §12 weak 符号导图——这两块现由 `porting/` 负责；替换为指向 `porting/template/` / `CHECKLIST.md` 的简短入口。文档现在只讲设备树本身。
+- **`docs/{cn,en}/tools_guide.md` 整篇重写**：原版中英硬拼在一篇里（标题重复、目录锚点坏掉、英文版 Contents 空节），改为各自纯语言；按 `tools/build_tools.py` 真实命令列表组织，补 dtc-lite 模块表、生成物表（含 `dt_used_drivers.txt`）、magic / genconfig / menuconfig / compile-db 用法与 CMake 调用关系。
+- **`docs/{cn,en}/driver_guide.md`**：平台工程布局从老 ESP 路径改为指向 `porting/template/` 的 `board/` 结构；dtsi 改为"放 `board/dtsi/` 自动推断"。
+- **导航同步**：`SUMMARY.md` / `README.md` 对 device_tree_porting 的描述去掉"含完整示例代码"，改为明确"只讲设备树，HAL/启动/应用接入见 porting/"。
+
+### 重写顶层 README 与移植模板，清理全仓过时文档
+
+- **顶层 README.md** 整篇重写（中英对齐）：修掉 "USB default on"（实际 `CONFIG_USB` 默认 n）、目录表缺 `algorithm`/`bh`/`drivers`/`time_slice`/`net` 等、快速接入仍让人注册 DTSI（现自动推断）、缺四后端选择 / 可选模块默认全关 / disabled 父链裁剪 / 实测矩阵入口。
+- **`porting/template` 精简（CMake 76→41 行）**：根 `CMakeLists.txt` 去掉冗余 CACHE 与防御性 if；`board_port.cmake` 只留一行 `mini_tree_register(DTS ...)`；`hal/CMakeLists.txt` 的 glob 不再收 `arch_tick_port.c`（否则强 `arch_tick_init` 顶掉默认 SysTick）。
+- **修掉模板三处编译硬伤**：`hal_usb.c` 加 `CONFIG_USB` 守门（关闭时 `hal_usb.h` 不在 include 路径）；`main.c` / `it_template.c` 对齐当前 void 启动 API 与 `enter_safe_state(reason)`；移除模板自带 `SysTick_Handler`（与 RT-Thread 后端强符号冲突）。模板复制到 /tmp 实测 `mini_tree` + `board_hal` 0 error，`nm` 确认强覆盖生效。
+- **删除全仓 VIRQ 相关描述**：`VIRQ`/`VIRTUAL_IRQ_BLOCK_SIZE`/`interrupt_virtual_*`/`interrupt_top_half_t` 在源码与 Kconfig 中均已不存在，但 `runtime_services.md`（中英整篇重写为 `bh_work_queue` 静态节点 + 优先级位图 + FIFO）、`patterns.md`、`architecture.md`、`usage.md`、`file_index.md`、`device_tree_porting.md`、`api_compatibility.md`、`problem_summary.md`、`README.md`、`SUMMARY.md` 及 `CHANGELOG` / `TEST.md` 仍在讲这套虚构 API。全仓 VIRQ 提及清零。
+- **修正默认值与版本描述**：`SYSTEM_WDT` 默认 n（旧文档写默认开）、`SYSTEM` 默认 y、CMake 最低 3.20、总线层 5（USB 独立）、`lib/` 含 mini-os / mini-ota / sys_cmd；`getting_started.md` / `SUMMARY.md` 中英同步。
+
 ### 修复故障转储汇编在无 FPU 平台 (Cortex-M3/M0) 编译失败
 
 - **根因**：`test/CMakeLists.txt` 无条件给 `debug-screen-err-log-cortex-m.S` 定义 `MINI_LOG_USE_FPU`，板级工程照抄后 CM3/CM0 上编出 `vldmia/vstmia {s0-s15}` 等 VFP 指令汇编错误。
@@ -54,7 +85,7 @@
 - **lwIP 菜单补齐开关包裹**：`Kconfig.mini_tree` 的 lwIP 菜单下所有子选项用 `if LWIP ... endif` 包裹（`LWIP` 自身在 if 之前，避免自依赖）。修复前关闭 `CONFIG_LWIP` 时，模板 bare 配置仍生成 60+ 个 `CONFIG_LWIP_*` / `CONFIG_TCP_*` 宏且 menuconfig 永远可见；修复后模板 bare 生成宏 97 → 17，非网络 test 配置同步移除全部 lwIP 残留项。
 - **`Kconfig.local` 去重**：删除与主 Kconfig 重复定义的 7 个符号（`TLS_CLIENT_{RX,TX}_BUFFER_SIZE`、`HTTP_{REQUEST,RESPONSE}_BUFFER_SIZE`、`HTTPS_{REQUEST,RESPONSE}_BUFFER_SIZE`、`MQTT_BROKER_PACKET_BUFFER_SIZE`），只保留 10 个独有扩展项。
 - **`SYS_LOG_USE_ESP` 增加 `depends on PLATFORM_ESP32`**；`USB_CDC_COUNT` / `USB_HID_COUNT` 范围由 `1..4` 收紧为 `1..2`（描述符只组装到 2 个实例）；删除全仓无引用的死选项 `HARD_PRIORITY`。
-- 修正 `docs/{cn,en}/memory_footprint.md`、`docs/{cn,en}/net.md` 中与 Kconfig 默认值不符的描述（`SYSTEM_WDT` 默认关、`OS_BARE_QUEUE_BUF_SZ` 2048、`EVENT_BUS`/`VIRQ`、`NET_MQTT_USE_COREMQTT` 默认 n）。
+- 修正 `docs/{cn,en}/memory_footprint.md`、`docs/{cn,en}/net.md` 中与 Kconfig 默认值不符的描述（`SYSTEM_WDT` 默认关、`OS_BARE_QUEUE_BUF_SZ` 2048、`EVENT_BUS`、`NET_MQTT_USE_COREMQTT` 默认 n）。
 
 
 ### 内存默认裁剪：锁池按需编入 + EventBus/下半部默认关闭

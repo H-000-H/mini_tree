@@ -73,7 +73,7 @@ Also: `hal/amp`, `hal/rng`, `hal/crc`, `hal/opa`, `hal/eth`, `hal/system`, `hal/
 | `core/src/*.c` | implementations above |
 | `core/include/mini_backend.h` | the unified interface master header |
 | `core/src/mini_backend_{bare,mini_os,freertos,rtthread}.c` | four backends |
-| `bh/work_queue.{c,h}` | VIRQ |
+| `bh/work_queue.{c,h}` | Bottom-half work queue (optional, `CONFIG_BH_WORK_QUEUE`) |
 | `system/` | init, safe_state, `flash_bridge` (forwards log/ota via `vfs-flash` ioctl, pure C) |
 | `lib/sys_cmd/` | standalone C++ command dispatcher submodule (`CONFIG_SYS_CMD`, off by default) |
 | `time_slice/task/xtask*.{c,h}` | bare-metal scheduler |

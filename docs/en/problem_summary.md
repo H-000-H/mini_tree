@@ -13,8 +13,8 @@
 
 | ID | Issue | Impact | Workaround / Status |
 | :--- | :--- | :--- | :--- |
-| P1 | `err_section` not placed separately in some linker scripts | error symbol table shares a segment with code, hard to diagnose | `CONFIG_ERR_SECTION=1` only works with a dedicated ROM area; see [memory_footprint.md](memory_footprint.md) §1 |
-| P2 | Stack ownership for bare-metal C++ tasks under `CONFIG_XTASK_PREEMPT` | unclear who allocates; possible overflow | platform manually specifies in `（C++ 封装已移除）` for now; long-term belongs to `system` task manager |
+| P1 | ~~`err_section` linker-script placement~~ | Obsolete: `ERR_PTR` now uses compile-time `ERR_BASE` in `status.h`; no dedicated section or linker symbol needed | See [memory_footprint.md](memory_footprint.md) |
+| P2 | ~~Bare-metal C++ task stack ownership~~ | Obsolete: the C++ task wrapper was removed; bare metal uses `xscheduler_task_create` (caller statically allocates the TCB) | See [backend_switching.md](backend_switching.md) |
 | P3 | dtc-lite sensitive to nested dtsi `include` order | board overrides error-prone | platform pins a single `BOARD_DTSI_DIR` source |
 
 ---
@@ -25,7 +25,7 @@
 | :--- | :--- | :--- | :--- |
 | P4 | VFS-layer drivers need explicit re-bind after pool reset | missing bind skips `probe` | see [driver_guide.md](driver_guide.md) §7 |
 | P5 | `hal/amp` multicore messaging spins on single-core boards | wastes a few cycles | single-core builds exclude `hal/amp` by default |
-| P6 | `LOG_*` macros still occupy symbols after logging off | slight size bump | with `CONFIG_SYS_LOG_LEVEL=0` the compiler dead-code-eliminates most |
+| P6 | Macros still occupy symbols after logging off | slight size bump | `MT_LOG_*` uses compile-time gating; disabling a module lets the compiler eliminate them | See [debug_monitor.md](debug_monitor.md) |
 
 ---
 
@@ -51,12 +51,14 @@
 
 ### P12 Detailed Analysis
 
+> **Historical snapshot**: this section records the fix as it was applied. Interfaces such as `interrupt_hw_enable()` / `hal_systick_irq_handler()` have since been removed; the current bare-metal tick uses `arch_tick_irq_handler()` (weak hook overridden by the scheduler) and `chosen { scheduler-tim }`.
+
 **Causal chain**: Cause 1 → TIM7 interrupt never fires → falls through to SysTick fallback → Cause 2 → tick_count stays at 0 → tasks never expire → LED does not blink
 
 | # | Root Cause | Location | Why cooperative scheduler is unaffected |
 | :---: | :--- | :--- | :--- |
-| 1 | TIM branch missing `interrupt_hw_enable()` — VIRQ registered but NVIC never enabled, hardware IRQ never triggers | `xtask_preempt.c` `xscheduler_start()` | Cooperative `xtask_coop.c` already has these 3 lines; NVIC enabled correctly |
-| 2 | SysTick fallback path: board-level strong `SysTick_Handler` only calls `HAL_IncTick()`, does not chain `hal_systick_irq_handler()` scheduler hook | `interrupt_stm32.c` | Cooperative uses TIM7 → `TIM7_IRQHandler` → VIRQ dispatch path; does not depend on SysTick hook |
+| 1 | TIM branch missing NVIC enable — timer configured but interrupt never enabled, hardware IRQ never triggers | `xtask_preempt.c` `xscheduler_start()` | Cooperative `xtask_coop.c` already has these 3 lines; NVIC enabled correctly |
+| 2 | SysTick fallback path: board-level strong `SysTick_Handler` only calls `HAL_IncTick()`, does not chain `hal_systick_irq_handler()` scheduler hook | `interrupt_stm32.c` | Cooperative uses TIM7 → `TIM7_IRQHandler` → `arch_tick_irq_handler()`; does not depend on SysTick hook |
 
 **Fix details**:
 

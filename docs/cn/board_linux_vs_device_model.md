@@ -124,7 +124,7 @@ VFS（虚拟文件 / file）
 | 3 | `build/generated/.../board_probe.c` | probe order + cascade |
 | 4 | `board/src/board_driver.c` | `device_attach` 等价 / equivalent |
 | 5 | `vfs/spi/spi_bus.c` | `spi_master` |
-| 6 | `vfs/spi/spi_client.c` | `spi_device` + fops |
+| 6 | `vfs/spi/vfs-spi.c` | `spi_device` + fops |
 
 ---
 

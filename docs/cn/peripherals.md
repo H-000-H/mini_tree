@@ -15,10 +15,10 @@
 
 | 类别 | 绑定路径 `dt-bindings/` | 说明 |
 | :--- | :--- | :--- |
-| GPIO | `dt-bindings/gpio.h` | 引脚号 / 极性的通用宏 |
-| SPI | `dt-bindings/spi.h` | 帧格式 / 时钟极性的通用宏 |
-| UART | `dt-bindings/uart.h` | 波特率 / 流控的通用宏 |
-| TIM | `dt-bindings/tim.h` | 定时器分频 / 通道的通用宏 |
+| GPIO | `board/dt-bindings/gpio/gpio-parameter.h` | 引脚号 / 极性的通用宏 |
+| SPI | `board/dt-bindings/spi/spi-parameter.h` | 帧格式 / 时钟极性的通用宏 |
+| UART | `board/dt-bindings/uart/uart-parameter.h` | 波特率 / 流控的通用宏 |
+| TIM | `board/dt-bindings/tim/tim-parameter.h` | 定时器分频 / 通道的通用宏 |
 
 ---
 

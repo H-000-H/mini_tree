@@ -37,7 +37,7 @@
 | 路径 | 说明 |
 | :--- | :--- |
 | `board/dts/board.dts` | **占位**根节点（仅 `mini-tree,placeholder`，无外设）；板级用 `mini_tree_register(DTS ...)` 覆盖 |
-| `board/dtsi/` | **节点模板库**：`example-soc.dtsi` + `vfs/` + `drivers/` 模板；参数全 0 占位，板级拷走填值；`mini_tree_register(DTSI ...)` 可指向平台自有 dtsi |
+| `board/dtsi/` | **节点模板库**：`example-soc.dtsi` + `vfs/` + `drivers/` 模板；参数全 0 占位，板级拷走填值；放在 `board/dtsi/` 即自动推断 |
 | `board/dt-bindings/{gpio,spi,uart,tim}/` | 通用 `#define`，供 dtsi `#include <dt-bindings/...>` |
 | `drivers/<chip>/{include,src}` | 产品驱动（39 个）；CMake / `dtc-lite` GLOB 扫描 |
 
@@ -45,20 +45,17 @@
 
 ### 平台工程（推荐）
 
+新工程直接复制 [`porting/template/`](../../porting/template/)，布局与接入步骤见 [`porting/README.md`](../../porting/README.md)：
+
 ```text
-# ESP 参考：components/board_esp32s3/
-dts/board.dts                      # DTS 注册入口
-dtsi/<soc>.dtsi                    # SoC / 总线 / 产品片段
-dtsi/<soc>-product-drivers.dtsi
-…
-# HAL 强符号：components/hal_esp32s3/
+board/board_port.cmake    # 只注册 DTS，dtsi/dt-bindings 自动推断
+board/dts/board.dts
+board/dtsi/<soc>.dtsi     # SoC / 总线 / 产品片段
+board/config/bare.config
+hal/hal_*.c               # HAL 强覆盖（OBJECT 库）
 ```
 
-> 上例：`DTS` 注册入口、SoC/产品 dtsi 片段、HAL 强符号与例外驱动均位于平台工程。
-
-CMake：`mini_tree_register` 的 `DTS` / `DTSI`；厂商头搜索：`VENDOR_INC_DIRS` / `VENDOR_DEFINES`。
-
-产品驱动与 ESP 接线见 [getting_started.md](getting_started.md) §4.2。
+厂商头搜索用 `mini_tree_register(VENDOR_INC_DIRS ...)` / `VENDOR_DEFINES`；OS 与第三方库用 `mini_tree_register(LIB ...)`。
 
 ---
 
@@ -161,8 +158,6 @@ mini_tree_register(
 以源码中 `DRIVER_REGISTER` 行为准；增删驱动后需重跑 dtc-lite。
 
 **ioctl / 读写语义汇总**见 [peripherals.md](peripherals.md)。
-
-ESP 接线细节见 [getting_started.md](getting_started.md) §4.2。
 
 ---
 

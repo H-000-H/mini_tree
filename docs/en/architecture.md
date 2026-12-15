@@ -85,7 +85,7 @@ In the DTSI, `#include <vendor_header>` → expanded by `cpp` → properties bec
 | `hal/` | abstract register operations | `hal_gpio_fast_set_level`, `hal_uart_write` |
 | `core/` | error codes, compat macros, events, logging | `MINI_ERR_*`, `event_bus_*` |
 | `core/` | locks, queues, tasks, time | `mini_mutex_lock` |
-| `interrupt/` | VIRQ, top/bottom halves | `interrupt_virtual_dispatch` |
+| `bh/` | Interrupt bottom-half work queue (optional) | `bh_work_queue_submit` |
 | `system/` | startup, WDT, safe_state (pure C) | `mini_tree_pre_os_init` |
 | `time_slice/` | bare-metal scheduling — selected by the `Kconfig.mini_tree` tri-state choice (`XTASK_NONE` / `XTASK_COOP` / `XTASK_PREEMPT`); cooperative (`xtask_coop.c`, default) and preemptive (`xtask_preempt.c`, N+1 multi-priority) are mutually exclusive, sharing `xtask.h` API; dual-gated by CMake (`MINI_TREE_XTASK_*`) + `#ifdef`; only used under `OS_BARE` | `x_scheduler` / `x_task` |
 | `drivers/<chip>/` | product drivers (39, `{include,src}` layout) | `DRIVER_REGISTER` / ioctl; dtc-lite compile-time probe |
@@ -176,12 +176,12 @@ Key `mini_tree_register` arguments: `DTS`, `DTSI`, `LIB`, `VENDOR_INC_DIRS`, `VE
 
 ## 6. Interrupt Model
 
-`bh/work_queue.h`:
+`bh/work_queue.h` (gated by `CONFIG_BH_WORK_QUEUE`, default off):
 
-- **VIRQ**: divided into blocks (system/tim/gpio/adc/uart/spi/i2c/i2s/…), block size `VIRTUAL_IRQ_BLOCK_SIZE` (a power of two).
-- **Top half**: `top_half` inside the ISR, can auto-submit the bottom half.
-- **Bottom half**: SPSC queue; bare-metal main loop `poll`s, RTOS may use a task + semaphore.
-- **Red line**: No printf / long-held locks / unbounded work inside ISRs (see [fast_path.md](fast_path.md)).
+- **Top half**: the platform ISR only reads/clears hardware flags, captures data lock-free, then calls `bh_work_queue_submit(handle)`.
+- **Bottom half**: static nodes + priority bitmap + FIFO; bare metal calls `bh_work_queue_poll()` from `mini_tree_system_loop()`, RTOS wakes a worker thread.
+- **Build gate**: `CONFIG_BH_WORK_QUEUE` on, and not "bare metal + `CONFIG_XTASK_NONE`" — without a scheduler or main loop nothing drives the queue.
+- **Red line**: no printf / long-held locks / unbounded work inside ISRs (see [fast_path.md](fast_path.md)).
 
 ---
 

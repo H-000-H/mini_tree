@@ -37,7 +37,7 @@
 | Path | Description |
 | :--- | :--- |
 | `board/dts/board.dts` | **Placeholder** root node (`mini-tree,placeholder` only, no peripherals); boards override via `mini_tree_register(DTS ...)` |
-| `board/dtsi/` | **Node-template library**: `example-soc.dtsi` + `vfs/` + `drivers/` templates; all-0 placeholders; `mini_tree_register(DTSI ...)` may point at a platform-owned dtsi |
+| `board/dtsi/` | **Node-template library**: `example-soc.dtsi` + `vfs/` + `drivers/` templates; all-0 placeholders; files under `board/dtsi/` are inferred automatically |
 | `board/dt-bindings/{gpio,spi,uart,tim}/` | Generic `#define`s for dtsi `#include <dt-bindings/...>` |
 | `drivers/<chip>/{include,src}` | Product drivers (39); GLOB-scanned by CMake / `dtc-lite` |
 
@@ -56,7 +56,7 @@ dtsi/<soc>-product-drivers.dtsi
 
 > Above: the `DTS` registration entry, SoC/product dtsi fragments, HAL strong symbols, and the exception driver all live in the platform project.
 
-CMake: `mini_tree_register` `DTS` / `DTSI`; vendor header search: `VENDOR_INC_DIRS` / `VENDOR_DEFINES`.
+`mini_tree_register(DTS ...)` registers the entry; dtsi under `board/dtsi/` is inferred, only external locations need explicit `DTSI`.
 
 Product drivers and ESP wiring: see [getting_started.md](getting_started.md) §4.2.
 

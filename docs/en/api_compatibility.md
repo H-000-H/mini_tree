@@ -37,7 +37,7 @@
 - Driver/board no longer owns a dedicated range: it is slot 5 (`-224 .. -255`) of the subsystem sector, which `mini_err_is_driver()` detects; it stays mutually exclusive with `mini_err_is_subsys()`.
 - `mini_err_to_str()` yields log-friendly strings (`core/src/status.c`; dropped entirely by the linker when unreferenced).
 - **Type name `mt_err_t`**: functions that return an error code declare their return type as `mt_err_t`, while **parameter types stay `int`** (in C++ enum → int is implicit but int → enum needs an explicit cast, so parameters are not turned into enums). `mini_err_sector_of()` returns `mt_err_sector_t`.
-- **Deliberate `int` exceptions** (not pure error-code returns; changing them would break callback compatibility): `file_operations.write` / `.read` use the mixed "bytes transferred or negative error" contract; `interrupt_top_half_t` (VIRQ top half) returns the `MINI_IRQ_ENTRY_BOTTOM/NOBOTTOM` flag; bus host ops `.role` returns MASTER/SLAVE; and `NET_*` / `BUFF_*` / `MINI_LOG_ERR_*` plus third-party contracts such as coreMQTT/lwIP callbacks.
+- **Deliberate `int` exceptions** (not pure error-code returns; changing them would break callback compatibility): `file_operations.write` / `.read` use the mixed "bytes transferred or negative error" contract; bus host ops `.role` returns MASTER/SLAVE; and `NET_*` / `BUFF_*` / `MINI_LOG_ERR_*` plus third-party contracts such as coreMQTT/lwIP callbacks.
 
 **Namespaces are never mixed; translate explicitly at each boundary:**
 

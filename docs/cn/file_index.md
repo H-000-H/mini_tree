@@ -25,7 +25,7 @@
 | `README.md` / `CHANGELOG.md` / `CONTRIBUTING.md` | 入口、变更、贡献（开源惯例留根目录） |
 | `docs/` | 全部专题文档（见 [README.md](README.md)） |
 
-> 构建为通用 CMake：HAL 提供 weak 空实现，板级通过 `mini_tree_register(DTS/DTSI/LIB ...)` 注入设备树与外部库。ESP-IDF 组件路径见 [getting_started.md](getting_started.md) §4.2。
+> 构建为通用 CMake：HAL 提供 weak 空实现，板级通过 `mini_tree_register(DTS ...)` / `MINI_TREE_BOARD_PORT` 注入设备树，`mini_tree_register(LIB ...)` 注册外部库。ESP-IDF 组件路径见 [getting_started.md](getting_started.md) §4.2。
 
 ---
 
@@ -73,7 +73,7 @@
 | `core/src/*.c` | 上述实现 |
 | `core/include/mini_backend.h` | 内部可移植层总头（非对外 API） |
 | `core/src/mini_backend_{bare,mini_os,freertos,rtthread}.c` | 四后端 |
-| `bh/work_queue.{c,h}` | VIRQ |
+| `bh/work_queue.{c,h}` | 下半部工作队列（可选，`CONFIG_BH_WORK_QUEUE`） |
 | `system/` | init、safe_state、`flash_bridge`（log/ota 走 `vfs-flash` ioctl 转发，纯 C） |
 | `lib/sys_cmd/` | 独立 C++ 命令分发小库子模块（`CONFIG_SYS_CMD`，默认关） |
 | `time_slice/task/xtask*.{c,h}` | 裸机调度（协调式 `xtask_coop.c` / 抢占式 `xtask_preempt.c` / 共用 `xtask.h`） |

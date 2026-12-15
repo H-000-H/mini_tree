@@ -29,7 +29,7 @@
 
 | Dependency | Purpose | Notes |
 | :--- | :--- | :--- |
-| CMake ≥ 3.16 | Build the static library | Ninja / Make either works |
+| CMake ≥ 3.20 | Build the static library | Ninja / Make either works |
 | Python 3 | genconfig, dtc-lite, gen_magic_defs, gen_compile_db | — |
 | ~~`lark`~~ | ~~dtc-lite parsing~~ | **Removed**: dtc-lite now uses a hand-written recursive-descent parser and only needs the Python stdlib |
 | Built-in kconfiglib (`tools/kconfig/_vendor/`) | menuconfig / guiconfig | Bundled in the repo, **no install needed**; both UIs in [tools_guide.md](../tools_guide.md) |
@@ -84,14 +84,14 @@ The root `CMakeLists.txt` runs the same logic during the configure stage (the ES
 | Multi-core | `CPU_CORES` | 1=single core; 2=AMP (mutex switches to atomic CAS; no separate switch) |
 | OS 后端 | `OS_BARE` / `OS_MINI_OS` / `OS_FREERTOS` / `OS_RTTHREAD` | runtime backend: bare-metal (cooperative / preemptive) / mini-os (in-tree, Cortex-M only) / FreeRTOS v11.3.0 / RT-Thread v5.3.0 |
 | the unified interface Capacity | `OS_BARE_MAX_QUEUES` (base queue count, +1 auto when EventBus on) / `OS_BARE_QUEUE_BUF_SZ` / `FREERTOS_HEAP_SIZE` / `RTT_HEAP_SIZE` | queue & heap RAM (backend-scoped) |
-| System | `SYSTEM` | master switch (default on); the system layer is pure C (`system/`) |
+| System | `SYSTEM` | master switch (default y); the system layer is pure C (`system/`) |
 | Log | `SYS_LOG_USE_MINI_LOG` / `SYS_LOG_USE_ESP` | `MT_LOG_*` backend (bundled mini-log / ESP-IDF esp_log) |
 | Board Features | `SYSTEM_WDT` / `SAFETY_SHUTDOWN` etc. | framework watchdog (on) / safe shutdown (off), depends on `SYSTEM` |
 | Runtime | `EVENT_BUS` / `EVENT_BUS_*` / `MINI_MUTEX_POOL_SIZE` / `BOTTOM_HALF_QUEUE_DEPTH` | master switch + capacity |
 
-`SYSTEM` is an optional module **enabled by default**; `EVENT_BUS` is **off by default**: turning off `SYSTEM` trims `system/` and EventBus together; turning on `EVENT_BUS` adds the pub/sub bus while keeping the two-phase boot and watchdogs.
+`SYSTEM` defaults to **y**; `EVENT_BUS`, `BH_WORK_QUEUE`, `SYSTEM_WDT` and `USB` default to **n**: turning off `SYSTEM` trims `system/` and EventBus together; turning on `EVENT_BUS` adds the pub/sub bus.
 
-The repository's bundled `.config` is a minimal default: bare-metal + `XTASK_COOP` cooperative polling scheduler, with `SYSTEM` / `EVENT_BUS` / `USB` / `MINI_OTA` / `LWIP` and other optional features off.
+The repository's bundled `.config` is the **integration-test configuration** (Cortex-M7 + bare-metal `XTASK_COOP`, with `USB` / `EVENT_BUS` / `BH_WORK_QUEUE` / mini-log flash ring enabled). Do not copy it for a new project: start from [porting/template/board/config/bare.config](../../porting/template/board/config/bare.config), the minimal setup (bare metal + `XTASK_COOP` + `SYSTEM=y`, all other optional modules off).
 
 ---
 

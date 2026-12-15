@@ -15,10 +15,10 @@ All peripherals are matched at compile time via dtc-lite using device-tree nodes
 
 | Category | Binding path `dt-bindings/` | Description |
 | :--- | :--- | :--- |
-| GPIO | `dt-bindings/gpio.h` | generic macros for pin / polarity |
-| SPI | `dt-bindings/spi.h` | generic macros for frame format / clock polarity |
-| UART | `dt-bindings/uart.h` | generic macros for baud / flow control |
-| TIM | `dt-bindings/tim.h` | generic macros for timer prescaler / channel |
+| GPIO | `board/dt-bindings/gpio/gpio-parameter.h` | generic macros for pin / polarity |
+| SPI | `board/dt-bindings/spi/spi-parameter.h` | generic macros for frame format / clock polarity |
+| UART | `board/dt-bindings/uart/uart-parameter.h` | generic macros for baud / flow control |
+| TIM | `board/dt-bindings/tim/tim-parameter.h` | generic macros for timer prescaler / channel |
 
 ---
 

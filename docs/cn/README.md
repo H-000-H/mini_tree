@@ -40,7 +40,7 @@
 | 文档 | 说明 |
 | :--- | :--- |
 | [architecture.md](architecture.md) | 分层与数据流 |
-| [patterns.md](patterns.md) | 关键机制解剖：mini_pre_execution 注册链 / 两段式点火 / 编译期 probe 表 / xtask 调度 / VIRQ 上下半部 / SPSC 无锁通道 / dev_lifecycle / 非阻塞状态机 |
+| [patterns.md](patterns.md) | 关键机制解剖：mini_pre_execution 注册链 / 两段式点火 / 编译期 probe 表 / xtask 调度  / 下半部工作队列 / SPSC 无锁通道 / dev_lifecycle / 非阻塞状态机 |
 | [ecosystem.md](ecosystem.md) | 积木型链接：已接入开源库清单与扩展方式 |
 | [design_decisions.md](design_decisions.md) | 仍生效的设计决策与作者偏好 |
 | [references.md](references.md) | 外部对照：ESP VFS / FreeRTOS / Linux / RTT / LVGL / Qt |
@@ -61,7 +61,7 @@
 | [app_cpp_guide.md](app_cpp_guide.md) | 应用层 C++ 限制与推荐（原生 std / 定容 / 禁则） |
 | [memory_footprint.md](memory_footprint.md) | 内存足迹：固定静态开销与裁剪开关 |
 | [service_spec.md](service_spec.md) | 应用层允许/禁止 |
-| [runtime_services.md](runtime_services.md) | EventBus / VIRQ / 系统运行时后端 / 缓冲 |
+| [runtime_services.md](runtime_services.md) | EventBus / 下半部工作队列 / 系统运行时后端 / 缓冲 |
 | [can_hook.md](can_hook.md) | CAN 协议超集钩子 |
 | [fast_path.md](fast_path.md) | ISR / 热路径红线 |
 | [api_compatibility.md](api_compatibility.md) | API 稳定面 |

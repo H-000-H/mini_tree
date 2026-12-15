@@ -18,7 +18,7 @@
 2. [两段式点火——为什么顺序不可变](#2-两段式点火为什么顺序不可变)
 3. [编译期 probe 表（DRIVER_REGISTER + dtc-lite）](#3-编译期-probe-表driver_register--dtc-lite)
 4. [单一时基与协调式调度（xtask）](#4-单一时基与协调式调度xtask)
-5. [ISR 长事务模式（VIRQ 上下半部 + 无锁通道）](#5-isr-长事务模式virq-上下半部--无锁通道)
+5. [ISR 长事务模式（下半部工作队列 + 无锁通道）](#5-isr-长事务模式下半部工作队列--无锁通道)
 6. [SPSC 无锁通道与双缓冲（algorithm/buffer）](#6-spsc-无锁通道与双缓冲algorithmbuffer)
 7. [设备生命周期状态机（dev_lifecycle）](#7-设备生命周期状态机dev_lifecycle)
 8. [非阻塞状态机（应用层写法）](#8-非阻塞状态机应用层写法)
@@ -75,7 +75,7 @@
 ### 为什么顺序不可变（论证）
 
 1. **`device_tree_init` 必须先于一切设备访问**：运行时实例表（`device` / 递归互斥锁池 / `dev_lifecycle`）是静态数组，但锁必须逐个 `mini_mutex_create_static_recursive` 创建；任何 `device_*` 调用前这些必须就绪。
-2. **第一阶段必须关全局中断**：probe 过程中 `device_open` 会真正使能外设中断（NVIC），而此刻 VIRQ 表 / 下半部 work 可能尚未注册完整。先关中断，保证"中断使能"只发生在所有 ISR 依赖就绪之后；`mini_tree_start()` 才统一释放。
+2. **第一阶段必须关全局中断**：probe 过程中 `device_open` 会真正使能外设中断（NVIC），而此刻下半部 work 可能尚未注册完整。先关中断，保证"中断使能"只发生在所有 ISR 依赖就绪之后；`mini_tree_start()` 才统一释放。
 3. **EventBus 必须先建**：probe 失败路径会调用 `device_ops_unregister` → `event_bus_post(EVENT_SYS_DEVICE_REMOVED, ...)`，事件队列必须已经存在。
 4. **probe 放第二阶段而不是第一阶段**：probe 会 open 设备、走日志、失败时按 criticality 触发 `MINI_PANIC`（需要 mini-log 与 safe_state 已就绪）；这些依赖都在第一阶段结尾才备齐。
 5. **中断使能放在调度器之前**：RTOS 路径下，先开中断再 `vTaskStartScheduler`，否则调度器启动瞬间的中断没有任务上下文可以承接。
@@ -138,8 +138,8 @@ board_driver_probe_all()
 裸机后端（`CONFIG_OS_BARE`）下，全系统只有一个时基源：`x_scheduler.tick_count`。`xscheduler_start()` 按"chosen 显式覆盖优先，否则 SysTick 默认"两级选择 tick 源：
 
 ```text
-① DTS 显式配 chosen TIM（CHOSEN_SCHEDULER_TIM）→ 显式覆盖，走通用 TIM + VIRQ
-  → xscheduler_start(): device_open → 取 hal_tim_device → VIRQ(tim,0) 注册
+① DTS 显式配 chosen TIM（CHOSEN_SCHEDULER_TIM）→ 显式覆盖，走通用 TIM + 其 ISR 调 arch_tick_irq_handler()
+  → xscheduler_start(): device_open → 取 hal_tim_device → CHOSEN_SCHEDULER_TIM 绑定
   → scheduler_tim_isr_top(): 清 update flag + x_scheduler_tick(+tick_delay)   ← ISR 内，仅此而已
 
 ② 未配 chosen → 默认 `arch_tick`（Cortex-M 默认用 SysTick，零配置）
@@ -185,7 +185,7 @@ board_driver_probe_all()
 
 需要"回调内延时但不拖死其他任务"时，用 `xtask.h` 的 protothread 宏（`PT_BEGIN`/`PT_DELAY`/`PT_END`）。任务挂起到期点、其他任务继续跑，到期后从让出点恢复——**无堆、无独立栈**（仅 `x_task.pt_line` 一个字段），代价是回调要写成状态机形式，且**跨让出点的局部变量不保留**（需存 TCB 或静态量）。
 
-> **开关**：本特性由 Kconfig `CONFIG_XTASK_COROUTINE` 控制，**默认开启**。开启后即可用下面的写法；不写 PT 宏的普通回调行为完全不变（向后兼容）。关闭时 PT_ 宏不定义、调度器不做协程判定，回调保持纯 run-to-completion（周期推进）。协调式 / 抢占式两种调度器均支持。
+> PT_ 宏在 `xtask.h` 中**无条件提供**，无需 Kconfig 开关；不写 PT 宏的普通回调行为完全不变（向后兼容）。协调式 / 抢占式两种调度器均支持。
 
 ```c
 /* LED 闪烁: on 100ms / off 100ms, 期间不阻塞其他任务 */
@@ -227,66 +227,60 @@ static x_task led_task;
 
 ---
 
-## 5. ISR 长事务模式（VIRQ 上下半部 + 无锁通道）
+## 5. ISR 长事务模式（下半部工作队列 + 无锁通道）
 
 ### 机制
 
-`bh/work_queue.h` 提供 **VIRQ 虚拟中断号 + 下半部工作队列一体化**。
-
-**VIRQ 编号**：按 block 划分，块大小 `VIRTUAL_IRQ_BLOCK_SIZE = 8`（2 的幂），`VIRQ(block, idx)` 计算虚拟中断号：
-
-```text
-VIRTUAL_IRQ_BLOCK_TABLE(X)  → system / tim / gpio / adc / uart / spi / i2c / i2s / user
-```
-
-**注册与分发**：
+`bh/work_queue.h` 提供**静态节点 + 优先级位图 + FIFO** 的下半部队列，开关 `CONFIG_BH_WORK_QUEUE`（默认关闭）。没有虚拟中断号，也不需要注册虚拟块。
 
 ```c
-interrupt_virtual_register(VIRQ(tim, 0), scheduler_tim_isr_top, NULL, &ctx);
-// top_half 返回 MINI_IRQ_ENTRY_BOTTOM(非零) → dispatch 自动 submit 下半部
-interrupt_virtual_dispatch(virq_num);   // ISR 内调用
+static bh_work_queue_node_t work_node;
+static bh_work_queue_handle_t work_h;
+
+/* 初始化期: 静态绑定一次, 不分配内存 */
+work_h = bh_work_queue_bind(&work_node, on_bottom_half, &ctx, 0U);
+bh_work_queue_start();
+
+/* ISR 里只投递 */
+void TIMx_IRQHandler(void)
+{
+    TIMx->SR = 0;
+    (void)bh_work_queue_submit(work_h);   /* 仅置位, 不做重活 */
+}
+
+/* 下半部在线程上下文执行 */
+static void on_bottom_half(void *arg)
+{
+    /* 协议解析 / 数据处理 / 驱动回调 */
+}
 ```
 
-**下半部工作项**（`struct bottom_half_work`）用三个原子位实现**合并 + 补跑**：
-
-```text
-pending   已在队列或正在执行
-executing 正在执行（仅消费者写）
-rerun     fn() 执行期间再次 trigger → 结束后补跑，事件不丢失
-```
-
-**消费侧两种适配**：
-
-| 路径 | 结构 | 唤醒方式 |
-| :--- | :--- | :--- |
-| 裸机（`CONFIG_OS_BARE`） | `bottom_half_poller`：fifo + `pending_drain` 标志 | 主循环 `bh_work_queue_poll()`；ISR 置位，主循环先清标志再 `run_pending`，期间新 ISR 重新置位——防丢唤醒 |
-| RTOS | `bottom_half_task`：fifo + 二值信号量 | 专用任务 `mini_sem_wait` 阻塞等待，ISR 侧 `post_from_isr` 唤醒 |
+裸机主循环由 `mini_tree_system_loop()` 调 `bh_work_queue_poll()`；RTOS 由下半部线程被唤醒。编译门控：打开 `CONFIG_BH_WORK_QUEUE`，且不能是「裸机 + `CONFIG_XTASK_NONE`」——没有调度器又没主循环就无人推进。
 
 ### 完整模式（ISR 里长事务怎么做）
 
 ```text
-ISR（top_half，必须轻量）
+ISR（必须轻量）
   ├─ 读硬件标志 / 清中断
   ├─ 无锁取数（写 SPSC FIFO，见 §6）
-  └─ return MINI_IRQ_ENTRY_BOTTOM  → dispatch submit 下半部 work
-主循环 / bottom_half_task（下半部，可以重）
+  └─ bh_work_queue_submit(handle)
+主循环 / 下半部线程（可以重）
   └─ 协议解析、数据处理、驱动回调
 ```
 
 ### 为什么这么设计
 
-- ISR 里禁止 `printf` / 互斥锁 / `malloc` / 无界工作（红线见 [fast_path.md](fast_path.md)）；把重活推到线程上下文，中断延迟只由 top_half 决定。
-- `pending/executing/rerun` 三态用于**合并高频触发、避免重复入队**：执行期间再次触发只置 `rerun`，`bottom_half_run_pending` 结束后补跑。注意 FIFO 满时 submit 会失败并丢弃 work（见下方常见坑），并非绝对不丢失。
-- 裸机与 RTOS 共用同一套 `bottom_half_submit_from_isr` / FIFO，只是唤醒机制不同。
+- ISR 里禁止 `printf` / 互斥锁 / `malloc` / 无界工作（红线见 [fast_path.md](fast_path.md)）；把重活推到线程上下文，中断延迟只由 ISR 本身决定。
+- 静态节点 + 位图合并高频触发，避免重复入队；FIFO 满时 submit 返回错误并丢弃该次工作，不是无损机制，容量按最坏中断频率配置。
+- 裸机与 RTOS 共用 `bh_work_queue_submit()` 与同一套 FIFO，只是消费侧唤醒机制不同。
 
 ### 常见坑
 
 - ISR 里禁止 `mini_mutex_lock`（返回 `MINI_ERR_ISR`）；临界区用 `mini_critical`。
-- `bottom_half_run_pending` 必须在线程上下文调用，ISR 内调用直接返回。
-- FIFO 满时 submit 失败返回 false，work 被丢弃——队列深度 `BOTTOM_HALF_QUEUE_DEPTH`（2 的幂）要按最坏中断频率设计。
+- `bh_work_queue_poll()` 必须在线程上下文调用，ISR 内调用无效。
+- `bh_work_queue_start()` 要在投递之前完成，否则 handle 尚未就绪。
 
 ---
-
 ## 6. SPSC 无锁通道与双缓冲（algorithm/buffer）
 
 ### 机制（`algorithm/buffer/buffer.h`）
@@ -433,4 +427,4 @@ void my_task_cb(x_task* t)          /* 注册到 xtask，周期 5ms */
 
 - [architecture.md](architecture.md)（分层与启动时序） · [fast_path.md](fast_path.md)（ISR/热路径红线）
 - [backend_switching.md](backend_switching.md)（OS 后端切换） · [driver_guide.md](driver_guide.md)（驱动编写与 remove 生命周期）
-- [runtime_services.md](runtime_services.md)（EventBus / VIRQ / Buffer） · [design_decisions.md](design_decisions.md)（设计动机）
+- [runtime_services.md](runtime_services.md)（EventBus / 下半部工作队列 / Buffer） · [design_decisions.md](design_decisions.md)（设计动机）

@@ -18,7 +18,7 @@
 2. [Two-Phase Boot - Why the Order Is Fixed](#2-two-phase-boot---why-the-order-is-fixed)
 3. [Compile-Time Probe Table (DRIVER_REGISTER + dtc-lite)](#3-compile-time-probe-table-driver_register--dtc-lite)
 4. [Single Time Base and Cooperative Scheduling (xtask)](#4-single-time-base-and-cooperative-scheduling-xtask)
-5. [Long ISR Work Pattern (VIRQ top/bottom halves + lock-free channel)](#5-long-isr-work-pattern-virq-topbottom-halves--lock-free-channel)
+5. [Long ISR Work Pattern (Bottom-Half Work Queue + Lock-Free Channel)](#5-long-isr-work-pattern-bottom-half-work-queue--lock-free-channel)
 6. [SPSC Lock-Free Channel and Double Buffer (algorithm/buffer)](#6-spsc-lock-free-channel-and-double-buffer-algorithmbuffer)
 7. [Device Lifecycle State Machine (dev_lifecycle)](#7-device-lifecycle-state-machine-dev_lifecycle)
 8. [Non-Blocking State Machines (Application-Layer Style)](#8-non-blocking-state-machines-application-layer-style)
@@ -75,7 +75,7 @@ These APIs are all `extern "C"` (the system layer is pure C); C++ projects call 
 ### Why the Order Is Fixed
 
 1. **`device_tree_init` must precede every device access**: the runtime instance tables (`device` / recursive mutex pool / `dev_lifecycle`) are static arrays, but each lock must be created via `mini_mutex_create_static_recursive`; nothing may touch `device_*` before that.
-2. **Stage 1 must disable global interrupts**: during probe, `device_open` genuinely enables peripheral interrupts (NVIC), while VIRQ tables / bottom-half work may not be fully registered yet. Interrupts stay off until every ISR dependency is ready; `mini_tree_start()` releases them uniformly.
+2. **Stage 1 must disable global interrupts**: during probe, `device_open` genuinely enables peripheral interrupts (NVIC), while bottom-half work may not be fully registered yet. Interrupts stay off until every ISR dependency is ready; `mini_tree_start()` releases them uniformly.
 3. **EventBus must exist first**: failed probe paths call `device_ops_unregister` → `event_bus_post(EVENT_SYS_DEVICE_REMOVED, ...)`; the event queue must already exist.
 4. **Probe is in stage 2, not stage 1**: probe opens devices, logs, and on failure triggers `MINI_PANIC` per criticality (needs mini-log and safe_state ready); those dependencies are only complete at the end of stage 1.
 5. **Interrupts enable before the scheduler starts**: on RTOS paths, interrupts are re-enabled before `vTaskStartScheduler` so that interrupts firing at scheduler startup have a task context to land in.
@@ -138,8 +138,8 @@ Key points:
 On the bare-metal backend (`CONFIG_OS_BARE`), the whole system has exactly one time source: `x_scheduler.tick_count`. `xscheduler_start()` selects the tick source in two levels — "chosen override first, else SysTick by default":
 
 ```text
-① DTS explicitly sets chosen TIM (CHOSEN_SCHEDULER_TIM) → explicit override, generic TIM + VIRQ
-  → xscheduler_start(): device_open → get hal_tim_device → register VIRQ(tim,0)
+① DTS explicitly sets chosen TIM (CHOSEN_SCHEDULER_TIM) → explicit override, generic TIM + its ISR calling arch_tick_irq_handler()
+  → xscheduler_start(): device_open → get hal_tim_device → CHOSEN_SCHEDULER_TIM binding
   → scheduler_tim_isr_top(): clear update flag + x_scheduler_tick(+tick_delay)   ← ISR only, nothing else
 
 ② No chosen → `arch_tick` by default (Cortex-M uses SysTick, zero-config)
@@ -184,7 +184,7 @@ When over budget, prefer in order: shorten blocking inside the callback (use a s
 
 For "delay inside a callback without stalling other tasks", use the protothread macros in `xtask.h` (`PT_BEGIN`/`PT_DELAY`/`PT_END`). The task sleeps until its deadline while other tasks keep running, then resumes from the yield point — **no heap, no per-task stack** (just the `x_task.pt_line` field), at the cost of writing the callback as a state machine; **locals crossing a yield point are not preserved** (keep them in the TCB or statics).
 
-> **Switch**: gated by Kconfig `CONFIG_XTASK_COROUTINE`, **on by default**. When on, use the pattern below; plain callbacks without PT macros behave exactly as before (backward compatible). When off, the PT_ macros are not defined and the scheduler skips coroutine handling — callbacks stay plain run-to-completion (periodic). Supported by both cooperative and preemptive schedulers.
+> The PT_ macros are provided unconditionally in `xtask.h`; no Kconfig switch is needed. Plain callbacks without PT macros behave exactly as before (backward compatible). Supported by both cooperative and preemptive schedulers.
 
 ```c
 /* LED blink: on 100ms / off 100ms, without blocking other tasks */
@@ -226,66 +226,60 @@ Key points:
 
 ---
 
-## 5. Long ISR Work Pattern (VIRQ top/bottom halves + lock-free channel)
+## 5. Long ISR Work Pattern (Bottom-Half Work Queue + Lock-Free Channel)
 
 ### Mechanism
 
-`bh/work_queue.h` provides **VIRQ virtual IRQ numbers + integrated bottom-half work queue**.
-
-**VIRQ numbering**: blocks with `VIRTUAL_IRQ_BLOCK_SIZE = 8` (power of two); `VIRQ(block, idx)` computes the virtual IRQ number:
-
-```text
-VIRTUAL_IRQ_BLOCK_TABLE(X)  → system / tim / gpio / adc / uart / spi / i2c / i2s / user
-```
-
-**Registration and dispatch**:
+`bh/work_queue.h` provides a **static-node + priority-bitmap + FIFO** bottom-half queue, gated by `CONFIG_BH_WORK_QUEUE` (default off). There are no virtual IRQ numbers and no virtual-block registration.
 
 ```c
-interrupt_virtual_register(VIRQ(tim, 0), scheduler_tim_isr_top, NULL, &ctx);
-// top_half returning MINI_IRQ_ENTRY_BOTTOM (non-zero) → dispatch auto-submits bottom half
-interrupt_virtual_dispatch(virq_num);   // called inside ISR
+static bh_work_queue_node_t work_node;
+static bh_work_queue_handle_t work_h;
+
+/* init: bind a static node once, no allocation */
+work_h = bh_work_queue_bind(&work_node, on_bottom_half, &ctx, 0U);
+bh_work_queue_start();
+
+/* ISR only submits */
+void TIMx_IRQHandler(void)
+{
+    TIMx->SR = 0;
+    (void)bh_work_queue_submit(work_h);
+}
+
+/* bottom half runs in thread context */
+static void on_bottom_half(void *arg)
+{
+    /* protocol parsing / data processing / driver callbacks */
+}
 ```
 
-**Bottom-half work items** (`struct bottom_half_work`) use three atomic bits for **merge + rerun**:
+On bare metal the main loop calls `bh_work_queue_poll()` via `mini_tree_system_loop()`; on RTOS a worker thread wakes up. Build gate: `CONFIG_BH_WORK_QUEUE` on, and not "bare metal + `CONFIG_XTASK_NONE`" — without a scheduler or a main loop nothing drives the queue.
+
+### The Full Pattern
 
 ```text
-pending     queued or currently executing
-executing   currently running (written by consumer only)
-rerun       triggered again while fn() runs → rerun after completion, no event loss
-```
-
-Two consumer adapters:
-
-| Path | Structure | Wake-up |
-| :--- | :--- | :--- |
-| Bare-metal (`CONFIG_OS_BARE`) | `bottom_half_poller`: fifo + `pending_drain` flag | main loop `bh_work_queue_poll()`; ISR sets the flag, the main loop clears it before `run_pending` so a new ISR re-sets it - no lost wake-ups |
-| RTOS | `bottom_half_task`: fifo + binary semaphore | dedicated task blocks on `mini_sem_wait`, ISR posts `post_from_isr` |
-
-### The Full Pattern (how to do long work in ISRs)
-
-```text
-ISR (top_half, must be lightweight)
-  ├─ read hardware flags / clear interrupt
+ISR (must be lightweight)
+  ├─ read/clear hardware flags
   ├─ lock-free capture (write to SPSC FIFO, see §6)
-  └─ return MINI_IRQ_ENTRY_BOTTOM  → dispatch submits bottom-half work
-Main loop / bottom_half_task (bottom half, may be heavy)
-  └─ protocol parsing, data processing, driver callbacks
+  └─ bh_work_queue_submit(handle)
+Main loop / bottom-half thread (may be heavy)
+  └─ protocol parsing / data processing / driver callbacks
 ```
 
 ### Why This Design
 
-- ISRs forbid `printf` / mutexes / `malloc` / unbounded work (red lines in [fast_path.md](fast_path.md)); pushing heavy work to thread context means interrupt latency is decided by the top half alone.
-- The `pending/executing/rerun` triple is used to **coalesce high-frequency triggers and avoid duplicate enqueueing**: a trigger during execution only sets `rerun`, and `bottom_half_run_pending` replays it afterwards. Note that a full FIFO makes submit fail and the work is dropped (see Common Pitfalls), so it is not lossless in every case.
-- Bare-metal and RTOS share the same `bottom_half_submit_from_isr` / FIFO; only the wake-up mechanism differs.
+- ISRs forbid `printf` / mutexes / `malloc` / unbounded work ([fast_path.md](fast_path.md)); pushing heavy work to thread context leaves interrupt latency bounded by the ISR itself.
+- Static nodes + a bitmap coalesce frequent triggers; a full FIFO makes submit fail and drops that work — it is not lossless. Size the queue for the worst-case interrupt rate.
+- Bare metal and RTOS share `bh_work_queue_submit()` and the same FIFO; only the consumer wake-up differs.
 
 ### Common Pitfalls
 
 - No `mini_mutex_lock` inside ISRs (returns `MINI_ERR_ISR`); use `mini_critical` for critical sections.
-- `bottom_half_run_pending` must be called in thread context; calling it inside an ISR returns immediately.
-- A full FIFO makes submit return false and the work is dropped - size `BOTTOM_HALF_QUEUE_DEPTH` (power of two) against the worst-case interrupt rate.
+- `bh_work_queue_poll()` must run in thread context; calling it in an ISR has no effect.
+- Call `bh_work_queue_start()` before submitting, otherwise the handle is not ready.
 
 ---
-
 ## 6. SPSC Lock-Free Channel and Double Buffer (algorithm/buffer)
 
 ### Mechanism (`algorithm/buffer/buffer.h`)
@@ -432,4 +426,4 @@ After switching to `CONFIG_OS_FREERTOS` / `CONFIG_OS_RTTHREAD`, `mini_delay_ms` 
 
 - [architecture.md](architecture.md) (layering and boot sequence) · [fast_path.md](fast_path.md) (ISR/hot-path red lines)
 - [backend_switching.md](backend_switching.md) (OS backend switching) · [driver_guide.md](driver_guide.md) (driver authoring and remove lifecycle)
-- [runtime_services.md](runtime_services.md) (EventBus / VIRQ / Buffer) · [design_decisions.md](design_decisions.md) (design rationale)
+- [runtime_services.md](runtime_services.md) (EventBus / bottom-half work queue / Buffer) · [design_decisions.md](design_decisions.md) (design rationale)

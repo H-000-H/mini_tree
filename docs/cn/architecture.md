@@ -85,7 +85,7 @@ DTSI 中 `#include <厂商头>` → `cpp` 展开 → 属性写成整数 → VFS 
 | `hal/` | 抽象寄存器操作 | `hal_gpio_fast_set_level`、`hal_uart_write` |
 | `core/` | 错误码、兼容宏、事件、日志 | `MINI_ERR_*`、`event_bus_*` |
 | `core/` | 锁/队列/任务/时间 | `mini_mutex_lock` |
-| `interrupt/` | VIRQ、上/下半部 | `interrupt_virtual_dispatch` |
+| `bh/` | 中断下半部工作队列（可选） | `bh_work_queue_submit` |
 | `system/` | 启动、WDT、safe_state（纯 C） | `mini_tree_pre_os_init` |
 | `time_slice/` | 裸机调度 — 由 Kconfig 三态 choice (`XTASK_NONE` / `XTASK_COOP` / `XTASK_PREEMPT`) 选择; 协调式 (`xtask_coop.c`, 默认) 与抢占式 (`xtask_preempt.c`, N+1 多优先级) 二选一, 共用 `xtask.h` API; CMake + `#ifdef` 双重互斥; 仅 `OS_BARE` | `x_scheduler` / `x_task` |
 | `drivers/<chip>/` | 产品驱动（39 个，`{include,src}` 结构） | `DRIVER_REGISTER` / ioctl；dtc-lite 编译期 probe |
@@ -176,11 +176,11 @@ Kconfig 菜单：Platform、Multi-core/AMP、OS 后端、Spinlock、System Log�
 
 ## 6. 中断模型
 
-`bh/work_queue.h`：
+`bh/work_queue.h`（开关 `CONFIG_BH_WORK_QUEUE`，默认关闭）：
 
-- **VIRQ**：按 block 划分（system/tim/gpio/adc/uart/spi/i2c/i2s/…），块大小 `VIRTUAL_IRQ_BLOCK_SIZE`（2 的幂）。
-- **上半部**：ISR 内 `top_half`，可自动 submit 下半部。
-- **下半部**：SPSC 队列；裸机主循环 `poll`，RTOS 可用任务 + sem。
+- **上半部**：平台 ISR 只做读/清硬件标志、无锁取数，然后 `bh_work_queue_submit(handle)`。
+- **下半部**：静态节点 + 优先级位图 + FIFO；裸机由 `mini_tree_system_loop()` 调 `bh_work_queue_poll()`，RTOS 由下半部线程唤醒。
+- **编译门控**：打开 `CONFIG_BH_WORK_QUEUE`，且不是「裸机 + `CONFIG_XTASK_NONE`」——没有调度器又没主循环则无人推进。
 - **红线**：ISR 内禁止 printf / 长时间锁 / 无界工作（见 [fast_path.md](fast_path.md)）。
 
 ---

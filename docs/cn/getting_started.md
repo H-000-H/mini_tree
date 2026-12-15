@@ -29,7 +29,7 @@
 
 | 依赖 | 用途 | 备注 |
 | :--- | :--- | :--- |
-| CMake ≥ 3.16 | 构建静态库 | Ninja / Make 均可 |
+| CMake ≥ 3.20 | 构建静态库 | Ninja / Make 均可 |
 | Python 3 | genconfig、dtc-lite、gen_magic_defs、gen_compile_db | — |
 | ~~`lark`~~ | ~~dtc-lite 解析~~ | **已移除**：dtc-lite 改为手写递归下降解析器，只依赖 Python 标准库 |
 | 内置 kconfiglib（`tools/kconfig/_vendor/`） | menuconfig / guiconfig | 仓库自带，**无需安装**；两种界面见 [tools_guide.md](../tools_guide.md) |
@@ -84,14 +84,14 @@ python3 tools/kconfig/genconfig.py Kconfig build/generated/kconfig/mini_tree --c
 | Multi-core | `CPU_CORES` | 1=单核；2=AMP（互斥锁自动走原子 CAS，无独立开关） |
 | OS 后端 | `OS_BARE` / `OS_MINI_OS` / `OS_FREERTOS` / `OS_RTTHREAD` | 运行时后端：裸机 / mini-os（自研，仅 Cortex-M）/ FreeRTOS v11.3.0 / RT-Thread v5.3.0 |
 | 后端容量 | `OS_BARE_MAX_QUEUES`（基础队列数，EventBus 开自动 +1）/ `OS_BARE_QUEUE_BUF_SZ` / `FREERTOS_HEAP_SIZE` / `RTT_HEAP_SIZE` | 队列/堆内存（仅对应后端可见） |
-| System | `SYSTEM` | 总开关（默认自开）；系统层为纯 C（`system/`） |
+| System | `SYSTEM` | 总开关（默认 y）；系统层为纯 C（`system/`） |
 | Log | `SYS_LOG_USE_MINI_LOG` / `SYS_LOG_USE_ESP` | `MT_LOG_*` 后端（随仓库 mini-log / ESP-IDF esp_log） |
-| Board Features | `SYSTEM_WDT` / `SAFETY_SHUTDOWN` 等 | 框架看门狗（默认开）/ 安全停机（默认关） |
+| Board Features | `SYSTEM_WDT` / `SAFETY_SHUTDOWN` 等 | 框架看门狗（默认关）/ 安全停机（默认关） |
 | Runtime | `EVENT_BUS` / `EVENT_BUS_*` / `MINI_MUTEX_POOL_SIZE` / `BOTTOM_HALF_QUEUE_DEPTH` | 总开关 + 容量 |
 
-`SYSTEM` 为**默认自开启**的可选模块，`EVENT_BUS` 为**默认关闭**：关闭 `SYSTEM` 后 `system/` 与 EventBus 一并裁剪；开启 `EVENT_BUS` 则在两阶段启动与看门狗基础上启用发布/订阅总线。
+`SYSTEM` 默认为 **y**，`EVENT_BUS` / `BH_WORK_QUEUE` / `SYSTEM_WDT` / `USB` 等可选模块**默认关闭**：关闭 `SYSTEM` 后 `system/` 与 EventBus 一并裁剪；开启 `EVENT_BUS` 则在两阶段启动与看门狗基础上启用发布/订阅总线。
 
-仓库自带 `.config` 默认是最小构造：裸机 + `XTASK_COOP` 轮询调度器，`SYSTEM` / `EVENT_BUS` / `USB` / `MINI_OTA` / `LWIP` 等可选功能全部关闭。
+仓库自带 `.config` 是**集成测试配置**（Cortex-M7 + 裸机 `XTASK_COOP`，开启了 `USB` / `EVENT_BUS` / `BH_WORK_QUEUE` / mini-log Flash 环等）。新工程不要照抄：从 [porting/template/board/config/bare.config](../../porting/template/board/config/bare.config) 复制最小构造（裸机 + `XTASK_COOP` + `SYSTEM=y`，其余可选模块默认关闭）。
 
 ---
 

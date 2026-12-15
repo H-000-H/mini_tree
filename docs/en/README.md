@@ -40,7 +40,7 @@
 | Document | Description |
 | :--- | :--- |
 | [architecture.md](architecture.md) | Layers and data flow |
-| [patterns.md](patterns.md) | Key mechanisms anatomy: mini_pre_execution chain / two-phase boot / compile-time probe table / xtask scheduling / VIRQ top-bottom halves / SPSC lock-free channel / dev_lifecycle / non-blocking state machines |
+| [patterns.md](patterns.md) | Key mechanisms anatomy: mini_pre_execution chain / two-phase boot / compile-time probe table / xtask scheduling / bottom-half work queue / SPSC lock-free channel / dev_lifecycle / non-blocking state machines |
 | [ecosystem.md](ecosystem.md) | Brick-style linking: integrated open-source libraries and how to extend |
 | [design_decisions.md](design_decisions.md) | Design decisions still in force and author preferences |
 | [references.md](references.md) | External references: ESP VFS / FreeRTOS / Linux / RTT / LVGL / Qt |
@@ -61,7 +61,7 @@
 | [app_cpp_guide.md](app_cpp_guide.md) | Upper-layer C++ restrictions and recommendations (native std / fixed-size / forbidden) |
 | [memory_footprint.md](memory_footprint.md) | Memory footprint: fixed static RAM overhead & trimming knobs |
 | [service_spec.md](service_spec.md) | Application-layer do's and don'ts |
-| [runtime_services.md](runtime_services.md) | EventBus / VIRQ / System Runtime / buffers |
+| [runtime_services.md](runtime_services.md) | EventBus / bottom-half work queue / System Runtime / buffers |
 | [can_hook.md](can_hook.md) | CAN protocol superset hooks |
 | [fast_path.md](fast_path.md) | ISR / hot-path red lines |
 | [api_compatibility.md](api_compatibility.md) | API stability surface |

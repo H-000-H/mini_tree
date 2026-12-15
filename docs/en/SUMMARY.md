@@ -13,7 +13,7 @@
 
 - **English**: Platform-agnostic embedded middleware using a Linux-style Device Tree & Driver Model to provide consistent peripheral access across Bare-Metal / mini-os / FreeRTOS / RT-Thread; no forced OS abstraction (upper layers use each kernel's native API); zero vendor SDK lock-in.
 
-Key terms kept verbatim: `Device Tree (DTS/DTSI)`, `DRIVER_REGISTER`, `dtc-lite`, `the unified interface (mini_backend.h; backends selected with LIB freertos / rt-thread / rt-nano / mini-os, no registration = bare-metal)`, `VFS`, `BUS`, `HAL`, `EventBus`, `VIRQ`.
+Key terms kept verbatim: `Device Tree (DTS/DTSI)`, `DRIVER_REGISTER`, `dtc-lite`, `the unified interface (mini_backend.h; backends selected with CONFIG_OS_BARE / CONFIG_OS_MINI_OS / CONFIG_OS_FREERTOS / CONFIG_OS_RTTHREAD)`, `VFS`, `BUS`, `HAL`, `EventBus`, `BH_WORK_QUEUE`.
 
 ---
 
@@ -24,17 +24,17 @@ Key terms kept verbatim: `Device Tree (DTS/DTSI)`, `DRIVER_REGISTER`, `dtc-lite`
 | Document | English Title / Key Points | Priority | Links |
 | :--- | :--- | :---: | :--- |
 | `usage.md` | Terminology + reading paths | P2 | [en](usage.md) |
-| `getting_started.md` | Dependencies (CMake ≥ 3.16, Python stdlib, bundled `kconfiglib`), Kconfig dual-track, CMake integration, two-phase boot, clangd | **P0** | [en](getting_started.md) |
+| `getting_started.md` | Dependencies (CMake ≥ 3.20, Python stdlib, bundled `kconfiglib`), Kconfig dual-track, CMake integration, two-phase boot, clangd | **P0** | [en](getting_started.md) |
 | `faq.md` | FAQ (regenerate artifacts, magic-number injection, …) | P2 | [en](faq.md) |
 | `architecture.md` | Layering `app→board→vfs→bus→hal(weak)→vendor`, data flow, boot sequence | **P0** | [en](architecture.md) |
-| `patterns.md` | Key mechanisms anatomy: mini_pre_execution chain / two-phase boot / compile-time probe table / xtask scheduling / VIRQ top-bottom halves / SPSC lock-free channel / dev_lifecycle / non-blocking state machines | P1 | [en](patterns.md) |
+| `patterns.md` | Key mechanisms anatomy: mini_pre_execution chain / two-phase boot / compile-time probe table / xtask scheduling / BH work queue bottom halves / SPSC lock-free channel / dev_lifecycle / non-blocking state machines | P1 | [en](patterns.md) |
 | `ecosystem.md` | Explicit external-library registration: `mini_tree_register(LIB ...)`; `lib/` keeps only the mini-os / mini-ota submodules; no network fetching | **P0** | [en](ecosystem.md) |
 
 ### 1.2 Porting
 
 | Document | English Title / Key Points | Priority | Links |
 | :--- | :--- | :---: | :--- |
-| `device_tree_porting.md` | **Device-tree porting guide (consolidated, full examples)**: dtc-lite pipeline, node templates, board DTS, generated-artifacts, driver wiring, CMake injection (`mini_tree_register(DTS/DTSI/LIB ...)` / `MINI_TREE_BOARD_PORT`), verification, troubleshooting. In practice porting usually needs only DTS + HAL changes | **P0** | [en](device_tree_porting.md) |
+| `device_tree_porting.md` | **Device-tree topic guide**: dtc-lite pipeline, node templates, board DTS, generated artifacts, driver wiring, CMake injection (`mini_tree_register(DTS ...)` / `MINI_TREE_BOARD_PORT`; dtsi inferred automatically), verification, troubleshooting. Covers the device tree only; HAL / boot / application integration live in `porting/`. In practice porting usually needs only DTS + HAL changes | **P0** | [en](device_tree_porting.md) |
 | `driver_guide.md` | DTS layout, `dtc-lite` pipeline, `DRIVER_REGISTER`, compatible props, `board_*` runtime API, remove lifecycle | **P0** | [en](driver_guide.md) |
 | `peripherals.md` | Peripheral compatible / ioctl overview | P1 | [en](peripherals.md) |
 | `usb_tusb_port.md` | USB Device subsystem & board porting (built-in TinyUSB backend / `hal_usb` contract) | P1 (USB) | [en](usb_tusb_port.md) |
@@ -50,7 +50,7 @@ Key terms kept verbatim: `Device Tree (DTS/DTSI)`, `DRIVER_REGISTER`, `dtc-lite`
 | `service_spec.md` | App-layer do's/don'ts; `device_find` returns `ERR_PTR` → use `IS_ERR`; two-phase boot | **P0** | [en](service_spec.md) |
 | `app_cpp_guide.md` | Upper-layer C++ restrictions (native std only, fixed-size, forbidden) | P1 (C++) | [en](app_cpp_guide.md) |
 | `coding_style.md` | Linux kernel coding style (`.clang-format` = the kernel's official config: tab = 8, 100 columns, `BreakBeforeBraces: Linux`, pointer attached to the name) + layered `.clang-tidy` | **P0** | [en](coding_style.md) |
-| `runtime_services.md` | EventBus / VIRQ / System Runtime / Buffer | P1 | [en](runtime_services.md) |
+| `runtime_services.md` | EventBus / BH work queue / System Runtime / Buffer | P1 | [en](runtime_services.md) |
 | `fast_path.md` | ISR / hot-path red lines (no printf/mutex/malloc/heavy logic) | **P0** (drivers) | [en](fast_path.md) |
 | `can_hook.md` | CAN protocol superset hooks | P2 | [en](can_hook.md) |
 | `memory_footprint.md` | Memory/flash baseline (flash total; different metric from CHANGELOG's RAM floor) + trimming knobs | P2 | [en](memory_footprint.md) |
@@ -92,9 +92,9 @@ Key terms kept verbatim: `Device Tree (DTS/DTSI)`, `DRIVER_REGISTER`, `dtc-lite`
 | Product drivers | 39, in `drivers/<chip>/{include,src}`, GLOB-scanned |
 | OS backends | bare-metal (default, `XTASK_COOP`) / `LIB mini-os` / `LIB freertos` / `LIB rt-thread` / `LIB rt-nano` |
 | Targets | Cortex-M0/M0+/M3/M4F/M7 · RISC-V 32-bit · dual-core AMP |
-| Peripheral coverage | Bus-based 6 (SPI/I2C/I2S/UART/CAN/USB) · Bus-less VFS 10 (GPIO/ADC/DAC/OPA/TIM/RTC/IWDG/WWDG/FLASH/ETH) · HAL-Only: AMP/RNG/CRC/Platform Safety/**SDIO (reserved)** |
+| Peripheral coverage | Bus-based 5 (SPI/I2C/I2S/UART/CAN; USB is a separate Device subsystem) · Bus-less VFS 10 (GPIO/ADC/DAC/OPA/TIM/RTC/IWDG/WWDG/FLASH/ETH) · HAL-Only: AMP/RNG/CRC/Platform Safety/**SDIO (reserved)** |
 | Error codes | `MINI_OK=0`; `MINI_ERR_*` (full name, see `status.h`); `device_find` failure returns `ERR_PTR` not `NULL` |
-| Build | CMake ≥ 3.16; dtc-lite has no third-party deps; bundled `kconfiglib` 14.1.0; magic numbers injected as `-D` at configure time; no third-party C++ library |
+| Build | CMake ≥ 3.20; dtc-lite has no third-party deps; bundled `kconfiglib` 14.1.0; magic numbers injected as `-D` at configure time; no third-party C++ library |
 
 ---
 

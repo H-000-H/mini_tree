@@ -108,15 +108,6 @@ def _needs_update(path: Path, content: str) -> bool:
     return path.read_text(encoding="utf-8") != content
 
 
-def _sync_dotconfig(kconfig_dir: Path, config_file: Path) -> None:
-    """将 .config 同步回 Kconfig 源目录"""
-    dst: Path = kconfig_dir / ".config"
-    if config_file.resolve() == dst.resolve():
-        return
-    if config_file.exists():
-        dst.write_bytes(config_file.read_bytes())
-
-
 _SYM_LINE_RE = re.compile(r"^(?:#\s*)?CONFIG_(\w+)")
 
 _PRESERVE_HEADER = (
@@ -305,8 +296,6 @@ def main() -> None:
         print(f"[genconfig] Update: {output_file}")
     else:
         print(f"[genconfig] Keep: {output_file} (No changes detected)")
-
-    _sync_dotconfig(kconfig_path.parent, config_file)
 
 
 if __name__ == "__main__":

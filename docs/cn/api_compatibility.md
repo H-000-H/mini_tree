@@ -37,7 +37,7 @@
 - 驱动/板级不再独占一段：它是子体系段的第 5 片（`-224 .. -255`），`mini_err_is_driver()` 判该片，与 `mini_err_is_subsys()` 互斥。
 - `mini_err_to_str()` 提供日志用字符串（`core/src/status.c`，未被引用时由链接器整体丢弃）。
 - **类型名 `mt_err_t`**：返回错误码的函数，其返回类型写 `mt_err_t`；**参数类型保持 `int`**（C++ 侧 enum → int 隐式可行，int → enum 需显式转换，故不把参数改成枚举）。`mini_err_sector_of()` 返回 `mt_err_sector_t`。
-- **保持 `int` 的例外**（不是纯错误码返回，改类型会造成回调不兼容）：`file_operations.write` / `.read` 是"已传输字节数或负数错误码"的混合契约；`interrupt_top_half_t`（VIRQ 上半部）返回 `MINI_IRQ_ENTRY_BOTTOM/NOBOTTOM` 标志；`bus` host ops 的 `.role` 返回 MASTER/SLAVE；`NET_*` / `BUFF_*` / `MINI_LOG_ERR_*` 与 coreMQTT/lwIP 回调等第三方契约。
+- **保持 `int` 的例外**（不是纯错误码返回，改类型会造成回调不兼容）：`file_operations.write` / `.read` 是"已传输字节数或负数错误码"的混合契约；`bus` host ops 的 `.role` 返回 MASTER/SLAVE；`NET_*` / `BUFF_*` / `MINI_LOG_ERR_*` 与 coreMQTT/lwIP 回调等第三方契约。
 
 **命名空间互不混用，跨边界必须显式翻译：**
 

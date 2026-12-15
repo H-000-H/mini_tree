@@ -13,8 +13,8 @@
 
 | 编号 | 问题 | 影响 | 规避 / 状态 |
 | :--- | :--- | :--- | :--- |
-| P1 | `err_section` 在部分链接脚本未单独放置 | 错误符号表与代码同段，诊断困难 | `CONFIG_ERR_SECTION=1` 仅在有独立 ROM 区时有效；见 [memory_footprint.md](memory_footprint.md) §1 |
-| P2 | 裸机 C++ 任务在 `CONFIG_XTASK_PREEMPT` 下的栈归属 | 栈由谁分配不清，可能溢出 | 暂由平台在 `（C++ 封装已移除）` 手动指定；长期归 `system` 任务管理 |
+| P1 | ~~`err_section` 链接脚本放置~~ | 已废弃：`ERR_PTR` 改为 `status.h` 的编译期 `ERR_BASE`，不再需要独立段或链接脚本符号 | 见 [memory_footprint.md](memory_footprint.md) |
+| P2 | ~~裸机 C++ 任务栈归属~~ | 已废弃：C++ 任务封装已移除，裸机统一用 `xscheduler_task_create`（TCB 由调用方静态分配） | 见 [backend_switching.md](backend_switching.md) |
 | P3 | dtc-lite 对嵌套 dtsi 的 `include` 解析顺序敏感 | 板级覆盖易错 | 平台固定 `BOARD_DTSI_DIR` 单一来源 |
 
 ---
@@ -25,7 +25,7 @@
 | :--- | :--- | :--- | :--- |
 | P4 | VFS 层驱动池重置后需显式再绑定 | 漏绑导致 `probe` 不触发 | 见 [driver_guide.md](driver_guide.md) §7 |
 | P5 | `hal/amp` 多核消息在单核板空转 | 浪费少量周期 | 单核默认不编 `hal/amp` |
-| P6 | `LOG_*` 宏在关日志后仍占符号 | 体积略增 | `CONFIG_SYS_LOG_LEVEL=0` 时由编译器去死代码，多数可消 |
+| P6 | 关日志后宏仍占符号 | 体积略增 | `MT_LOG_*` 走编译期门控，关闭对应模块后由编译器消除 | 见 [debug_monitor.md](debug_monitor.md) |
 
 ---
 
@@ -51,12 +51,14 @@
 
 ### P12 详细分析
 
+> **历史快照**：本节记录当时的修复过程。`interrupt_hw_enable()` / `hal_systick_irq_handler()` 等接口现已移除；当前裸机节拍由 `arch_tick_irq_handler()`（调度器弱钩子强覆盖）与 `chosen { scheduler-tim }` 承担。
+
 **因果链**：原因 1 → TIM7 中断不触发 → fall through 到 SysTick 兜底 → 原因 2 → tick_count 恒为 0 → 任务不到期 → LED 不闪
 
 | # | 根因 | 位置 | 协调式为什么不受影响 |
 | :---: | :--- | :--- | :--- |
-| 1 | TIM 分支缺 `interrupt_hw_enable()` — VIRQ 注册了但 NVIC 未使能，硬件中断永远不触发 | `xtask_preempt.c` `xscheduler_start()` | 协调式 `xtask_coop.c` 已有此 3 行，NVIC 正常使能 |
-| 2 | 兜底 SysTick 路径的 `SysTick_Handler`（板级强符号）只调 `HAL_IncTick()`，没链 `hal_systick_irq_handler()` 调度器钩子 | `interrupt_stm32.c` | 协调式走 TIM7 → `TIM7_IRQHandler` → VIRQ 分发路径，不依赖 SysTick 钩子 |
+| 1 | TIM 分支缺 NVIC 使能 — 计数器配好了但中断没开，硬件中断永远不触发 | `xtask_preempt.c` `xscheduler_start()` | 协调式 `xtask_coop.c` 已有此 3 行，NVIC 正常使能 |
+| 2 | 兜底 SysTick 路径的 `SysTick_Handler`（板级强符号）只调 `HAL_IncTick()`，没链 `hal_systick_irq_handler()` 调度器钩子 | `interrupt_stm32.c` | 协调式走 TIM7 → `TIM7_IRQHandler` → `arch_tick_irq_handler()`，不依赖 SysTick 钩子 |
 
 **修复内容**：
 
