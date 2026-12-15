@@ -70,7 +70,7 @@ static void tusb_emit_all_conn_chg(uint8_t rhport)
 #if CFG_TUD_ECM_RNDIS || CFG_TUD_NCM
 
 #ifndef CONFIG_USB_NET_DEPTH
-#define CONFIG_USB_NET_DEPTH 4U
+#define CONFIG_USB_NET_DEPTH 2U
 #endif
 #define TUSB_NET_Q_DEPTH CONFIG_USB_NET_DEPTH
 

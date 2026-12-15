@@ -1,118 +1,222 @@
-# 内存与 Flash 占用基准
+# 内存与 Flash 占用（分阶段 × 编译优化等级实测）
 
-> 静态占用（`arm-none-eabi-size` / ELF 段）与默认裁剪清单。本文随最新代码重写：
-> 结构体排布优化、Kconfig 默认关闭策略、锁池/设备锁按需分配均为当前实现口径。
+> 从最小构建到基础项目、正常项目、大项目的四阶段静态内存基线，覆盖 `-O0` / `-O2` / `Release(-O3)` 三档编译优化等级，并区分 **架构内部占用** 与 **工程外部必须占用**。
+> 所有数据均来自本仓库自建的最小应用实测，不引用外部项目。
 
 | 项 | 内容 |
 | :--- | :--- |
-| **读者** | 评估 RAM/Flash 成本、裁剪固件 |
-| **相关** | [getting_started.md](getting_started.md)（构建）· [design_decisions.md](design_decisions.md)（裁剪偏好）· [net.md](net.md) |
+| **读者** | 估算新项目 RAM/Flash、评审内存预算、选择编译优化等级、定位静态占用大户 |
+| **前置** | [architecture.md](architecture.md) · [device_tree_porting.md](device_tree_porting.md) |
+| **相关** | [getting_started.md](getting_started.md) · [net.md](net.md) · [design_decisions.md](design_decisions.md) |
 
 ---
 
-## 1. 段布局与统计口径
+## 1. 口径与方法
 
-| 段 | 说明 |
-| :--- | :--- |
-| `text` / `rodata` | 代码与只读数据（占 Flash） |
-| `data` | 已初始化全局变量（Flash 存初值 + RAM 运行占位） |
-| `bss` | 零初始化全局变量（仅占 RAM，不占 Flash） |
-| `*.noinit` | 不被启动代码清零的 RAM（看门狗/RTC 等） |
-| `.log_*` | 日志注册表（关日志后移除） |
+- **度量对象**：独立小应用（无测试框架/夹具），`main()` 只调用 `mini_tree_init()` + 后端启动（大项目阶段另调 `lwip_init()`），链接本仓库 `test/board` 的启动文件与全量强符号 HAL。目标 STM32H743（Cortex-M7，hard-float），`arm-none-eabi-gcc 16.2.0`，newlib-nano + `--gc-sections`，每档/每阶段均清空构建目录重建。
+- **指标**：`Flash = text + data`，`RAM = data + bss`（`size` 的 bss 列含 `.severe_fault_log` NOLOAD 故障转储区 176 B）。**ELF 文件大小含调试段，不占目标 Flash/RAM**，仅作参考。
+- **归属划分**（按链接 map 的对象来源归类）：
+  - **架构内部**：mini-tree 自有代码的静态对象——系统核心/后端胶水、设备表与设备锁、VFS/总线池与驱动私有池、mini-log 缓冲、EventBus/工作队列、按 `DTC_GEN_COUNT_*` 展开的外设池、lwIP 适配层锁池等；可通过 Kconfig / DTS / 尺寸宏调整。
+  - **工程外部必须**：不属于 mini-tree，但工程必须预留的静态 RAM——RTOS 内核（静态堆/内核表/空闲任务栈）、第三方协议栈（lwIP）、板级 HAL 与外设 DMA/虚拟外设缓冲、工具链 libc（newlib-nano stdio/reent）。
+  - 分类和与 `size` 总值相差的少量字节是链接对齐填充（记作“对齐/余量”）。
 
-- **静态 RAM = `data` + `bss`**；堆若为静态数组则计入 `bss`（见 §4）。
-- 所有数据来自 `arm-none-eabi-size` / `nm -S` / `pahole`，工具链与编译选项变化会让绝对值漂移，**比较时看相对差**。
+### 1.1 编译优化等级定义
 
----
-
-## 2. 默认裁剪项（Kconfig 默认值）
-
-> 配置项统一收口在 `Kconfig.mini_tree`（`Kconfig.non_esp` / `Kconfig.projbuild` 仅作入口 source 同一份），已无 `Kconfig.local`。
-
-| 配置 | 默认 | 说明 |
+| 档位 | 实际编译选项 | 用途 |
 | :--- | :--- | :--- |
-| `CONFIG_SYSTEM` | `y` | 系统运行时核心（两阶段启动/任务管理） |
-| `CONFIG_SYSTEM_WDT` / `CONFIG_SAFETY_SHUTDOWN` | `n` | 看门狗 / 安全停机按需开启 |
-| `CONFIG_EVENT_BUS` / `CONFIG_BH_WORK_QUEUE` / `CONFIG_SYS_CMD` | `n` | 可选运行时模块；仅显式 `=y` 才编入（ESP-IDF 路径同样） |
-| `CONFIG_USB` | `n` | USB Device 子系统；开启后 `USB_TINYUSB` 默认 `y` |
-| `CONFIG_USB_CDC` / `USB_HID` / `USB_NET` / `USB_MSC` / `USB_VENDOR` | `n` | 各类按需开启；只开 CDC/HID 不再带 ECM/RNDIS 描述符与网卡节点 |
-| `CONFIG_LWIP` | `n` | lwIP 总开关 |
-| `LWIP_NETCONN` / `LWIP_SOCKET` | `n` | Socket / Netconn API 默认关，按需开启 |
-| `LWIP_DHCP` / `LWIP_DNS` / `IP_FRAG` / `IP_REASSEMBLY` / `LWIP_NETIF_*_CALLBACK` | `n` | 可选协议/特性默认关；开启 `LWIP` 仅保留 TCP/UDP/ARP/IPv4/ICMP/校验和等核心 |
-| `LWIP_ALTCP*` / `NET_HTTP_USE_COREHTTP` / `NET_MQTTS_USE_COREMQTT` | `n` | 扩展网络（TLS/HTTP/HTTPS/MQTTS/Broker）全部默认关，均在 `Kconfig.mini_tree` 的 `if LWIP` 段 |
-| `CONFIG_OS_MUTEX_POOL_SIZE` / `CONFIG_OS_SEM_POOL_SIZE` | `0` | 非网络 RTOS 构建整块不编入；仅 `LWIP && !SYS`（lwIP `NO_SYS=0`）默认 `8` / `4` |
-| 设备运行时锁 `device_lock_storage` | 按设备树生成 | 仅 `status!=disabled && 非 direct && 绑定真实驱动` 的节点占槽（`BOARD_DEV_LOCK_COUNT`）；驱动 probe 成功后 `device_lock_bind()` 动态创建 |
-| `CONFIG_BUILD_DISASM` | `y` | 反汇编 post-build，可按需关闭 |
+| **Debug (`-O0`)** | `-O0 -g3` | 完整调试信息、无优化，仅调试期使用 |
+| **`-O2`** | `-O2 -g` | 常规优化，保留符号便于排查 |
+| **Release (`-O3`)** | `-O3 -DNDEBUG` | 发布构建，关闭断言与调试信息，速度优先 |
+| `-Os`（基线） | `-Os -g` | 尺寸优先，作为对照基线一并列出 |
 
-### 2.1 锁/信号量静态存储尺寸（按后端实际对象大小）
-
-| 后端 | `MINI_MUTEX_STORAGE_SIZE` | `MINI_SEM_STORAGE_SIZE` | 实测对象大小 |
-| :--- | :---: | :---: | :--- |
-| bare（单核） | 12 B | 16 B（无 sem 实现） | `mini_mutex` 12 B（AMP `CPU_CORES>1` 时 16 B） |
-| mini-os | 64 B | 48 B | `mini_mutex` 64 B / `mini_sem` 48 B |
-| RT-Thread | 56 B | 44 B | `mini_mutex` 56 B / `mini_sem` 44 B |
-| FreeRTOS | 80 B | 76 B | `mini_mutex` 80 B / `mini_sem` 76 B（ESP-IDF 与 vanilla `StaticSemaphore_t` 均为 72 B） |
-
-> 各后端 `.c` 内均有 `_Static_assert(sizeof(...) <= MINI_*_STORAGE_SIZE)` 兜底；板级 FreeRTOS 若开启 queue sets / trace facility 等会增大 `StaticSemaphore_t` 的选项，用 `-D` 覆盖存储尺寸即可。
-
----
-
-## 3. 结构体排布优化（当前已落地）
-
-原则：**大对齐数组放最前 / 标量填对齐空隙 / 去掉无语义的强制 cache line 对齐**。
-
-| 结构体 | 优化前 | 优化后 | 节省 | 说明 |
-| :--- | ---: | ---: | ---: | :--- |
-| `struct fifo_spsc` | 192 B | **12 B** | 180 B/句柄 | `w_ptr`/`r_ptr`/`buf` 的 32/64 字节强制对齐产生 100+ B 空洞；现默认自然对齐 |
-| `struct fifo_uni_spsc` | 192 B | **16 B** | 176 B/句柄 | 同上（UART RX、TCP/TLS 收发、USB 网卡队列等） |
-| `struct double_buffer_spsc` / `dual_buffer_spsc` | 192 / 320 B | 16 / 24 B（32 位） | ~176 / ~296 B | 同款对齐空洞 |
-| `struct hal_uart_bus_host` | 2496 B | **2252 B** | 244 B/实例 | 去掉 `rx_fifo` 对齐空洞与整体 64B 对齐尾部；`rx_buf[2048]` 仍为主体（可用 `-DHAL_UART_RX_RING_SIZE=` 调小） |
-| `struct uart_bus_host` | 2560 B | **2272 B** | 288 B/实例 | 同上（bus 容器） |
-| `struct hal_adc_private_cfg` | 1792 B | **1568 B** | 224 B/实例 | `bool` 从首位移到大数组之间，消除 31 B 头部空洞与 FIFO 空洞 |
-| `struct vfs_dac_priv` | 1536 B | **1248 B** | 288 B/实例 | 标量前移到 32B 对齐 DMA 数组前，去掉尾部 32 B 填充 + FIFO 空洞 |
-| `struct vfs_usb_client`（FreeRTOS） | 460 B | **384 B** | 76 B/客户端 | 4 个内嵌锁/信号量缓冲 96→80/76 B，并消除字段空洞 |
-| `device_lock_storage`（21 槽） | 336 / 1344 / 1344 / 2016 B | **252 / 1344 / 1176 / 1680 B** | 84 / 0 / 168 / 336 B | 随 `MINI_*_STORAGE_SIZE` 收缩（bare / mini-os / RT-Thread / FreeRTOS） |
-| `struct event_bus`（启用时） | 708 B | **~652 B** | ~56 B | 3 个内嵌锁/信号量存储随尺寸收缩 |
-| `struct wq_ctrl`（启用时） | 208 B | **188 B** | 20 B | 内嵌 `sem_storage` 收缩 |
-| bare `struct mini_queue` | 2304 B | **2080 B** | 224 B/队列 | `buf[2048]` 前置，FIFO 句柄后置；队列池对齐 64→32 |
-
-> `BUFF_SPSC_CACHE_ALIGN` 默认 `0`；若多核平台确需 `w_ptr`/`r_ptr` 独占缓存行防伪共享，编译期 `-DBUFF_SPSC_CACHE_ALIGN=64` 可恢复原 192 B 布局（功能语义不变，仅性能取舍）。
+> **关键实测结论 1**：`RAM (data+bss)` 与优化等级**几乎无关**——四阶段各档最大差异仅 28 B（对齐噪声）。静态池/缓冲区的尺寸由宏与设备树决定，优化器不会改变它们。
 >
-> `struct device`（44 B）有 3 B 对齐空洞但位于字段中间，尾部仍需对齐到 4 的倍数，总大小无法下降，保持不变。
+> **关键实测结论 2**：`Flash (text)` 与优化等级**强相关**，且 `-O3` 并不比 `-O2` 省 Flash——激进内联/展开会让代码膨胀。内存受限的 MCU 应优先 `-Os`。
 
 ---
 
-## 4. 为什么测试固件 BSS 看起来仍然很大
+## 2. 四阶段定义
 
-**测试固件 ≠ 库的默认占用**。`test/board/config/*.config` 为覆盖 9 个后端、USB、EventBus、下半部与 lwIP 用例，显式打开了全部可选模块，且内含大量测试夹具静态缓冲；`test/build/fw-*` 的 `bss` 中库代码只占小头。
+| 阶段 | 配置 | 设备树 | 启用的可选组件 |
+| :--- | :--- | :--- | :--- |
+| **S1 最小构建** | `bare` + `xtask` 协作调度 + `SYSTEM` + mini-log（模板 `bare.config`，17 个 `CONFIG_*`） | 无设备节点（`DEV_ID_COUNT=1` 仅根节点，锁槽 0） | 无 |
+| **S2 基础** | 同 S1（同一份配置） | 6 节点 / 5 锁槽：GPIO×2、UART + UART client、TIM | 无 |
+| **S3 正常项目** | `FreeRTOS` + `SYSTEM` + mini-log（含 flash 落盘）+ EventBus + 下半部工作队列 + USB Device（虚拟 HAL：HID、CDC×2、NET），50 个 `CONFIG_*` | 22 节点 / 21 锁槽：GPIO、UART、SPI、I2C、ADC、CAN、DAC、TIM、IWDG、RTC、ETH、USB 及其 client | USB、EventBus、BH（无 lwIP） |
+| **S4 大项目** | S3 + `lwIP`（NO_SYS=0、TCP/UDP/IPv4/ARP/ICMP、`MEM_SIZE=32768`、`PBUF_POOL_SIZE=16×592`），112 个 `CONFIG_*` | 同 S3（22 节点 / 21 锁槽） | S3 + lwIP + `mutex_pool`/`sem_pool` |
 
-以最近一次全量构建（结构体优化前）的 FreeRTOS 测试固件 `bss+data = 86,232 B` 为例：
+---
 
-| 组成 | 大小 | 占比 | 代表符号 |
+## 3. 编译优化等级实测矩阵
+
+### 3.1 Flash (text + data)
+
+| 阶段 | `-O0 -g3` | `-O2 -g` | `Release -O3` | `-Os -g`（基线） | O0/Os 倍率 |
+| :--- | ---: | ---: | ---: | ---: | ---: |
+| S1 最小 | 29,208 B | 19,672 B | 20,248 B | **17,284 B** | 1.69× |
+| S2 基础 | 56,664 B | 35,440 B | 36,192 B | **31,372 B** | 1.81× |
+| S3 正常 | 163,184 B | 97,980 B | 105,164 B | **87,156 B** | 1.87× |
+| S4 大项目 | 243,476 B | 150,572 B | 168,404 B | **131,128 B** | 1.86× |
+
+- `-O0` 比 `-Os` 平均多占 **约 80% Flash**；`-O2` 比 `-Os` 多 **12–15%**；`-O3` Release 比 `-O2` 还多 **7–28%**（S4 最明显）。
+- 若 Flash 紧张，优先 `-Os`；若追求速度且 Flash 充足，用 `-O2`/`-O3` 并按上表预留空间。
+
+### 3.2 RAM (data + bss)
+
+| 阶段 | `-O0 -g3` | `-O2 -g` | `Release -O3` | `-Os -g`（基线） | 档间最大差 |
+| :--- | ---: | ---: | ---: | ---: | ---: |
+| S1 最小 | 1,508 B | 1,496 B | 1,496 B | 1,492 B | 16 B |
+| S2 基础 | 3,352 B | 3,356 B | 3,356 B | 3,344 B | 12 B |
+| S3 正常 | 62,260 B | 62,248 B | 62,248 B | 62,232 B | 28 B |
+| S4 大项目 | 108,584 B | 108,572 B | 108,572 B | 108,556 B | 28 B |
+
+> 差异来自少量常量/对齐位置变化，可忽略。**RAM 预算只需看一份数据**（下文明细统一用 `-Os -g` 基线）。
+
+### 3.3 ELF 文件体积（仅主机文件，不烧录）
+
+| 阶段 | `-O0 -g3` | `-O2 -g` | `-Os -g` | Release（无 `-g`） |
+| :--- | ---: | ---: | ---: | ---: |
+| S3 正常 | 1,077,628 B | 1,118,120 B | 1,039,672 B | **324,500 B** |
+| S4 大项目 | 1,484,608 B | 1,579,344 B | 1,414,912 B | **446,000 B** |
+
+> 去掉 `-g` 后 ELF 文件缩小 60–70%，但**不影响目标板 Flash/RAM**（调试段不烧录）。发布构建去掉 `-g` 只减小烧录镜像文件与调试泄露面。
+
+---
+
+## 4. 总览（`-Os -g` 基线）
+
+| 阶段 | Flash (text+data) | RAM (data+bss) | 架构内部 | 工程外部必须 | 对齐/余量 |
+| :--- | ---: | ---: | ---: | ---: | ---: |
+| S1 最小构建 | 17,284 B | **1,492 B** | **1,046 B (70.1%)** | 430 B (28.8%) | 16 B |
+| S2 基础 | 31,372 B | **3,344 B** | **2,882 B (86.2%)** | 430 B (12.9%) | 32 B |
+| S3 正常项目 | 87,156 B | **62,232 B** | **12,599 B (20.2%)** | 49,512 B (79.6%) | 121 B |
+| S4 大项目 | 131,128 B | **108,556 B** | **13,539 B (12.5%)** | 94,869 B (87.4%) | 148 B |
+
+> **结论**：最小/基础阶段 RAM 几乎全是架构内部（mini-log 与调度器为主）；一旦进入 RTOS / lwIP 项目，外部必须占用（RTOS 静态堆、板级 DMA 缓冲、lwIP 内存池）成为主体——S4 中 mini-tree 自身只占 12.5%（约 13.2 KiB），其余 87.4% 是工程必须自己预算的外部开销。
+
+---
+
+## 5. 分阶段明细（`-Os -g`）
+
+### 5.1 S1 最小构建 — RAM 1,492 B
+
+| 占用项 | 归属 | 大小 | 说明 |
+| :--- | :--- | ---: | :--- |
+| `ring_buf` | 架构内部 | 512 B | mini-log 输出环形缓冲（`MINI_LOG_RING_SIZE`） |
+| 故障转储区 `.severe_fault_log` | 架构内部 | 176 B | mini-log Cortex-M 异常现场快照（NOLOAD） |
+| `scheduler`（xtask） | 架构内部 | 272 B | 裸机协作调度器任务表/状态 |
+| `devices` | 架构内部 | 44 B | 设备表（1 个根节点） |
+| 其他小对象 | 架构内部 | 约 42 B | `coop_priv`、`ring`、`mini_log_*` 状态等 |
+| newlib-nano 静态状态 | 外部必须 | 422 B | `__sf` 312、`_impure_data` 76、`__sglue` 12 等 libc stdio/reent |
+| 板级启动 | 外部必须 | 4 B | `board.c` 启动胶水 |
+| 对齐/余量 | — | 16 B | 链接对齐填充 |
+
+### 5.2 S2 基础（bare + GPIO/UART/TIM）— RAM 3,344 B
+
+| 占用项 | 归属 | 大小 | 说明 |
+| :--- | :--- | ---: | :--- |
+| `uart_hosts` | 架构内部 | 736 B | UART 总线 host 池（1 路，含 `rx_buf` 512 B 收环） |
+| `ring_buf` + 故障转储 | 架构内部 | 688 B | mini-log 输出环 512 + 故障转储 176 |
+| `tim_priv_pool` | 架构内部 | 480 B | TIM VFS 私有池（1 节点） |
+| `devices` | 架构内部 | 264 B | 设备表 6 节点 × 44 B |
+| `gpio_priv_pool` | 架构内部 | 176 B | GPIO 2 节点 |
+| `device_lock_storage` | 架构内部 | 60 B | 5 个锁槽 × 12 B（bare mutex） |
+| 其余 VFS/总线池与控制块 | 架构内部 | 约 292 B | `uart_vfs_pool`/client/host 池、slot 控制结构、`ring` 等 |
+| 调度器 `scheduler`（xtask） | 架构内部 | 272 B | 任务表/状态 |
+| newlib-nano 静态状态 | 外部必须 | 422 B | 与 S1 相同 |
+| 板级启动 | 外部必须 | 4 B | — |
+| 对齐/余量 | — | 32 B | — |
+
+> S1 → S2：多 5 个外设节点带来约 1.8 KB 架构内部增量（UART host 收环 + 各驱动/VFS 池）；外部开销几乎不变。
+
+### 5.3 S3 正常项目（FreeRTOS + 全外设 + USB/EventBus/BH）— RAM 62,232 B
+
+**工程外部必须 49,512 B（79.6%）**
+
+| 占用项 | 归属 | 大小 | 说明 |
+| :--- | :--- | ---: | :--- |
+| FreeRTOS 静态堆 `ucHeap` | 外部必须 | 32,768 B | `CONFIG_FREERTOS_HEAP_SIZE`，任务/队列/锁动态分配来源 |
+| FreeRTOS 内核表与空闲任务 | 外部必须 | 约 840 B | `pxReadyTasksLists` 640、`idle_stack` 512、`idle_tcb` 88 等 |
+| ETH `tx_bufs` / `rx_bufs` | 外部必须 | 12,288 B | 板级 `hal_eth_stm32h7.c` DMA 描述符缓冲：6×1024 B × 2 |
+| 虚拟 USB HAL 缓冲 | 外部必须 | 约 3,190 B | `hal_usb_virtual.c`：`g_net_rx_frame` 1,536、`g_cdc_rx` 1,024、`g_hid_rx` 256、`g_cbs` 192 等 |
+| newlib-nano 静态状态 | 外部必须 | 422 B | `__sf` 312、`_impure_data` 76 等 |
+
+**架构内部 12,599 B（20.2%）**
+
+| 占用项 | 大小 | 说明 |
+| :--- | ---: | :--- |
+| `device_lock_storage` | 1,596 B | 21 锁槽 × 76 B（FreeRTOS 递归互斥锁静态对象，已去掉冗余句柄） |
+| `client_items` | 1,504 B | USB VFS 客户端池（CDC×2、HID、ECM） |
+| `devices` | 968 B | 22 节点 × 44 B |
+| mini-log 相关（`ring_buf`/`ring_flash_buf`/`flash_frame_buf`/`flash_line_buf`/故障转储） | 约 1,466 B | 控制台环 512 + flash 环 512 + 单帧装配 138 + 行缓冲 128 + 故障区 176 |
+| `uart_hosts` | 736 B | 1 路 UART host（含 512 B 收环） |
+| EventBus `bus` | 648 B | 订阅表/队列/内嵌锁存储（默认关闭，本阶段显式开启） |
+| ADC 池 `adc_priv_pool` + `adc_dma_pool` | 992 B | 每 ADC 节点私有对象 576 + DMA 缓冲 416（`DMA_BUFFER_SIZE` 已默认降到 64） |
+| `tim_priv_pool` / `dac_priv_pool` | 480 / 480 B | TIM 1 节点、DAC 1 节点 |
+| SPI 池 `spi_hosts` + `spi_clients` + 桥 | 约 504 B | 1 host + 1 client + 异步桥 |
+| I2C 池 `i2c_hosts` + `i2c_clients` | 约 404 B | 1 host + 1 client |
+| `gpio_priv_pool` / `can_hosts` / `can_priv_pool` / `iwdg_priv` | 540 B | 各驱动私有池 |
+| 工作队列 `s_wq`（BH） | 188 B | 下半部工作队列（默认关闭，本阶段显式开启） |
+| 其他池控制/小对象 | 约 2,075 B | 各 `*_pool_ctrl`、`ctrl_items`、`client_pool`、USB 小缓冲、系统状态等 |
+
+### 5.4 S4 大项目（S3 + lwIP）— RAM 108,556 B
+
+**工程外部必须 94,869 B（87.4%）**
+
+| 占用项 | 归属 | 大小 | 说明 |
 | :--- | ---: | ---: | :--- |
-| FreeRTOS 静态堆 | 32,768 B | 38.0% | `ucHeap`（`CONFIG_FREERTOS_HEAP_SIZE`） |
-| 测试夹具缓冲与用例静态数据 | 36,694 B | 42.6% | `tx_bufs`/`rx_bufs` 各 6 KB、`uart_hosts` 2.5 KB、`hal_uart_detail::g_host*` 4×2.5 KB、`g_net_rx_frame` 等 |
-| 库核心 + 驱动运行时 | 5,174 B | 6.0% | `device_lock_storage`、`client_items`、`adc_dma_pool`、`dac_priv_pool`、`bus`、`s_wq` |
-| libc / 其他 | 11,596 B | 13.4% | newlib 静态状态等 |
+| lwIP `ram_heap` | 外部必须 | 32,787 B | `CONFIG_MEM_SIZE=32768` 堆 |
+| lwIP `memp_memory_*` 池 | 外部必须 | 约 12,022 B | `PBUF_POOL` 9,731（16×592）、`TCP_PCB` 783、`TCP_SEG` 323、`PBUF`/`TCPIP_MSG_*` 各 259、`SYS_TIMEOUT` 163、`UDP_PCB` 131、`TCP_PCB_LISTEN` 115 |
+| lwIP 其他静态（ARP 表、netif 等） | 外部必须 | 约 548 B | `arp_table` 240、`loop_netif` 60 等 |
+| FreeRTOS 堆 + 内核表 | 外部必须 | 33,608 B | 同 S3 |
+| 板级 ETH DMA + 虚拟 USB HAL 缓冲 | 外部必须 | 15,478 B | 同 S3 |
+| newlib-nano 静态状态 | 外部必须 | 422 B | 同 S3 |
 
-`net-mini_os` 测试固件（103,697 B）结构类似：`ram_heap` 32,787 B（31.7%）+ `memp_memory_PBUF_POOL_base` 9,731 B（11.6%，`MEM_SIZE=32768` / `PBUF_POOL_SIZE=16` 的测试配置）+ 测试夹具 36 KB（34.8%）。
+**架构内部 13,539 B（12.5%）**
 
-**真实项目的静态 RAM 构成**（按模板 bare 配置）：
-
-1. 模板 `porting/template/board/config/bare.config` 只生成 **17 个** `CONFIG_*` 宏，不含 lwIP / USB / EventBus / 下半部 / 锁池 / 网络扩展。
-2. 未引用的驱动/VFS 模块被 `--gc-sections` 剔除；设备锁只在驱动 probe 成功时创建，未用节点不占锁槽。
-3. 保留的固定开销仅：`device` 表（约 44 B × 节点数）、`device_lock_storage`（约 12–80 B × 锁槽数）、系统/日志少量静态对象。
-4. 驱动池大小按 **设备树节点数** 生成（`*_VFS_*_COUNT`），测试板 22 个节点全开才会看到多份 uart/adc/dac 池；量产板按实际外设数量收缩。
-5. 需要特别关注的两类大缓冲：
-   - `hal_uart_bus_host.rx_buf[HAL_UART_RX_RING_SIZE]` 默认 **2048 B × 每个 UART host**，串口数量多时按需 `-DHAL_UART_RX_RING_SIZE=512` 等；
-   - RTOS 静态堆（FreeRTOS `ucHeap` / RT-Thread `rtt_heap`，默认 8 KB / 32 KB）——未用满时优先调小它。
-6. lwIP 构建：`MEM_SIZE`（默认 16 KB）与 `PBUF_POOL_SIZE × PBUF_POOL_BUFSIZE`（16×592 B）是 RAM 大户，按连接数/包长下调；可选协议与 API 已默认关闭。
+- 同 S3 的 12,599 B；
+- 新增 lwIP 适配锁池：`mutex_pool` 640 B（8 槽）、`sem_pool` 304 B（4 槽）+ 控制块，共约 **940 B**（`CONFIG_OS_MUTEX_POOL_SIZE=8` / `OS_SEM_POOL_SIZE=4`，仅 `LWIP && !SYS` 默认开启）。
 
 ---
 
-## 5. 快速排查清单
+## 6. 架构内部 vs 外部必须：清单与裁剪指引
 
-- `arm-none-eabi-size -A fw.elf` 看 `data`/`bss` 总量；`arm-none-eabi-nm -S --size-sort fw.elf` 按符号找最大块；
-- `pahole -H 1 fw.elf`（带 `-g` 构建）检查结构体空洞与对齐浪费；
-- 确认 `.config` 中未出现不必要的 `CONFIG_EVENT_BUS=y` / `BH_WORK_QUEUE=y` / `USB_NET=y` / `LWIP_NETCONN=y` 等；
-- Kconfig 若需确认默认值是否被旧配置固化，直接检查 `.config` 中是否有显式 `=y` 行。
+### 6.1 架构内部（可调，可裁）
+
+| 项 | 默认/实测 | 调整方式 |
+| :--- | :--- | :--- |
+| 设备表 `devices` | 44 B × 节点数 | DTS `status = "disabled"` 后节点直接被 dtc-lite 裁剪，表项/ID 消失 |
+| 设备锁 `device_lock_storage` | 按后端：bare 12 B / mini-os 64 B / RT-Thread 56 B / FreeRTOS 76 B × 锁槽；仅 okay、非 direct 且绑定驱动的节点占槽 | 禁用节点/减少驱动设备；FreeRTOS 锁已去掉冗余句柄字段 |
+| 外设 VFS/总线池 | 随 `DTC_GEN_COUNT_*` 缩放；UART host 736 B（收环 512）、ADC 约 992 B/节点、DAC 480 B/节点、USB VFS client 池约 376 B/客户端 | 只保留实际使用的 DTS 节点；大缓冲用 `-D` 调小（`DMA_BUFFER_SIZE`/`DAC_DMA_BUFFER_SIZE` 默认 64、`HAL_UART_RX_RING_SIZE` 默认 512） |
+| mini-log | 控制台环 512 + 故障区 176 + flash 落盘约 778（环 512 + 单帧 138 + 行 128 + 帧头） | 关闭 flash 落盘省约 0.6 KB；`MINI_LOG_RING_SIZE` / `MINI_LOG_FLASH_RING_SIZE` 可调小；CRC 默认逐位法（省 1 KB 表） |
+| EventBus / 下半部 | S3 中 `bus` 648 + `s_wq` 188，约 0.8 KB | 新项目默认关闭（ESP-IDF 路径同样只有显式 `=y` 才编入） |
+| 锁/信号量池 | 非网络 RTOS 默认 0（整块不编入）；仅 `LWIP && !SYS` 默认 8/4（实测 +940 B） | `OS_MUTEX_POOL_SIZE` / `OS_SEM_POOL_SIZE` 可设为 0 或按 tcp_client 实例数调小 |
+| 驱动静态缓冲 | ST7789 填充块 512 B/屏（仅 `CLEAR/FILL_RECT` 用，非环形缓冲）；`mini_slot_t` 非 ESP 平台去掉 ESP 专用互斥锁存储 | `ST7789_BLOCK_BUF_SIZE` 等 |
+| 裸机调度器 xtask | `scheduler` 272 B | `XTASK_*` 配置 |
+
+### 6.2 工程外部必须（库外预算，按项目核定）
+
+| 项 | 说明 / 本仓实测参考 |
+| :--- | :--- |
+| RTOS 内核 | FreeRTOS 静态堆 32 KB（`FREERTOS_HEAP_SIZE`）+ 内核表/idle 栈约 0.8 KB；RT-Thread 堆默认 8 KB；任务栈、队列、信号量都从堆/静态池出 |
+| lwIP | `MEM_SIZE` 默认 16 KB（本仓大项目用 32 KB）、`PBUF_POOL_SIZE×PBUF_POOL_BUFSIZE`（16×592=9.7 KB）、`MEMP_NUM_*`、TCP 窗口/收发缓冲；S4 合计约 45 KB 静态 RAM |
+| 板级 HAL / 外设 DMA | 本仓测试板 ETH `tx_bufs`/`rx_bufs` 12 KB、虚拟 USB HAL 缓冲约 3.2 KB；板级缓冲按各自 DTS 节点数与 `-D` 尺寸宏核定 |
+| 工具链 libc | newlib-nano `__sf`/`_impure_data` 等约 422 B（随 printf/stdio 使用固定存在） |
+| 链接对齐填充 | 各段对齐与填充，通常 <0.2% |
+
+---
+
+## 7. 快速核查命令
+
+```sh
+# 段总量（Flash=text+data，RAM=data+bss）
+arm-none-eabi-size -A fw.elf
+# 最大静态 RAM 符号
+arm-none-eabi-nm -S --size-sort fw.elf | tail -40
+# 带 map 链接以区分对象来源（libmini_tree / freertos / lwip / board / libc）
+#   链接选项加 -Wl,-Map=fw.map
+# 结构体空洞（-g 构建）
+pahole -H 1 fw.elf
+# 对比不同优化等级时，务必只比 text/data/bss，不要比 ELF 文件大小
+```
+
+> Kconfig 默认值不是“生成默认全开”：`EVENT_BUS` / `BH_WORK_QUEUE` / `USB` 默认关，仅显式 `CONFIG_*=y` 才编入；lwIP 可选协议（DHCP/DNS/Netconn/Socket/分片/回调等）默认关；`OS_MUTEX_POOL_SIZE` / `OS_SEM_POOL_SIZE` 非网络默认 0。核对旧 `.config` 是否还固化着旧的 `=y` 行，再判断占用。

@@ -3,9 +3,18 @@
 get_filename_component(MINI_TREE_ROOT "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
 include("${MINI_TREE_ROOT}/cmake/coremqtt.cmake")
 
+set(_net_gen_cfg "${CMAKE_BINARY_DIR}/generated/board/mini_tree/dt_config_gen.h")
+set(_ethif_srcs "port/ethif/*.c")
+if(EXISTS "${_net_gen_cfg}")
+    file(STRINGS "${_net_gen_cfg}" _eth_zero REGEX "^#define DTC_GEN_COUNT_MT_ETH +0$")
+    if(_eth_zero)
+        set(_ethif_srcs "")
+    endif()
+endif()
+
 file(GLOB MINI_TREE_NET_PORT_SRCS
     port/*.c
-    port/ethif/*.c
+    ${_ethif_srcs}
     port/pppif/*.c
     port/tcp/*.c
     port/transport_glue/*.c)
@@ -38,7 +47,18 @@ if(_mqtt)
         port/mqtt/core_mqtt_config.h)
 endif()
 
+set(_usb_net_ok 0)
 if(_usb_net)
+    set(_usb_net_ok 1)
+    if(EXISTS "${_net_gen_cfg}")
+        file(STRINGS "${_net_gen_cfg}" _ecm_zero REGEX "^#define DTC_GEN_COUNT_MT_USB_CDC_ECM +0$")
+        if(_ecm_zero)
+            set(_usb_net_ok 0)
+        endif()
+    endif()
+endif()
+
+if(_usb_net_ok)
     target_sources(mini_tree_net PRIVATE
         port/usb/usbethif.h
         port/usb/usbethif.c)

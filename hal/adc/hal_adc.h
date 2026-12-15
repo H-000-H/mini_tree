@@ -28,9 +28,9 @@ extern "C" {
 #endif
 
 /* DMA 采样缓冲深度（元素个数）
- * 256 个采样点对绝大多数应用足够（音频/波形捕获可自行加大）。 */
+ * 默认 64 个采样点; 音频/波形捕获可在 board_define_adc.h 覆盖加大。 */
 #ifndef DMA_BUFFER_SIZE
-#define DMA_BUFFER_SIZE 256
+#define DMA_BUFFER_SIZE 64
 #endif
 
 /* -------------------------------------------------------------------------- */

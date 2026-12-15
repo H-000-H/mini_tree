@@ -63,7 +63,7 @@ extern "C" {
 #elif defined(CONFIG_OS_RTTHREAD)
 #define MINI_MUTEX_STORAGE_SIZE 56U
 #elif defined(CONFIG_OS_FREERTOS)
-#define MINI_MUTEX_STORAGE_SIZE 80U /* handle 4 + StaticSemaphore_t 72 + type 1 -> 对齐 80 */
+#define MINI_MUTEX_STORAGE_SIZE 76U /* StaticSemaphore_t 72 + type 1 (含对齐) */
 #else
 #define MINI_MUTEX_STORAGE_SIZE 128U
 #endif

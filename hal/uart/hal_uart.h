@@ -72,8 +72,10 @@ struct hal_uart_config {
  * 1 个字节, 连帧尾 '\n' 都没活下来。故改为 RXNE 中断逐字节收集到环形缓冲,
  * hal_uart_read 再按调用方节奏从缓冲取, 读写两侧彻底解耦。
  * */
+/* 默认 512 B/主机 (约 44 ms @115200); 每个 UART host 静态内嵌此数组,
+ * 高吞吐可 -DHAL_UART_RX_RING_SIZE=2048 加宽 (须为 2 的幂)。 */
 #ifndef HAL_UART_RX_RING_SIZE
-#define HAL_UART_RX_RING_SIZE 2048U /**< 元素(字节)个数, 必须是 2 的幂 */
+#define HAL_UART_RX_RING_SIZE 512U /**< 元素(字节)个数, 必须是 2 的幂 */
 #endif
 
 struct hal_uart_bus_host {

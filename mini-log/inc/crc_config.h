@@ -21,7 +21,9 @@ extern "C" {
 #elif defined(CRC_MODE)
 /* 已由外部定义, 保持不变 */
 #else
-#define CRC_MODE CRC_MODE_TABLE
+/* 默认逐位法: 日志帧 CRC 仅几十~几百字节, 省下 1 KB 静态表 RAM;
+ * 大数据量 CRC 场景可 -DCRC_MODE=1 (或 CONFIG_CRC_MODE=1) 切回查表法。 */
+#define CRC_MODE CRC_MODE_BITWISE
 #endif
 
 /* ---------------- 查表法表长 ---------------- */

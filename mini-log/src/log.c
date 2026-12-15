@@ -15,9 +15,6 @@ static uint8_t ring_buf[MINI_LOG_RING_SIZE];
 /** @brief flash 环的底层存储 (建议与 flash 分区或某个 page 同大小, 2 的幂) */
 static uint8_t ring_flash_buf[MINI_LOG_FLASH_RING_SIZE];
 
-/** @brief 组帧/读回专用暂存 (独立于 flash_ring 的底层缓冲, 避免互相踩踏) */
-static uint8_t flash_frame_buf[MINI_LOG_FLASH_RING_SIZE];
-
 /**
  * @brief flash 记录帧头 (文件内私有)
  */
@@ -27,6 +24,12 @@ typedef struct {
 	uint32_t tick;	/**< 写入时间戳 */
 	uint16_t crc; /**< 帧校验 CRC-16, 覆盖 [magic..tick] + payload (见 MINI_LOG_FRAME_CRC_*) */
 } __attribute__((packed)) mini_log_frame_handle_check_t;
+
+/** @brief 单条记录最大长度 = 帧头 + 单行装配上限 (不再按整个 flash 环预留 256~512B) */
+#define MINI_LOG_FLASH_FRAME_MAX (sizeof(mini_log_frame_handle_check_t) + MINI_LOG_MAX_LEN)
+
+/** @brief 组帧/读回专用暂存 (独立于 flash_ring 的底层缓冲, 避免互相踩踏) */
+static uint8_t flash_frame_buf[MINI_LOG_FLASH_FRAME_MAX];
 
 /**
  * @brief flash 运行上下文 (文件内私有)
@@ -245,7 +248,7 @@ int mini_log_flash_write_record(const char *data, size_t len)
 		flash_ctx.info.write_gran > 0 ? flash_ctx.info.write_gran : MINI_LOG_DEFAULT_ALIGIN;
 	size_t write_len = (total_len + (aligned_len - 1)) & ~(aligned_len - 1);
 
-	if (write_len > MINI_LOG_FLASH_RING_SIZE || write_len > flash_ctx.info.total_size)
+	if (total_len > sizeof(flash_frame_buf) || write_len > flash_ctx.info.total_size)
 		return MINI_LOG_ERR_TOO_LONG;
 
 	if (flash_ctx.write_offset + write_len > flash_ctx.info.total_size)
@@ -264,7 +267,7 @@ int mini_log_flash_write_record(const char *data, size_t len)
 	crc_stream_feed(&cs, (const uint8_t *)data, len);
 	handle.crc = (uint16_t)crc_stream_finish(&cs);
 
-	memset(flash_frame_buf, 0xFF, MINI_LOG_FLASH_RING_SIZE);
+	memset(flash_frame_buf, 0xFF, sizeof(flash_frame_buf));
 	memcpy(flash_frame_buf, &handle, sizeof(handle));
 	memcpy(flash_frame_buf + sizeof(handle), data, len);
 
@@ -355,8 +358,8 @@ int mini_log_read_from_flash(size_t offset, size_t len)
 
 	if (len > flash_ctx.info.total_size - offset)
 		len = flash_ctx.info.total_size - offset;
-	if (len > MINI_LOG_FLASH_RING_SIZE)
-		len = MINI_LOG_FLASH_RING_SIZE;
+	if (len > sizeof(flash_frame_buf))
+		len = sizeof(flash_frame_buf);
 
 	size_t	 sector_size = flash_ctx.info.sector_size;
 	uint16_t seg	     = (uint16_t)((offset + len + sector_size - 1) / sector_size);
@@ -444,7 +447,7 @@ int mini_log_flash_recover(uint32_t *out_frames)
 		}
 
 		total = sizeof(h) + h.len;
-		if (total > MINI_LOG_FLASH_RING_SIZE || offset + total > total_size) {
+		if (total > sizeof(flash_frame_buf) || offset + total > total_size) {
 			stopped_dirty = 1;
 			break;
 		}

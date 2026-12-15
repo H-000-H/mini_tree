@@ -1070,14 +1070,14 @@ config FREERTOS_EVENT_GROUPS
 
 config RTT_HEAP_SIZE
     int "RT-Thread heap size (bytes)"
-    default 32768
+    default 8192
     range 4096 1048576
     depends on OS_RTTHREAD
     help
-      RT-Thread 独立系统堆大小 (s_rtt_heap, 静态 .bss), 供线程栈/IPC 分配。
-      默认 32 KB。
-      RT-Thread independent system heap (static .bss) for stacks and IPC.
-      Default 32 KB.
+      RT-Thread 独立系统堆大小 (rtt_heap, 静态 .bss 数组), 供线程栈/IPC 分配。
+      默认 8 KB (与 FreeRTOS_HEAP_SIZE 对齐); 任务多/栈大时按需调大。
+      RT-Thread independent system heap (static .bss array) for stacks and IPC.
+      Default 8 KB (aligned with FreeRTOS_HEAP_SIZE); raise for many/large tasks.
 
 config RTTHREAD_EVENT
     bool "RT-Thread 事件集 (rt_event)"
@@ -1158,7 +1158,7 @@ config MINI_LOG_MAX_LEN
 
 config MINI_LOG_RING_SIZE
     int "mini-log: console ring size (bytes, power of two)"
-    default 1024
+    default 512
     range 64 32768
     help
       控制台日志环容量, 必须为 2 的幂 (否则编译期 #error)。
@@ -1193,7 +1193,7 @@ config MINI_LOG_USE_FLASH
 
 config MINI_LOG_FLASH_RING_SIZE
     int "mini-log: flash ring size (bytes, power of two)"
-    default 512
+    default 256
     range 64 32768
     depends on MINI_LOG_USE_FLASH
     help
@@ -1443,13 +1443,15 @@ config USB
         endchoice
 
         config USB_NET_DEPTH
-            int "USB net rx frame queue depth (power of 2)"
-            default 4
+            int "USB net rx/tx frame queue depth (power of 2, each slot = 1 full MTU frame)"
+            default 2
             range 2 8
             depends on USB_NET
             help
-              收帧 SPSC 队列深度 (2/4/8), 必须为 2 的幂
-              (algorithm/buffer 的 fifo_init 要求)。
+              收/发帧 SPSC 队列深度 (2/4/8), 必须为 2 的幂
+              (algorithm/buffer 的 fifo_init 要求)。每槽一个完整以太网帧
+              (~CFG_TUD_NET_MTU = 1.5 KB), 收+发双队列总 RAM ≈ depth × 3 KB:
+              depth=2 约 6 KB, depth=4 约 12 KB。默认 2 足够双缓冲, 高吞吐再调大。
 
         config USB_NET_MTU
             int "USB net MTU (incl. ethernet header)"
@@ -1769,7 +1771,7 @@ config EVENT_BUS
 
 config EVENT_BUS_QUEUE_LEN
     int "Event bus queue depth"
-    default 64
+    default 32
     range 8 256
     depends on EVENT_BUS
     help
@@ -1781,7 +1783,7 @@ config EVENT_BUS_QUEUE_LEN
 
 config EVENT_BUS_MAX_SUBSCRIBERS
     int "Event bus max subscribers"
-    default 24
+    default 12
     range 4 64
     depends on EVENT_BUS
 

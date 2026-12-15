@@ -17,7 +17,6 @@ void board_putc(char ch);
 void board_uart_init(void);
 
 /** @brief 使能 Cortex-M7 双精度 FPU 协处理器 (CP10/CP11) */
-void board_fpu_init(void);
 
 #ifdef __cplusplus
 }

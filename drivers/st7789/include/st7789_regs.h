@@ -37,7 +37,7 @@ extern "C" {
 #define ST7789_RAMCTRL_BE1 0xF0U  /**< 大端（RGB565 常用） */
 
 /* 驱动内部缓冲 / 超时 */
-#define ST7789_BLOCK_BUF_SIZE 2048U   /**< 分块填充缓冲大小 */
+#define ST7789_BLOCK_BUF_SIZE 512U    /**< 分块填充缓冲大小 (>1 行 RGB565: 240*2=480B, 省 1.5KB/屏) */
 #define ST7789_DEFAULT_CHUNK 512U     /**< 默认单次 SPI 传输上限 */
 #define ST7789_TIMEOUT_CMD_MS 100U    /**< 命令超时 */
 #define ST7789_MAX_WIDTH 320	      /**< 面板最大宽度 */

@@ -1,118 +1,222 @@
-# Memory and Flash Footprint
+# Memory and Flash Footprint (Staged × Optimization-Level Measurements)
 
-> Static footprint (`arm-none-eabi-size` / ELF sections) and default trim list.
-> Rewritten for the current code: struct layout optimization, Kconfig default-off
-> policy, and on-demand lock pool / device-lock allocation.
+> Static memory baseline across four project stages — minimal, basic, normal, large — measured under `-O0` / `-O2` / `Release(-O3)` optimization levels, marking **architecture-internal** versus **project-external mandatory** usage.
+> All numbers come from a self-contained app built inside this repository; no external projects are referenced.
 
 | Item | Content |
 | :--- | :--- |
-| **Audience** | Size/RAM cost estimation and firmware trimming |
-| **Related** | [getting_started.md](getting_started.md) · [design_decisions.md](design_decisions.md) · [net.md](net.md) |
+| **Audience** | Estimate RAM/Flash for new projects, review memory budgets, pick a build optimization level, locate large static objects |
+| **Prerequisites** | [architecture.md](architecture.md) · [device_tree_porting.md](device_tree_porting.md) |
+| **Related** | [getting_started.md](getting_started.md) · [net.md](net.md) · [design_decisions.md](design_decisions.md) |
 
 ---
 
-## 1. Sections and Accounting
+## 1. Scope and Method
 
-| Section | Notes |
-| :--- | :--- |
-| `text` / `rodata` | Code and read-only data (Flash) |
-| `data` | Initialized globals (Flash image + RAM) |
-| `bss` | Zero-initialized globals (RAM only) |
-| `*.noinit` | RAM not cleared at startup (watchdog/RTC) |
-| `.log_*` | Log registry (removed when logging is off) |
+- **Measured binaries**: small standalone apps (no test harness/fixtures). `main()` only calls `mini_tree_init()` + backend start (plus `lwip_init()` in the large stage), linked with this repository's `test/board` startup and full strong-symbol HAL. Target STM32H743 (Cortex-M7, hard-float), `arm-none-eabi-gcc 16.2.0`, newlib-nano + `--gc-sections`. Every stage/level was rebuilt from a clean build directory.
+- **Metrics**: `Flash = text + data`, `RAM = data + bss` (`size`'s bss column includes the `.severe_fault_log` NOLOAD dump area, 176 B). **ELF file size includes debug sections and does not occupy target Flash/RAM** — listed for reference only.
+- **Attribution** (via linker map object sources):
+  - **Architecture-internal**: static objects owned by mini-tree itself — system core/backend glue, device table & device locks, VFS/bus pools and driver private pools, mini-log buffers, EventBus/work queue, DTS-counted peripheral pools, lwIP adaptation lock pools; tunable via Kconfig / DTS / size macros.
+  - **Project-external mandatory**: static RAM not owned by mini-tree but required by the project — RTOS kernel (static heap/tables/idle stack), third-party stack (lwIP), board HAL & peripheral DMA/virtual peripheral buffers, toolchain libc (newlib-nano stdio/reent).
+  - The small gap between attributed sums and `size` totals is linker alignment padding ("Alignment/residual").
 
-- **Static RAM = `data` + `bss`**; static heaps count in `bss` (§4).
-- Numbers come from `arm-none-eabi-size` / `nm -S` / `pahole`; compare **relative differences**, not absolute bytes across toolchains.
+### 1.1 Build Optimization Levels
 
----
-
-## 2. Default Trim (Kconfig Defaults)
-
-All options live in `Kconfig.mini_tree` (`Kconfig.non_esp` / `Kconfig.projbuild` are entry points only; `Kconfig.local` was removed).
-
-| Option | Default | Notes |
+| Level | Actual flags | Purpose |
 | :--- | :--- | :--- |
-| `CONFIG_SYSTEM` | `y` | Core system runtime |
-| `CONFIG_SYSTEM_WDT` / `CONFIG_SAFETY_SHUTDOWN` | `n` | Enable as needed |
-| `CONFIG_EVENT_BUS` / `CONFIG_BH_WORK_QUEUE` / `CONFIG_SYS_CMD` | `n` | Only compiled with explicit `=y` (including ESP-IDF path) |
-| `CONFIG_USB` | `n` | USB Device subsystem; `USB_TINYUSB` defaults to `y` when enabled |
-| `CONFIG_USB_CDC` / `USB_HID` / `USB_NET` / `USB_MSC` / `USB_VENDOR` | `n` | Opt-in; enabling CDC/HID no longer pulls ECM/RNDIS or NIC nodes |
-| `CONFIG_LWIP` | `n` | lwIP master switch |
-| `LWIP_NETCONN` / `LWIP_SOCKET` | `n` | Socket/Netconn APIs off by default |
-| `LWIP_DHCP` / `LWIP_DNS` / `IP_FRAG` / `IP_REASSEMBLY` / `LWIP_NETIF_*_CALLBACK` | `n` | Optional features off; only TCP/UDP/ARP/IPv4/ICMP/checksums stay on with `LWIP=y` |
-| `LWIP_ALTCP*` / `NET_HTTP_USE_COREHTTP` / `NET_MQTTS_USE_COREMQTT` | `n` | Extended net modules (TLS/HTTP/HTTPS/MQTTS/Broker) off, all inside `if LWIP` in `Kconfig.mini_tree` |
-| `CONFIG_OS_MUTEX_POOL_SIZE` / `CONFIG_OS_SEM_POOL_SIZE` | `0` | Pool emitted only when non-zero; `LWIP && !SYS` (NO_SYS=0) defaults to `8` / `4` |
-| Device runtime locks `device_lock_storage` | DTS-driven | Only nodes that are enabled, non-`direct` and bound to a real driver get a slot (`BOARD_DEV_LOCK_COUNT`); created on driver probe success via `device_lock_bind()` |
-| `CONFIG_BUILD_DISASM` | `y` | Post-build disassembly |
+| **Debug (`-O0`)** | `-O0 -g3` | Full debug info, no optimization; debugging only |
+| **`-O2`** | `-O2 -g` | Normal optimization, symbols kept for troubleshooting |
+| **Release (`-O3`)** | `-O3 -DNDEBUG` | Release build, assertions/debug info off, speed first |
+| `-Os` (baseline) | `-Os -g` | Size-first, listed as a comparison baseline |
 
-### 2.1 Lock/Semaphore Static Storage Size (per backend object size)
-
-| Backend | `MINI_MUTEX_STORAGE_SIZE` | `MINI_SEM_STORAGE_SIZE` | Measured object size |
-| :--- | :---: | :---: | :--- |
-| bare (single core) | 12 B | 16 B (no sem) | `mini_mutex` 12 B (16 B when `CPU_CORES>1`) |
-| mini-os | 64 B | 48 B | `mini_mutex` 64 B / `mini_sem` 48 B |
-| RT-Thread | 56 B | 44 B | `mini_mutex` 56 B / `mini_sem` 44 B |
-| FreeRTOS | 80 B | 76 B | `mini_mutex` 80 B / `mini_sem` 76 B (`StaticSemaphore_t` = 72 B on IDF and vanilla) |
-
-> Every backend has `_Static_assert(sizeof(...) <= MINI_*_STORAGE_SIZE)`. If a FreeRTOS config enables queue sets / trace facility that grows `StaticSemaphore_t`, override the sizes with `-D`.
+> **Finding 1**: `RAM (data+bss)` is **almost independent** of optimization level — the largest difference across all four stages is 28 B (alignment noise). Static pool/buffer sizes are set by macros and the device tree; the optimizer does not change them.
+>
+> **Finding 2**: `Flash (text)` **strongly depends** on optimization level, and `-O3` is *not* smaller than `-O2` — aggressive inlining/unrolling grows code. For memory-constrained MCUs prefer `-Os`.
 
 ---
 
-## 3. Struct Layout Optimizations (Applied)
+## 2. Four Stage Definitions
 
-Rules: **large aligned arrays first / scalars fill alignment gaps / drop meaningless forced cache-line alignment**.
-
-| Struct | Before | After | Saved | Notes |
-| :--- | ---: | ---: | ---: | :--- |
-| `struct fifo_spsc` | 192 B | **12 B** | 180 B/handle | 32/64-byte forced alignment on `buf`/`w_ptr`/`r_ptr` left 100+ B holes; now natural alignment |
-| `struct fifo_uni_spsc` | 192 B | **16 B** | 176 B/handle | Same (UART RX, TCP/TLS FIFOs, USB NIC queues) |
-| `struct double_buffer_spsc` / `dual_buffer_spsc` | 192 / 320 B | 16 / 24 B (32-bit) | ~176 / ~296 B | Same forced-alignment holes |
-| `struct hal_uart_bus_host` | 2496 B | **2252 B** | 244 B/instance | Removed FIFO holes + 64 B struct tail alignment; `rx_buf[2048]` remains (`-DHAL_UART_RX_RING_SIZE=` to shrink) |
-| `struct uart_bus_host` | 2560 B | **2272 B** | 288 B/instance | Bus container wrapping the above |
-| `struct hal_adc_private_cfg` | 1792 B | **1568 B** | 224 B/instance | Moved `bool` out of the lead slot, eliminating 31 B head hole + FIFO holes |
-| `struct vfs_dac_priv` | 1536 B | **1248 B** | 288 B/instance | Scalars moved before 32 B-aligned DMA array to remove tail padding + FIFO holes |
-| `struct vfs_usb_client` (FreeRTOS) | 460 B | **384 B** | 76 B/client | 4 embedded lock/sem buffers 96→80/76 B + field hole packing |
-| `device_lock_storage` (21 slots) | 336 / 1344 / 1344 / 2016 B | **252 / 1344 / 1176 / 1680 B** | 84 / 0 / 168 / 336 B | Follows `MINI_*_STORAGE_SIZE` (bare / mini-os / RT-Thread / FreeRTOS) |
-| `struct event_bus` (when enabled) | 708 B | **~652 B** | ~56 B | 3 embedded lock/sem storages shrink |
-| `struct wq_ctrl` (when enabled) | 208 B | **188 B** | 20 B | Embedded `sem_storage` shrinks |
-| bare `struct mini_queue` | 2304 B | **2080 B** | 224 B/queue | `buf[2048]` first, FIFO handle last; pool alignment 64→32 |
-
-> `BUFF_SPSC_CACHE_ALIGN` defaults to `0`; multi-core platforms needing `w_ptr`/`r_ptr` on separate cache lines can compile with `-DBUFF_SPSC_CACHE_ALIGN=64` to restore the 192 B layout.
-> `struct device` (44 B) has a 3-byte mid-struct hole but size stays a multiple of 4; total size cannot shrink and is left unchanged.
+| Stage | Configuration | Device tree | Optional modules enabled |
+| :--- | :--- | :--- | :--- |
+| **S1 Minimal** | `bare` + `xtask` cooperative scheduler + `SYSTEM` + mini-log (template `bare.config`, 17 `CONFIG_*` macros) | No devices (`DEV_ID_COUNT=1` root only, 0 lock slots) | None |
+| **S2 Basic** | Same as S1 (identical config) | 6 nodes / 5 lock slots: GPIO×2, UART + UART client, TIM | None |
+| **S3 Normal** | `FreeRTOS` + `SYSTEM` + mini-log (with flash sink) + EventBus + bottom-half work queue + USB Device (virtual HAL: HID, CDC×2, NET), 50 `CONFIG_*` macros | 22 nodes / 21 lock slots: GPIO, UART, SPI, I2C, ADC, CAN, DAC, TIM, IWDG, RTC, ETH, USB and clients | USB, EventBus, BH (no lwIP) |
+| **S4 Large** | S3 + `lwIP` (NO_SYS=0, TCP/UDP/IPv4/ARP/ICMP, `MEM_SIZE=32768`, `PBUF_POOL_SIZE=16×592`), 112 `CONFIG_*` macros | Same as S3 (22 nodes / 21 lock slots) | S3 + lwIP + `mutex_pool`/`sem_pool` |
 
 ---
 
-## 4. Why Test Firmware BSS Still Looks Large
+## 3. Optimization-Level Measurement Matrix
 
-**Test firmware is not the library default footprint.** `test/board/config/*.config` explicitly enables USB, EventBus, bottom-half and lwIP to cover all 9 backends and cases, and includes large test-fixture buffers. Most of `test/build/fw-*` BSS is test harness and static heaps.
+### 3.1 Flash (text + data)
 
-FreeRTOS test firmware (latest full build, before struct layout optimization), `bss+data = 86,232 B`:
+| Stage | `-O0 -g3` | `-O2 -g` | `Release -O3` | `-Os -g` (baseline) | O0/Os ratio |
+| :--- | ---: | ---: | ---: | ---: | ---: |
+| S1 Minimal | 29,208 B | 19,672 B | 20,248 B | **17,284 B** | 1.69× |
+| S2 Basic | 56,664 B | 35,440 B | 36,192 B | **31,372 B** | 1.81× |
+| S3 Normal | 163,184 B | 97,980 B | 105,164 B | **87,156 B** | 1.87× |
+| S4 Large | 243,476 B | 150,572 B | 168,404 B | **131,128 B** | 1.86× |
 
-| Part | Size | Share | Examples |
-| :--- | ---: | ---: | :--- |
-| FreeRTOS static heap | 32,768 B | 38.0% | `ucHeap` |
-| Test fixtures / case statics | 36,694 B | 42.6% | `tx_bufs`/`rx_bufs` 6 KB each, 4× ~2.5 KB UART hosts, `g_net_rx_frame`, ... |
-| Core library + drivers | 5,174 B | 6.0% | `device_lock_storage`, `client_items`, `adc_dma_pool`, `dac_priv_pool`, `bus`, `s_wq` |
-| libc / other | 11,596 B | 13.4% | newlib static state |
+- `-O0` uses ~**80% more Flash** than `-Os` on average; `-O2` uses **12–15% more**; `-O3` Release uses **7–28% more than `-O2`** (most visible in S4).
+- If Flash is tight, prefer `-Os`; if speed matters and Flash allows, use `-O2`/`-O3` and budget per the table above.
 
-`net-mini_os` test firmware (103,697 B) has the same shape: `ram_heap` 32,787 B (31.7%) + `PBUF_POOL` 9,731 B (11.6%, test config `MEM_SIZE=32768` / `PBUF_POOL_SIZE=16`) + test harness 36 KB (34.8%).
+### 3.2 RAM (data + bss)
 
-**Real project static RAM (template bare config):**
+| Stage | `-O0 -g3` | `-O2 -g` | `Release -O3` | `-Os -g` (baseline) | Max spread |
+| :--- | ---: | ---: | ---: | ---: | ---: |
+| S1 Minimal | 1,508 B | 1,496 B | 1,496 B | 1,492 B | 16 B |
+| S2 Basic | 3,352 B | 3,356 B | 3,356 B | 3,344 B | 12 B |
+| S3 Normal | 62,260 B | 62,248 B | 62,248 B | 62,232 B | 28 B |
+| S4 Large | 108,584 B | 108,572 B | 108,572 B | 108,556 B | 28 B |
 
-1. `porting/template/board/config/bare.config` generates only **17** `CONFIG_*` macros — no lwIP/USB/EventBus/BH/lock pools/net extensions.
-2. Unreferenced drivers/VFS are dropped by `--gc-sections`; device locks are created only after probe success.
-3. Remaining fixed cost: `device` table (~44 B × nodes), `device_lock_storage` (~12–80 B × lock slots), a few system/log statics.
-4. Driver pools scale with **DTS node counts** (`*_VFS_*_COUNT`); the 22-node test board enables every pool, production boards shrink automatically.
-5. Two large buffer classes to watch:
-   - `hal_uart_bus_host.rx_buf[HAL_UART_RX_RING_SIZE]` defaults to **2048 B per UART host**; override with `-DHAL_UART_RX_RING_SIZE=512` etc.
-   - RTOS static heaps (`ucHeap` / `rtt_heap`, defaults 8 KB / 32 KB) — shrink them first if unused.
-6. lwIP builds: `MEM_SIZE` (16 KB) and `PBUF_POOL_SIZE × PBUF_POOL_BUFSIZE` (16×592 B) dominate RAM; tune them and keep optional protocols/APIs off.
+> Differences come from a few constants/alignment positions and are negligible. **Only one RAM figure is needed for budgeting** (the tables below use the `-Os -g` baseline).
+
+### 3.3 ELF File Size (host file only, not flashed)
+
+| Stage | `-O0 -g3` | `-O2 -g` | `-Os -g` | Release (no `-g`) |
+| :--- | ---: | ---: | ---: | ---: |
+| S3 Normal | 1,077,628 B | 1,118,120 B | 1,039,672 B | **324,500 B** |
+| S4 Large | 1,484,608 B | 1,579,344 B | 1,414,912 B | **446,000 B** |
+
+> Removing `-g` shrinks the ELF by 60–70%, but **does not change target Flash/RAM** (debug sections are not flashed). Release builds drop `-g` only to shrink the image file and avoid leaking debug info.
 
 ---
 
-## 5. Quick Checklist
+## 4. Overview (`-Os -g` baseline)
 
-- `arm-none-eabi-size -A fw.elf` for totals; `arm-none-eabi-nm -S --size-sort fw.elf` for the biggest symbols;
-- `pahole -H 1 fw.elf` on a `-g` build to find struct holes;
-- Verify `.config` has no stale `CONFIG_EVENT_BUS=y` / `BH_WORK_QUEUE=y` / `USB_NET=y` / `LWIP_NETCONN=y`;
-- If a new Kconfig default does not seem to apply, check whether the old `.config` still pins it with an explicit `=y` line.
+| Stage | Flash (text+data) | RAM (data+bss) | Architecture-internal | Project-external mandatory | Align/residual |
+| :--- | ---: | ---: | ---: | ---: | ---: |
+| S1 Minimal | 17,284 B | **1,492 B** | **1,046 B (70.1%)** | 430 B (28.8%) | 16 B |
+| S2 Basic | 31,372 B | **3,344 B** | **2,882 B (86.2%)** | 430 B (12.9%) | 32 B |
+| S3 Normal | 87,156 B | **62,232 B** | **12,599 B (20.2%)** | 49,512 B (79.6%) | 121 B |
+| S4 Large | 131,128 B | **108,556 B** | **13,539 B (12.5%)** | 94,869 B (87.4%) | 148 B |
+
+> **Takeaway**: in minimal/basic builds RAM is nearly all architecture-internal (mini-log and scheduler dominate); once RTOS/lwIP enter, external-mandatory footprints (RTOS heap, board DMA buffers, lwIP pools) dominate. In S4 mini-tree itself is only 12.5% (~13.2 KiB); the remaining 87.4% must be budgeted outside the library.
+
+---
+
+## 5. Per-Stage Breakdown (`-Os -g`)
+
+### 5.1 S1 Minimal — RAM 1,492 B
+
+| Item | Category | Size | Notes |
+| :--- | :--- | ---: | :--- |
+| `ring_buf` | Architecture-internal | 512 B | mini-log output ring (`MINI_LOG_RING_SIZE`) |
+| Fault dump area `.severe_fault_log` | Architecture-internal | 176 B | mini-log Cortex-M exception snapshot (NOLOAD) |
+| `scheduler` (xtask) | Architecture-internal | 272 B | bare cooperative scheduler task table/state |
+| `devices` | Architecture-internal | 44 B | Device table (1 root node) |
+| Other small objects | Architecture-internal | ~42 B | `coop_priv`, `ring`, `mini_log_*` state, etc. |
+| newlib-nano static state | External-mandatory | 422 B | `__sf` 312, `_impure_data` 76, `__sglue` 12, etc. |
+| Board startup | External-mandatory | 4 B | `board.c` glue |
+| Alignment/residual | — | 16 B | Linker padding |
+
+### 5.2 S2 Basic (bare + GPIO/UART/TIM) — RAM 3,344 B
+
+| Item | Category | Size | Notes |
+| :--- | :--- | ---: | :--- |
+| `uart_hosts` | Architecture-internal | 736 B | UART bus host pool (1 host, includes 512 B RX ring) |
+| `ring_buf` + fault dump | Architecture-internal | 688 B | mini-log output ring 512 + fault dump 176 |
+| `tim_priv_pool` | Architecture-internal | 480 B | TIM VFS private pool (1 node) |
+| `devices` | Architecture-internal | 264 B | 6 nodes × 44 B |
+| `gpio_priv_pool` | Architecture-internal | 176 B | GPIO 2 nodes |
+| `device_lock_storage` | Architecture-internal | 60 B | 5 lock slots × 12 B (bare mutex) |
+| Other VFS/bus pools & controls | Architecture-internal | ~292 B | `uart_vfs_pool`/client/host pools, slot controls, `ring` |
+| `scheduler` (xtask) | Architecture-internal | 272 B | Task table/state |
+| newlib-nano static state | External-mandatory | 422 B | Same as S1 |
+| Board startup | External-mandatory | 4 B | — |
+| Alignment/residual | — | 32 B | — |
+
+> S1 → S2: five peripheral nodes add ~1.8 KB of architecture-internal RAM (mostly the UART host RX ring and driver/VFS pools); external cost is almost unchanged.
+
+### 5.3 S3 Normal (FreeRTOS + full peripherals + USB/EventBus/BH) — RAM 62,232 B
+
+**External-mandatory 49,512 B (79.6%)**
+
+| Item | Category | Size | Notes |
+| :--- | :--- | ---: | :--- |
+| FreeRTOS static heap `ucHeap` | External-mandatory | 32,768 B | `CONFIG_FREERTOS_HEAP_SIZE`; source for tasks/queues/locks |
+| FreeRTOS kernel tables & idle task | External-mandatory | ~840 B | `pxReadyTasksLists` 640, `idle_stack` 512, `idle_tcb` 88, etc. |
+| ETH `tx_bufs` / `rx_bufs` | External-mandatory | 12,288 B | Board `hal_eth_stm32h7.c` DMA descriptor buffers: 6×1024 B × 2 |
+| Virtual USB HAL buffers | External-mandatory | ~3,190 B | `hal_usb_virtual.c`: `g_net_rx_frame` 1,536, `g_cdc_rx` 1,024, `g_hid_rx` 256, `g_cbs` 192, etc. |
+| newlib-nano static state | External-mandatory | 422 B | `__sf` 312, `_impure_data` 76, etc. |
+
+**Architecture-internal 12,599 B (20.2%)**
+
+| Item | Size | Notes |
+| :--- | ---: | :--- |
+| `device_lock_storage` | 1,596 B | 21 slots × 76 B (FreeRTOS recursive mutex static objects; redundant handle removed) |
+| `client_items` | 1,504 B | USB VFS client pool (CDC×2, HID, ECM) |
+| `devices` | 968 B | 22 nodes × 44 B |
+| mini-log related (`ring_buf`/`ring_flash_buf`/`flash_frame_buf`/`flash_line_buf`/fault dump) | ~1,466 B | Console ring 512 + flash ring 512 + single-frame staging 138 + line buffer 128 + fault area 176 |
+| `uart_hosts` | 736 B | 1 UART host (includes 512 B RX ring) |
+| EventBus `bus` | 648 B | Subscription table/queue/embedded lock (off by default; enabled in this stage) |
+| ADC pools `adc_priv_pool` + `adc_dma_pool` | 992 B | 576 B private object + 416 B DMA buffer per ADC node (`DMA_BUFFER_SIZE` now defaults to 64) |
+| `tim_priv_pool` / `dac_priv_pool` | 480 / 480 B | TIM 1 node, DAC 1 node |
+| SPI pools `spi_hosts` + `spi_clients` + bridge | ~504 B | 1 host + 1 client + async bridge |
+| I2C pools `i2c_hosts` + `i2c_clients` | ~404 B | 1 host + 1 client |
+| `gpio_priv_pool` / `can_hosts` / `can_priv_pool` / `iwdg_priv` | 540 B | Driver private pools |
+| Work queue `s_wq` (BH) | 188 B | Bottom-half work queue (off by default; enabled in this stage) |
+| Other pool controls / small objects | ~2,075 B | `*_pool_ctrl`, `ctrl_items`, `client_pool`, USB small buffers, system state, etc. |
+
+### 5.4 S4 Large (S3 + lwIP) — RAM 108,556 B
+
+**External-mandatory 94,869 B (87.4%)**
+
+| Item | Category | Size | Notes |
+| :--- | :--- | ---: | :--- |
+| lwIP `ram_heap` | External-mandatory | 32,787 B | `CONFIG_MEM_SIZE=32768` heap |
+| lwIP `memp_memory_*` pools | External-mandatory | ~12,022 B | `PBUF_POOL` 9,731 (16×592), `TCP_PCB` 783, `TCP_SEG` 323, `PBUF`/`TCPIP_MSG_*` 259 each, `SYS_TIMEOUT` 163, `UDP_PCB` 131, `TCP_PCB_LISTEN` 115 |
+| lwIP other statics (ARP table, netif) | External-mandatory | ~548 B | `arp_table` 240, `loop_netif` 60, etc. |
+| FreeRTOS heap + kernel tables | External-mandatory | 33,608 B | Same as S3 |
+| Board ETH DMA + virtual USB HAL buffers | External-mandatory | 15,478 B | Same as S3 |
+| newlib-nano static state | External-mandatory | 422 B | Same as S3 |
+
+**Architecture-internal 13,539 B (12.5%)**
+
+- The 12,599 B from S3;
+- Plus lwIP adaptation lock pools: `mutex_pool` 640 B (8 slots), `sem_pool` 304 B (4 slots) + controls, about **940 B** (`CONFIG_OS_MUTEX_POOL_SIZE=8` / `OS_SEM_POOL_SIZE=4`, default only under `LWIP && !SYS`).
+
+---
+
+## 6. Internal vs External: Inventory and Trimming Guide
+
+### 6.1 Architecture-internal (tunable / trimmable)
+
+| Item | Default / measured | How to adjust |
+| :--- | :--- | :--- |
+| Device table `devices` | 44 B × node count | `status = "disabled"` removes the node at dtc-lite generation time (ID/table entry disappear) |
+| Device locks `device_lock_storage` | Per backend: bare 12 B / mini-os 64 B / RT-Thread 56 B / FreeRTOS 76 B × lock slots; only `okay`, non-`direct`, driver-bound nodes get slots | Disable nodes / remove drivers; FreeRTOS lock's redundant handle field removed |
+| Peripheral VFS/bus pools | Scale with `DTC_GEN_COUNT_*`; UART host 736 B (512 B RX ring), ADC ~992 B/node, DAC 480 B/node, USB VFS client ~376 B/client | Keep only used DTS nodes; shrink large buffers with `-D` (`DMA_BUFFER_SIZE`/`DAC_DMA_BUFFER_SIZE` now default 64, `HAL_UART_RX_RING_SIZE` default 512) |
+| mini-log | Console ring 512 + fault area 176 + flash sink ~778 (ring 512 + frame 138 + line 128 + header) | Disable flash sink (~0.6 KB); tune `MINI_LOG_RING_SIZE` / `MINI_LOG_FLASH_RING_SIZE`; CRC bitwise by default (saves 1 KB table) |
+| EventBus / bottom half | S3: `bus` 648 + `s_wq` 188, ~0.8 KB | Off by default for new projects (ESP-IDF path also only compiles with explicit `=y`) |
+| Lock/semaphore pools | Non-network RTOS default 0 (block omitted); only `LWIP && !SYS` defaults to 8/4 (+940 B measured) | Set `OS_MUTEX_POOL_SIZE` / `OS_SEM_POOL_SIZE` to 0 or match tcp_client count |
+| Driver static buffers | ST7789 fill block 512 B/panel (only `CLEAR`/`FILL_RECT`, not a ring buffer); `mini_slot_t` drops ESP-only mutex storage on non-ESP platforms | `ST7789_BLOCK_BUF_SIZE`, etc. |
+| Bare scheduler xtask | `scheduler` 272 B | `XTASK_*` options |
+
+### 6.2 Project-external mandatory (budget outside the library)
+
+| Item | Notes / measured reference in this repo |
+| :--- | :--- |
+| RTOS kernel | FreeRTOS static heap 32 KB (`FREERTOS_HEAP_SIZE`) + kernel tables/idle stack ~0.8 KB; RT-Thread heap default 8 KB; task stacks/queues/semaphores come from heap/static pools |
+| lwIP | `MEM_SIZE` default 16 KB (32 KB in this test), `PBUF_POOL_SIZE×PBUF_POOL_BUFSIZE` (16×592=9.7 KB), `MEMP_NUM_*`, TCP windows/buffers; S4 totals ~45 KB static RAM |
+| Board HAL / peripheral DMA | This repo's test board: ETH `tx_bufs`/`rx_bufs` 12 KB, virtual USB HAL ~3.2 KB; size board buffers from its own DTS node counts and `-D` macros |
+| Toolchain libc | newlib-nano `__sf`/`_impure_data` etc. ~422 B (fixed presence with stdio/printf) |
+| Linker padding | Section alignment/fill, usually <0.2% |
+
+---
+
+## 7. Quick Inspection Commands
+
+```sh
+# Section totals (Flash = text+data, RAM = data+bss)
+arm-none-eabi-size -A fw.elf
+# Largest static RAM symbols
+arm-none-eabi-nm -S --size-sort fw.elf | tail -40
+# Link with a map to attribute symbols to objects
+#   add -Wl,-Map=fw.map
+# Struct holes (build with -g)
+pahole -H 1 fw.elf
+# When comparing optimization levels, compare text/data/bss only — not ELF file size
+```
+
+> Kconfig defaults are not "everything on": `EVENT_BUS` / `BH_WORK_QUEUE` / `USB` default off and compile only with explicit `CONFIG_*=y`; optional lwIP protocols (DHCP/DNS/Netconn/Socket/fragmentation/callbacks) default off; `OS_MUTEX_POOL_SIZE` / `OS_SEM_POOL_SIZE` default 0 outside network RTOS builds. Check `.config` for pinned old `=y` lines before judging footprint.

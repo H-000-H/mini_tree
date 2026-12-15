@@ -62,7 +62,7 @@
 /* -------------------------------------------------------------------------- */
 /* DMA 采样缓冲元素数; 默认 256, 音频/波形捕获可加大 */
 #ifndef DMA_BUFFER_SIZE
-#define DMA_BUFFER_SIZE 256
+#define DMA_BUFFER_SIZE 64
 #endif
 
 #endif /* BOARD_DEFINE_ADC_H */

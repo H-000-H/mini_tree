@@ -109,7 +109,7 @@ python3 tools/dts/dtc-lite.py board/dts/board.dts <build>/generated <driver_dirs
 
 ### 4.2 Product-driver node template
 
-One `board/dtsi/drivers/<chip>.dtsi` per product driver, attached to a bus via `&i2c0 { }`, **all numbers 0-placeholder + `status = "disabled"`**, then enabled at board level. Pool size auto = `DTC_GEN_COUNT_<COMPAT_UPPER>` (node count, default 1).
+One `board/dtsi/drivers/<chip>.dtsi` per product driver, attached to a bus via `&i2c0 { }`, **all numbers 0-placeholder + `status = "disabled"`**, then enabled at board level. Pool size auto = `DTC_GEN_COUNT_<COMPAT_UPPER>` (enabled node count; explicit `0` is emitted when all nodes are disabled, overriding the board default of 1).
 
 ```dts
 // board/dtsi/drivers/bmp280.dtsi (existing repo template)
@@ -125,7 +125,7 @@ bmp280: bmp280@0 {
 ### 4.3 `status` convention
 
 - `status = "okay"`: device participates in compilation and probing.
-- `status = "disabled"`: dtc-lite still parses the node (generates ID / slot), but it does **not** enter the probe table and the driver is never invoked.
+- `status = "disabled"` (also `reserved` / `fail*`, inherited down the parent chain): dtc-lite **trims the node and its subtree at generation time** — omitted from `DEV_ID_*` / `DEV_ID_COUNT`, device tables, probe table, lock slots and `DTC_GEN_COUNT_*` (explicit `0` overrides the board default of 1); its driver source is excluded from `dt_used_drivers.txt`.
 - The board turns it on and fills real values via `&label { status = "okay"; ...override... };`.
 
 > **⚠ Override requires the `label` to be declared in some dtsi first (`label: node@x { }`).** If the `&label` reference points to a label that does not exist, dtc-lite does **not** error — it auto-*phantoms* an orphan node at `/soc/<label>` and attaches the `status`/overridden properties to it, leaving the real target node untouched. As a result the real node stays `disabled` and its properties (e.g. `clock-frequency`) are never overridden. Real case: `board.dts` uses `&cpu0`, but `cpu.dtsi` declares `cpu@0` with no `cpu0:` label, so `/cpus/cpu@0` stayed `disabled` while `status="okay"` and `clock-frequency=<72MHz>` went to a phantom node. Fix: label the node `cpu0: cpu@0 { ... }` so the reference hits.

@@ -56,8 +56,12 @@ add_subdirectory(app)
 add_executable(mini_tree_test
     main/main.cc
     "${MT_ROOT}/mini-log/port/debug-screen-err-log-cortex-m.S")
-set_source_files_properties("${MT_ROOT}/mini-log/port/debug-screen-err-log-cortex-m.S"
-    PROPERTIES COMPILE_DEFINITIONS MINI_LOG_USE_FPU)
+# 故障转储的 FPU 现场保存只在有硬件 FPU 的平台打开, 由库的 usage.cmake
+# 按 Kconfig 平台推导导出, 不再无条件写死 (否则 CM3/CM0 编出非法 VFP 指令).
+if(MINI_TREE_HAS_FPU)
+    set_source_files_properties("${MT_ROOT}/mini-log/port/debug-screen-err-log-cortex-m.S"
+        PROPERTIES COMPILE_DEFINITIONS MINI_LOG_USE_FPU)
+endif()
 
 target_include_directories(mini_tree_test PRIVATE
     "${CMAKE_CURRENT_LIST_DIR}/main"

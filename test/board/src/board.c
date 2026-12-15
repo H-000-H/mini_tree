@@ -35,7 +35,6 @@ void *__dso_handle = (void *)0;
 #define USART_ISR_TXE (1u << 7)
 
 /* --- Cortex-M7 系统控制块 --- */
-#define SCB_CPACR 0xE000ED88u
 
 extern int	main(void);
 extern uint32_t _estack, _sidata, _sdata, _edata, _sbss, _ebss;
@@ -76,12 +75,6 @@ void board_uart_init(void)
 
 	/* 让 mini-log 的故障处理汇编能把现场打到串口 */
 	mini_log_set_putc(board_putc);
-}
-
-void board_fpu_init(void)
-{
-	mini_reg_set_bits(SCB_CPACR, 0xFu << 20);
-	__asm volatile("dsb\n isb" ::: "memory");
 }
 
 /* --- newlib 系统调用桩 (与内核堆物理隔离) --- */
@@ -188,12 +181,25 @@ void Reset_Handler(void)
 
 	__asm volatile("mov sp, %0" ::"r"(&_estack));
 
+#if defined(__ARM_FP)
+	/* 复位早期使能 FPU(CPACR CP10/CP11 full access), 必须在任何 FP 指令之前.
+	 * 用汇编就地做, 不放独立 C 函数: 函数调用点可能已被编译器插入 FP 指令.
+	 * 无 FPU 平台(__ARM_FP 未定义)整段不编入. */
+	__asm volatile(
+		"ldr r0, =0xE000ED88\n"
+		"ldr r1, [r0]\n"
+		"orr r1, r1, #(0xF << 20)\n"
+		"str r1, [r0]\n"
+		"dsb\n"
+		"isb\n"
+		:::"r0", "r1", "memory");
+#endif
+
 	while (dst < &_edata)
 		*dst++ = *src++;
 	for (dst = &_sbss; dst < &_ebss; ++dst)
 		*dst = 0u;
 
-	board_fpu_init();
 	board_uart_init();
 	__libc_init_array();
 

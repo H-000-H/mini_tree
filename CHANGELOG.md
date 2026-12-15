@@ -1,5 +1,37 @@
 ## [Unreleased] / 未发布
 
+### 修复故障转储汇编在无 FPU 平台 (Cortex-M3/M0) 编译失败
+
+- **根因**：`test/CMakeLists.txt` 无条件给 `debug-screen-err-log-cortex-m.S` 定义 `MINI_LOG_USE_FPU`，板级工程照抄后 CM3/CM0 上编出 `vldmia/vstmia {s0-s15}` 等 VFP 指令汇编错误。
+- **双重守门**：汇编 3 处条件改为 `#if defined(MINI_LOG_USE_FPU) && defined(__ARM_FP)`——即使宏被误定义，编译器目标无 FPU 时（`__ARM_FP` 未定义）自动走 84 B 基础帧分支，不编 VFP 指令；有 FPU 平台保持 172 B + S0-S15/FPSCR 现场。
+- **单点真相**：根 `CMakeLists.txt` 由 Kconfig 平台（`CM4F`/`CM7`）推导 `MINI_TREE_HAS_FPU` 并通过 `mini_tree-usage.cmake` 导出；`test/CMakeLists.txt` 改为按该变量条件定义宏，不再写死。
+- **FPU 使能归位**：删除板级 `board_fpu_init()`（`board.c/.h`），改为在 `Reset_Handler` 复位早期用内联汇编使能 CPACR CP10/CP11，并由 `__ARM_FP` 守门——M7/M4F 在任何 FP 指令前完成使能，M3/M0 整段不编入。
+- **验证**：CM3 即便强定义 `MINI_LOG_USE_FPU` 也只生成 84 B `fault_log`、反汇编无 VFP 指令，F103C8T6 固件无需桩即可链接（`HARD_FAULT_Handler`/`mini_log_putc_hook` 完整）；CM7 仍为 172 B + VFP 指令，bare 全量 931 pass / 0 fail。
+
+### 重写内存占用文档：四阶段 × 编译优化等级实测（最小/基础/正常/大项目）
+
+- 删除旧版 `docs/{cn,en}/memory_footprint.md` 后整篇重写：数据全部来自本仓自建的独立最小应用（无测试夹具、无外部工程），STM32H743 / arm-none-eabi-gcc 16.2.0 / newlib-nano / `--gc-sections`，借助 `-Wl,-Map` 按对象来源拆分占用，并新增 **编译优化等级矩阵**（`-O0 -g3` / `-O2 -g` / `Release -O3 -DNDEBUG` / `-Os -g` 基线），每档每阶段清构建重建。
+- **实测结论**：`RAM (data+bss)` 与优化等级几乎无关（四阶段档间最大差 28 B，仅对齐噪声）；`Flash (text+data)` 强相关——`-O0` 比 `-Os` 多约 69–87%，`-O2` 多 12–15%，`-O3` Release 比 `-O2` 还多 7–28%（激进内联/展开）。ELF 文件去掉 `-g` 缩小 60–70%，但不影响目标 Flash/RAM。
+- 四阶段 RAM（`-Os` 基线，架构内部 / 工程外部必须）：最小 **1,492 B（1,046 / 430）**；基础 **3,344 B（2,882 / 430）**；正常项目 **62,232 B（12,599 / 49,512）**；大项目 **108,556 B（13,539 / 94,869）**。
+- 修复 `vfs/tim/vfs-tim.c`：恢复 `DRIVER_REGISTER_WEAK(vfs_tim_priv, "mt-tim", ...)` 无条件注册（dtc-lite 扫描驱动时看不到 Kconfig 派生的 `TIM_VFS_PRIV_COUNT`，条件包裹会让 `mt-tim` 节点生成失败）；计数为 0 时 probe 内部仍返回 `MINI_ERR_NOTSUPP`。
+
+### 大数组审计与默认尺寸收缩
+
+- **`mini-log` CRC 表**：`crc_config.h` 默认 `CRC_MODE` 由查表法改为逐位法，省 1024 B 静态 RAM（日志帧仅几十~几百字节）；高吞吐可 `-DCRC_MODE=1` 恢复。
+- **ST7789**：`ST7789_BLOCK_BUF_SIZE` 2048→512 B/屏（覆盖 1 行 RGB565 240×2=480 B，省 1.5 KB/屏）。
+- **TinyUSB USB 网卡**：`CONFIG_USB_NET_DEPTH` 默认 4→2（每槽 1 个 1.5 KB 满帧，收发两环总 RAM 约 12 KB→6 KB）；`hal_usb_tusb.c` 兜底同步为 2。
+- **UART RX 环**：`HAL_UART_RX_RING_SIZE` 默认 2048→1024 B/主机（约 89 ms @115200，`-D` 可调）。
+- **RT-Thread 堆**：`CONFIG_RTT_HEAP_SIZE` 默认 32768→8192 B（与 FreeRTOS 对齐，测试配置显式 32768 不变）。
+- **net 构建按 DTS 裁剪 ethif/usbethif**：`net/CMakeLists.txt` 读生成 `dt_config_gen.h`，`MT_ETH` / `MT_USB_CDC_ECM` 计数为 0（或无对应节点）时不编译 `ethif.c` / `usbethif.c`，避免无网口/无 USB 网卡构建白占各 ~3 KB scratch + 代码。
+- 回归：bare 931/0、net-mini_os 911/0 通过（清构建重建）；bare 测试固件 bss 47,144→41,000 B；库 bss 合计 17,348→15,288 B。
+
+### 修复 dtc-lite 生成期裁剪：DTS disabled 节点真正移除
+- 零计数安全：`vfs/tim/vfs-tim.c` 在 `TIM_VFS_PRIV_COUNT == 0` 时不再定义零长度池数组/池初始化与驱动注册，probe 直接返回 `MINI_ERR_NOTSUPP`，消除 bare+xtask 强制编入 vfs-tim 时的零长度数组告警。
+
+- **父链禁用继承**：`DTSCompiler.is_device_disabled()` 沿父链检查 `status`，禁用总线/父容器后整棵子树一并视为停用。
+- **disabled 节点从生成表裁剪**：`compile()` 保留 `all_devices` 用于计数/`cpu@0` 校验，但 `device_list` 仅保留 active 节点；`DEV_ID_*`、`DEV_ID_COUNT`、设备表、probe 表、锁槽位（`BOARD_DEV_LOCK_COUNT`）、`dt_used_drivers.txt` 都不再包含被禁用节点及其子树；chosen/alias 指向禁用节点时跳过生成并留注释。
+- **`DTC_GEN_COUNT_*` 显式输出 0**：所有 DTS 中出现过的 compatible 与驱动注册的 compatible 即便节点全禁用/未出现也输出 `0`，不再落回 `board_define_*.h` 的缺省 `1`，池容量真正归零；禁用 `uart1`+`adc0` 实测 `DEV_ID_COUNT` 22→19、`BOARD_DEV_LOCK_COUNT` 21→18、`vfs-uart.c`/`uart_bus.c` 退出编译集，`DTC_GEN_COUNT_MT_UART/MT_UART_CLIENT/MT_ADC` 均为 `0`。
+
 ### 结构体排布优化 + 内存占用文档重写
 
 - **SPSC FIFO 句柄去除强制 cache-line 对齐**：`algorithm/buffer/buffer.h` 中 `fifo_spsc` 192→12 B、`fifo_uni_spsc` 192→16 B、`double_buffer_spsc`/`dual_buffer_spsc` 约 192/320→16/24 B；`BUFF_SPSC_CACHE_ALIGN` 默认 0（自然对齐），多核伪共享场景可用 `-DBUFF_SPSC_CACHE_ALIGN=64` 恢复原布局。

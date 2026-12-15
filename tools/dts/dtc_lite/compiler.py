@@ -59,6 +59,7 @@ class DTSCompiler:
         self.alias_map: Dict[str, DtsNode] = {}
         self.chosen_map: Dict[str, DtsNode] = {}
         self.device_list: List[DtsNode] = []
+        self.all_devices: List[DtsNode] = []
         self.driver_map: Dict[str, Tuple[str, str, str]] = {}
         self._driver_strength: Dict[str, bool] = {}
         self.interrupt_controllers: Dict[str, Tuple[DtsNode, int]] = {}
@@ -86,14 +87,20 @@ class DTSCompiler:
 
     @staticmethod
     def is_device_disabled(dev: DtsNode) -> bool:
-        """按 Devicetree 规范判定节点是否处于非激活态 (disabled / reserved / fail*)."""
-        status_prop = dev.get_prop('status')
-        if not status_prop or not status_prop.strings:
-            return False
-        st = status_prop.strings[0].strip().lower()
-        if st in ('okay', 'ok', ''):
-            return False
-        return st in ('disabled', 'reserved') or st.startswith('fail')
+        """按 Devicetree 规范判定节点是否处于非激活态 (disabled / reserved / fail*).
+
+        同时沿父链继承: 任一祖先节点为 disabled/reserved/fail* 时, 整棵子树均视为禁用
+        (即使子节点未写 status 或显式写了 okay)，保证禁用总线/父容器后子设备一并裁剪。
+        """
+        node: Optional[DtsNode] = dev
+        while node is not None:
+            status_prop = node.get_prop('status')
+            if status_prop and status_prop.strings:
+                st = status_prop.strings[0].strip().lower()
+                if st in ('disabled', 'reserved') or st.startswith('fail'):
+                    return True
+            node = node.parent
+        return False
 
     def resolve_compatible(self, dev: DtsNode) -> str:
         """从多值 compatible 列表中按序匹配首个已注册驱动，无匹配时返回首项."""
@@ -607,6 +614,10 @@ class DTSCompiler:
         self._scan_interrupt_controllers()
         self.device_list = self.root.collect_all_devices()
         self._deduplicate_devices()
+        # 记录全量节点(含 disabled, 供 dt_config 生成显式 0 计数与 cpu@0 校验),
+        # 但只把 active 节点交给后续表/probe/topological 生成, 实现编译期裁剪。
+        self.all_devices = list(self.device_list)
+        self.device_list = [d for d in self.device_list if not self.is_device_disabled(d)]
         self._resolve_interrupts()
         self._scan_drivers()
         self._validate_compatibles()

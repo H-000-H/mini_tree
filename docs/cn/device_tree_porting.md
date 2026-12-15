@@ -109,7 +109,7 @@ python3 tools/dts/dtc-lite.py board/dts/board.dts <build>/generated <driver_dirs
 
 ### 4.2 产品驱动节点模板
 
-每个产品驱动一个 `board/dtsi/drivers/<chip>.dtsi`，用 `&i2c0 { }` 形式挂到总线，**所有数值 0 占位 + `status = "disabled"`**，板级再打开。池大小自动 = `DTC_GEN_COUNT_<COMPAT_UPPER>`（节点数，缺省 1）。
+每个产品驱动一个 `board/dtsi/drivers/<chip>.dtsi`，用 `&i2c0 { }` 形式挂到总线，**所有数值 0 占位 + `status = "disabled"`**，板级再打开。池大小自动 = `DTC_GEN_COUNT_<COMPAT_UPPER>`（启用节点数；无启用节点/节点被禁用时生成器显式输出 `0`，覆盖板级缺省 1）。
 
 ```dts
 // board/dtsi/drivers/bmp280.dtsi（本仓现有模板，照抄即可）
@@ -125,7 +125,7 @@ bmp280: bmp280@0 {
 ### 4.3 `status` 约定
 
 - `status = "okay"`：设备参与编译与 probe。
-- `status = "disabled"`：dtc-lite 仍解析节点（生成 ID / 占位），但**不进 probe 表**，驱动不会被调用。
+- `status = "disabled"`（含 `reserved` / `fail*`，且沿父链继承）：dtc-lite **在生成期直接裁剪**该节点及其子树——不进入 `DEV_ID_*` / `DEV_ID_COUNT`、设备表、probe 表、锁槽位、`DTC_GEN_COUNT_*`（显式输出 `0` 覆盖板级缺省值 1），对应驱动源码也不进入 `dt_used_drivers.txt` 编译集。
 - 板级通过 `&label { status = "okay"; ...覆盖属性... };` 打开并填真实值。
 
 > **⚠ 覆盖的前提：`label` 必须已在某个 dtsi 里声明过（`label: node@x { }`）**。若 `&label` 引用的标签不存在，dtc-lite **不会报错**，而是自动"虚空创生"一个 `/soc/<label>` 孤儿节点，把 `status` / 覆盖属性挂到它上面——真正的目标节点完全没被改动，导致 `DEV_ID_*` 仍是 `disabled`、属性（如 `clock-frequency`）也没覆盖进去。真实案例：`board.dts` 用 `&cpu0`，但 `cpu.dtsi` 里写的是 `cpu@0`（无 `cpu0:` 标签），结果 `/cpus/cpu@0` 保持 `disabled`，`status="okay"` 和 `clock-frequency=<72MHz>` 全部落到虚空节点。修复：给节点加标签 `cpu0: cpu@0 { ... }`，引用即命中。

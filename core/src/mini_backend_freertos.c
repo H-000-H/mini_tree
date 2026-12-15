@@ -52,12 +52,13 @@ MINI_STATIC_INLINE void mini_note_isr_yield(bool *px_yield_required, BaseType_t 
 /* 互斥锁 (内核互斥量, 带优先级继承)                                            */
 /* -------------------------------------------------------------------------- */
 typedef enum {
-	MINI_MUTEX_RECURSIVE = 0,
-	MINI_MUTEX_PLAIN     = 1,
+	MINI_MUTEX_NONE      = 0, /* 零初始化/已销毁 = 非法 */
+	MINI_MUTEX_RECURSIVE = 1,
+	MINI_MUTEX_PLAIN     = 2,
 } mini_mutex_type_t;
 
 struct mini_mutex {
-	SemaphoreHandle_t handle;
+	/* FreeRTOS 静态创建返回的句柄就是 &sem_buf 本身, 无需另存 handle (省 4B) */
 	StaticSemaphore_t sem_buf;
 	mini_mutex_type_t type;
 };
@@ -65,20 +66,33 @@ struct mini_mutex {
 _Static_assert(sizeof(struct mini_mutex) <= MINI_MUTEX_STORAGE_SIZE,
 	       "mini_backend_freertos: MINI_MUTEX_STORAGE_SIZE too small");
 
+MINI_STATIC_INLINE SemaphoreHandle_t mini_mutex_handle(struct mini_mutex *mutex)
+{
+	return (SemaphoreHandle_t)(void *)&mutex->sem_buf;
+}
+
+MINI_STATIC_INLINE bool mini_mutex_valid(const struct mini_mutex *mutex)
+{
+	return mutex && (mutex->type == MINI_MUTEX_RECURSIVE || mutex->type == MINI_MUTEX_PLAIN);
+}
+
 static mt_err_t mini_mutex_init(struct mini_mutex *mutex, mini_mutex_type_t type)
 {
 	if (!mutex)
 		return MINI_ERR_INVAL;
 
-	mutex->type = type;
+	SemaphoreHandle_t h = NULL;
 	if (type == MINI_MUTEX_RECURSIVE)
-		mutex->handle = xSemaphoreCreateRecursiveMutexStatic(&mutex->sem_buf);
+		h = xSemaphoreCreateRecursiveMutexStatic(&mutex->sem_buf);
 	else if (type == MINI_MUTEX_PLAIN)
-		mutex->handle = xSemaphoreCreateMutexStatic(&mutex->sem_buf);
+		h = xSemaphoreCreateMutexStatic(&mutex->sem_buf);
 	else
 		return MINI_ERR_INVAL;
+	if (!h)
+		return MINI_ERR_NOMEM;
 
-	return mutex->handle ? MINI_OK : MINI_ERR_NOMEM;
+	mutex->type = type;
+	return MINI_OK;
 }
 
 static mt_err_t mini_mutex_create_static_typed(mini_mutex_t **out, void *storage,
@@ -159,16 +173,16 @@ mt_err_t mini_mutex_lock(mini_mutex_t *mtx, uint32_t timeout_ms)
 		return MINI_ERR_INVAL;
 
 	struct mini_mutex *mutex = (struct mini_mutex *)mtx;
-	if (!mutex->handle)
+	if (!mini_mutex_valid(mutex))
 		return MINI_ERR_INVAL;
 	if (hal_is_in_isr())
 		return MINI_ERR_ISR;
 
 	TickType_t ticks = mini_timeout_to_ticks(timeout_ms);
+	SemaphoreHandle_t h = mini_mutex_handle(mutex);
 	if (mutex->type == MINI_MUTEX_RECURSIVE)
-		return xSemaphoreTakeRecursive(mutex->handle, ticks) == pdTRUE ? MINI_OK
-									       : MINI_ERR_TIMEOUT;
-	return xSemaphoreTake(mutex->handle, ticks) == pdTRUE ? MINI_OK : MINI_ERR_TIMEOUT;
+		return xSemaphoreTakeRecursive(h, ticks) == pdTRUE ? MINI_OK : MINI_ERR_TIMEOUT;
+	return xSemaphoreTake(h, ticks) == pdTRUE ? MINI_OK : MINI_ERR_TIMEOUT;
 }
 
 mt_err_t mini_mutex_unlock(mini_mutex_t *mtx)
@@ -177,14 +191,15 @@ mt_err_t mini_mutex_unlock(mini_mutex_t *mtx)
 		return MINI_ERR_INVAL;
 
 	struct mini_mutex *mutex = (struct mini_mutex *)mtx;
-	if (!mutex->handle)
+	if (!mini_mutex_valid(mutex))
 		return MINI_ERR_INVAL;
 	if (hal_is_in_isr())
 		return MINI_ERR_ISR; /* 中断中不允许释放 */
 
+	SemaphoreHandle_t h = mini_mutex_handle(mutex);
 	if (mutex->type == MINI_MUTEX_RECURSIVE)
-		return xSemaphoreGiveRecursive(mutex->handle) == pdTRUE ? MINI_OK : MINI_ERR_IO;
-	return xSemaphoreGive(mutex->handle) == pdTRUE ? MINI_OK : MINI_ERR_IO;
+		return xSemaphoreGiveRecursive(h) == pdTRUE ? MINI_OK : MINI_ERR_IO;
+	return xSemaphoreGive(h) == pdTRUE ? MINI_OK : MINI_ERR_IO;
 }
 
 void mini_mutex_destroy(mini_mutex_t *mtx)
@@ -192,13 +207,13 @@ void mini_mutex_destroy(mini_mutex_t *mtx)
 	if (!mtx || hal_is_in_isr())
 		return;
 
-	/* handle 为空视为非法输入, 不触碰其字段 */
+	/* type 为 NONE 视为非法输入, 不触碰其字段 */
 	struct mini_mutex *mutex = (struct mini_mutex *)mtx;
-	if (mutex->handle == NULL)
+	if (!mini_mutex_valid(mutex))
 		return;
 
-	vSemaphoreDelete(mutex->handle);
-	mutex->handle = NULL;
+	vSemaphoreDelete(mini_mutex_handle(mutex));
+	mutex->type = MINI_MUTEX_NONE;
 
 #if MINI_MUTEX_POOL_SIZE > 0
 	/* 仅池内对象归还槽位; 静态存储的对象不在池内 */

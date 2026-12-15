@@ -107,8 +107,12 @@ class CGenerator:
             count += 1
         return slots, count
 
+    def _active_node_ids(self) -> Set[int]:
+        return {id(d) for d in self.compiler.device_list}
+
     def _gen_board_nodes_h(self) -> None:
         devs = self.compiler.device_list
+        active_ids = self._active_node_ids()
         path = self.output_dir / 'board_nodes.h'
 
         lines: List[str] = [
@@ -133,12 +137,18 @@ class CGenerator:
         if self.compiler.chosen_map:
             lines.append('/* ===== chosen 设备 ===== */')
             for key, node in self.compiler.chosen_map.items():
+                if id(node) not in active_ids:
+                    lines.append(f'/* CHOSEN_{self._snake_name(key)}: target disabled, skipped */')
+                    continue
                 lines.append(f'#define CHOSEN_{self._snake_name(key)}    DEV_ID_{self._snake_name(node.name)}')
             lines.append('')
 
         if self.compiler.alias_map:
             lines.append('/* ===== alias 宏 ===== */')
             for key, node in self.compiler.alias_map.items():
+                if id(node) not in active_ids:
+                    lines.append(f'/* ALIAS_{self._snake_name(key)}: target disabled, skipped */')
+                    continue
                 lines.append(f'#define ALIAS_{self._snake_name(key)}      DEV_ID_{self._snake_name(node.name)}')
             lines.append('')
 
@@ -636,17 +646,24 @@ class CGenerator:
             '',
         ]
 
+        active_ids = self._active_node_ids()
         if self.compiler.chosen_map:
-            lines.extend(('/* ===== chosen 设备 ===== */', '#ifndef BOARD_CHOSEN_DEFINED', '#define BOARD_CHOSEN_DEFINED'))
-            for key, node in self.compiler.chosen_map.items():
-                lines.append(f'#define BOARD_CHOSEN_{self._snake_name(key)}   DEV_ID_{self._snake_name(node.name)}')
-            lines.extend(('#endif', ''))
+            active_chosen = [(k, n) for k, n in self.compiler.chosen_map.items()
+                             if id(n) in active_ids]
+            if active_chosen:
+                lines.extend(('/* ===== chosen 设备 ===== */', '#ifndef BOARD_CHOSEN_DEFINED', '#define BOARD_CHOSEN_DEFINED'))
+                for key, node in active_chosen:
+                    lines.append(f'#define BOARD_CHOSEN_{self._snake_name(key)}   DEV_ID_{self._snake_name(node.name)}')
+                lines.extend(('#endif', ''))
 
         if self.compiler.alias_map:
-            lines.append('/* ===== alias 引用 ===== */')
-            for key, node in self.compiler.alias_map.items():
-                lines.append(f'#define BOARD_ALIAS_{self._snake_name(key)}     DEV_ID_{self._snake_name(node.name)}')
-            lines.append('')
+            active_alias = [(k, n) for k, n in self.compiler.alias_map.items()
+                            if id(n) in active_ids]
+            if active_alias:
+                lines.append('/* ===== alias 引用 ===== */')
+                for key, node in active_alias:
+                    lines.append(f'#define BOARD_ALIAS_{self._snake_name(key)}     DEV_ID_{self._snake_name(node.name)}')
+                lines.append('')
 
         lines.extend(('#endif /* BOARD_HANDLES_H */', ''))
         self._write_if_changed(path, '\n'.join(lines))
@@ -655,13 +672,20 @@ class CGenerator:
         devs = self.compiler.device_list
         path = self.output_dir / 'dt_config_gen.h'
 
+        # 统计所有出现过的 compatible (含 disabled/被父节点禁用) 以及已注册驱动支持的
+        # compatible: 即使计数为 0 也显式输出宏, 覆盖 board_define_*.h 的缺省值 1,
+        # 确保 DTS 禁用节点后池容量真正归零并被裁剪。
         compat_counts: Dict[str, int] = {}
-        for dev in devs:
-            if self.compiler.is_device_disabled(dev):
-                continue
+        for dev in self.compiler.all_devices:
             compat = self.compiler.resolve_compatible(dev)
             if compat:
+                compat_counts.setdefault(compat, 0)
+        for compat in devs:
+            compat = self.compiler.resolve_compatible(compat)
+            if compat:
                 compat_counts[compat] = compat_counts.get(compat, 0) + 1
+        for compat in self.compiler.driver_map:
+            compat_counts.setdefault(compat, 0)
 
         def _compat_to_macro(c: str) -> str:
             return c.replace(',', '_').replace('-', '_').replace('.', '_').upper()
@@ -679,7 +703,7 @@ class CGenerator:
 
         # 显式存在 /cpus/cpu@0 时必须填写真实主频；未声明 cpus 的占位板默认兜底 16MHz
         cpu_node: Optional[DtsNode] = next(
-            (d for d in devs if d.path in ('/cpus/cpu@0', '/cpus/cpu@0/')), None
+            (d for d in self.compiler.all_devices if d.path in ('/cpus/cpu@0', '/cpus/cpu@0/')), None
         )
         if cpu_node and not self.compiler.is_device_disabled(cpu_node):
             cf_prop = cpu_node.get_prop('clock-frequency')

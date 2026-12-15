@@ -1,5 +1,10 @@
 @本文件注释会比较详细,因为异常处理函数和寄存器的值要参照Cortex‑M的异常处理机制写 少有人会不忘这些值
 /*
+ * FPU 现场保存由 MINI_LOG_USE_FPU && __ARM_FP 双重守门:
+ *   即使构建脚本误定义了 MINI_LOG_USE_FPU, 只要编译器目标无 FPU
+ *   (__ARM_FP 未定义, 如 -mcpu=cortex-m3), 就自动走基础帧 (84B) 分支,
+ *   不编出 vldmia/vstmia s0-s15 等非法指令。
+
  * ===================== 寄存器 / 栈布局速查 =====================
  *
  * 一、硬件自动压入的异常帧（SP 指向最低地址）
@@ -92,7 +97,7 @@
 .align 2
 
 fault_log:          @异常寄存器r4-r11的保存地址
-#ifdef MINI_LOG_USE_FPU
+#if defined(MINI_LOG_USE_FPU) && defined(__ARM_FP)
     .space 172
 #else
     .space 84
@@ -127,7 +132,7 @@ HARD_FAULT_Handler:
     ite eq
     mrseq r0 , msp
     mrsne r0 , psp
-#ifdef MINI_LOG_USE_FPU
+#if defined(MINI_LOG_USE_FPU) && defined(__ARM_FP)
     tst r3, #0x10 @判断是否扩展帧还是基础帧 bit4 0=扩展帧 1=基础帧
     ite eq
     moveq r1, #1 @扩展帧
@@ -218,7 +223,7 @@ HARD_FAULT_Handler:
 #ifdef MINI_LOG_USE_DCACHE
     @让调试器/DMA 能看到 fault_log：clean（写回）一次，无栈
     ldr r0, =fault_log
-#ifdef MINI_LOG_USE_FPU
+#if defined(MINI_LOG_USE_FPU) && defined(__ARM_FP)
     movs r1, #172
 #else
     movs r1, #84

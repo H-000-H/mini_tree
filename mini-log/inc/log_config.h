@@ -36,7 +36,7 @@ extern "C" {
 #elif defined(MINI_LOG_RING_SIZE)
 /* 使用外部已定义的 MINI_LOG_RING_SIZE */
 #else
-#define MINI_LOG_RING_SIZE 1024u
+#define MINI_LOG_RING_SIZE 512u
 #endif
 
 #if (MINI_LOG_RING_SIZE & (MINI_LOG_RING_SIZE - 1)) != 0
@@ -88,7 +88,7 @@ extern "C" {
 #elif defined(MINI_LOG_FLASH_RING_SIZE)
 /* 使用外部已定义的 MINI_LOG_FLASH_RING_SIZE */
 #else
-#define MINI_LOG_FLASH_RING_SIZE 512u
+#define MINI_LOG_FLASH_RING_SIZE 256u
 #endif
 
 #if ((MINI_LOG_FLASH_RING_SIZE & (MINI_LOG_FLASH_RING_SIZE - 1)) != 0) || \

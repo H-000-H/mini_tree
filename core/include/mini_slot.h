@@ -29,10 +29,11 @@ extern "C" {
  * @brief 槽位池描述符
  */
 typedef struct mini_slot {
-	volatile uint8_t *used_slots; /**< 已占用槽位位图 (调用方提供; 1 bit / 槽, 每槽 1 bit) */
-	size_t		  slot_count; /**< 槽位数量 */
-	uint8_t		  mux_storage[MINI_SLOT_MUX_STORAGE_SIZE]; /**< ESP 平台临界区锁存储;
-								      其它后端预留不使用 */
+    volatile uint8_t *used_slots; /**< 已占用槽位位图 (调用方提供; 1 bit / 槽) */
+    size_t        slot_count; /**< 槽位数量 */
+#if defined(ESP_PLATFORM)
+    uint8_t       mux_storage[MINI_SLOT_MUX_STORAGE_SIZE]; /**< ESP 平台 portMUX_TYPE 存储 */
+#endif
 } mini_slot_t;
 
 /**

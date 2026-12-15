@@ -25,8 +25,10 @@ struct vfs_tim_priv {
 	int			       pool_idx; /**< 池索引 */
 };
 
+#if TIM_VFS_PRIV_COUNT > 0
 static struct vfs_tim_priv	      tim_priv_pool[TIM_VFS_PRIV_COUNT] MINI_ALIGNED(4);
 static uint8_t			      tim_priv_used[TIM_VFS_PRIV_COUNT] MINI_ALIGNED(4);
+#endif
 static mini_slot_t tim_priv_pool_ctrl MINI_ALIGNED(4);
 static const char *const	      tag = "vfs-tim-host";
 
@@ -456,10 +458,12 @@ static const tim_ioctl_map_t tim_ioctl_map[TIM_CMD_COUNT] = {
 /**
  * @brief TIM Host VFS 私有数据池启动初始化
  */
+#if TIM_VFS_PRIV_COUNT > 0
 mini_pre_execution(MINI_PRE_EXEC_PRIO_RES_POOL) static void vfs_tim_priv_pool_init()
 {
 	MINI_IGNORE_RESULT(mini_slot_init(&tim_priv_pool_ctrl, tim_priv_used, TIM_VFS_PRIV_COUNT));
 }
+#endif
 
 /**
  * @brief   解析 TIM Host DTS 属性 (硬件直投值), 填入 hal_tim_host_config
@@ -995,6 +999,11 @@ static const struct file_operations fops = {
  */
 MINI_WEAK mt_err_t vfs_tim_probe(struct device *pdev)
 {
+#if TIM_VFS_PRIV_COUNT <= 0
+	/* DTS 无启用的 mt-tim 节点: 不分配池, 直接拒绝探测 */
+	(void)pdev;
+	return MINI_ERR_NOTSUPP;
+#else
 	struct vfs_tim_priv *priv;
 	int		     pool_idx;
 	int		     ret;
@@ -1060,6 +1069,7 @@ err_deinit:
 err_pool:
 	MINI_IGNORE_RESULT(mini_slot_release(&tim_priv_pool_ctrl, pool_idx));
 	return ret;
+#endif
 }
 
 /**
@@ -1101,4 +1111,6 @@ MINI_WEAK mt_err_t vfs_tim_remove(struct device *pdev)
 	return MINI_OK;
 }
 
+/* 注册保持无条件: dtc-lite 扫描驱动注册宏时看不到 Kconfig 派生的 TIM_VFS_PRIV_COUNT;
+ * 计数为 0 时 probe 内部直接返回 MINI_ERR_NOTSUPP, 不影响构建。 */
 DRIVER_REGISTER_WEAK(vfs_tim_priv, "mt-tim", vfs_tim_probe, vfs_tim_remove)

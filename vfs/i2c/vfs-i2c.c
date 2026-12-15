@@ -28,8 +28,8 @@
 
 /** @brief I2C Host 私有数据 (静态池, 存 host 配置 + 池索引) */
 struct vfs_i2c_priv {
-	struct hal_i2c_bus_config cfg;	    /**< host 总线配置 (DTSI 直投) */
-	int			  pool_idx; /**< 池索引 */
+	/* DTS 配置由 i2c_bus_host_init 复制进 HAL host; 此处不再保留第二份 248B 副本 */
+	int pool_idx; /**< 池索引 */
 };
 
 static struct vfs_i2c_priv	      i2c_priv_pool[I2C_VFS_PRIV_COUNT] MINI_ALIGNED(4);
@@ -160,6 +160,7 @@ static mt_err_t vfs_i2c_priv_parse_dts(struct device *pdev, struct hal_i2c_bus_c
 static mt_err_t vfs_i2c_priv_probe_impl(struct device *pdev, int bus_role)
 {
 	struct vfs_i2c_priv *priv;
+	struct hal_i2c_bus_config cfg;
 	int		     pool_idx;
 	int		     ret;
 
@@ -176,11 +177,11 @@ static mt_err_t vfs_i2c_priv_probe_impl(struct device *pdev, int bus_role)
 	mini_mem_set(priv, 0, sizeof(*priv));
 	priv->pool_idx = pool_idx;
 
-	ret = vfs_i2c_priv_parse_dts(pdev, &priv->cfg, bus_role);
+	ret = vfs_i2c_priv_parse_dts(pdev, &cfg, bus_role);
 	if (ret != MINI_OK)
 		goto err_pool;
 
-	ret = i2c_bus_host_init(pdev, &priv->cfg);
+	ret = i2c_bus_host_init(pdev, &cfg);
 	if (ret != MINI_OK)
 		goto err_pool;
 
@@ -274,7 +275,6 @@ MINI_WEAK mt_err_t vfs_i2c_priv_remove(struct device *pdev)
 struct i2c_vfs_client {
 	struct file_operations	     ops;	/**< VFS 操作表 */
 	struct i2c_bus_client	    *bus_cli;	/**< O(1) 总线客户端句柄 */
-	struct hal_i2c_device_config cfg;	/**< 设备配置 (DTSI 直投) */
 	int			     role;	/**< 角色 (MASTER/SLAVE) */
 	uint32_t		     xfer_mode; /**< I2C_XFER_*; write/read 默认 AUTO */
 	int			     pool_idx;	/**< 池索引 */
@@ -665,6 +665,7 @@ MINI_WEAK mt_err_t i2c_vfs_probe(struct device *pdev)
 {
 	struct i2c_vfs_client *priv;
 	struct i2c_bus_client *bus_cli;
+	struct hal_i2c_device_config cfg;
 	int		       role;
 	int		       pool_idx;
 	int		       ret;
@@ -690,11 +691,11 @@ MINI_WEAK mt_err_t i2c_vfs_probe(struct device *pdev)
 	priv->role	= role;
 	priv->xfer_mode = I2C_XFER_AUTO;
 
-	ret = i2c_vfs_parse_dts(pdev, &priv->cfg);
+	ret = i2c_vfs_parse_dts(pdev, &cfg);
 	if (ret != MINI_OK)
 		goto err_pool;
 
-	ret = i2c_bus_client_register(pdev, &priv->cfg, &bus_cli);
+	ret = i2c_bus_client_register(pdev, &cfg, &bus_cli);
 	if (ret != MINI_OK)
 		goto err_pool;
 
@@ -709,8 +710,8 @@ MINI_WEAK mt_err_t i2c_vfs_probe(struct device *pdev)
 	}
 
 	MT_LOG_INFO(client_tag, "probe OK: %s role=%s addr=0x%x freq=%u", device_get_name(pdev),
-		    role == I2C_BUS_ROLE_MASTER ? "master" : "slave", (unsigned)priv->cfg.address,
-		    (unsigned)priv->cfg.clock_speed_hz);
+		    role == I2C_BUS_ROLE_MASTER ? "master" : "slave", (unsigned)cfg.address,
+		    (unsigned)cfg.clock_speed_hz);
 	return MINI_OK;
 
 err_pool:

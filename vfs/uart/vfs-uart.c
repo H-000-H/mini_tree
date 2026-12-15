@@ -28,8 +28,8 @@
 /* 池大小宏见 board_define_uart.h (数量由 DTS 节点数自动生成) */
 
 struct vfs_uart_priv {
-	struct hal_uart_config cfg;	 /**< host 配置 (DTSI 直投) */
-	int		       pool_idx; /**< 池索引 */
+	/* DTS 配置由 uart_bus_host_init 复制进 HAL host; 此处不再保留第二份 172B 副本 */
+	int pool_idx; /**< 池索引 */
 };
 
 static struct vfs_uart_priv	       uart_priv_pool[UART_VFS_PRIV_COUNT] MINI_ALIGNED(4);
@@ -170,6 +170,7 @@ static mt_err_t vfs_uart_priv_parse_dts(struct device *pdev, struct hal_uart_con
 MINI_WEAK mt_err_t vfs_uart_priv_probe(struct device *pdev)
 {
 	struct vfs_uart_priv *priv;
+	struct hal_uart_config cfg;
 	int		      pool_idx;
 	int		      ret;
 
@@ -186,13 +187,13 @@ MINI_WEAK mt_err_t vfs_uart_priv_probe(struct device *pdev)
 	mini_mem_set(priv, 0, sizeof(*priv));
 	priv->pool_idx = pool_idx;
 
-	if (vfs_uart_priv_parse_dts(pdev, &priv->cfg) != MINI_OK) {
+	if (vfs_uart_priv_parse_dts(pdev, &cfg) != MINI_OK) {
 		MT_LOG_ERROR(host_tag, "dts parse failed: %s", device_get_name(pdev));
 		ret = MINI_ERR_INVAL;
 		goto err_pool;
 	}
 
-	ret = uart_bus_host_init(pdev, &priv->cfg);
+	ret = uart_bus_host_init(pdev, &cfg);
 	if (ret != MINI_OK)
 		goto err_pool;
 
@@ -202,7 +203,7 @@ MINI_WEAK mt_err_t vfs_uart_priv_probe(struct device *pdev)
 	}
 
 	MT_LOG_INFO(host_tag, "probe OK: %s baud=%lu", device_get_name(pdev),
-		    (unsigned long)priv->cfg.baud_rate);
+		    (unsigned long)cfg.baud_rate);
 	return MINI_OK;
 
 err_bus:

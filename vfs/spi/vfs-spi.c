@@ -28,8 +28,8 @@
 /* 池大小宏见 board_define_spi.h (数量由 DTS 节点数自动生成) */
 
 struct vfs_spi_priv {
-	struct hal_spi_bus_config cfg;	    /**< host 总线配置 (DTSI 直投) */
-	int			  pool_idx; /**< 池索引 */
+	/* DTS 配置由 spi_bus_host_init 复制进 HAL host; 此处不再保留第二份 236B 副本 */
+	int pool_idx; /**< 池索引 */
 };
 
 static struct vfs_spi_priv	      spi_priv_pool[SPI_VFS_PRIV_COUNT] MINI_ALIGNED(4);
@@ -207,6 +207,7 @@ static mt_err_t vfs_spi_priv_parse_dts(struct device *pdev, struct hal_spi_bus_c
 static mt_err_t vfs_spi_priv_probe_impl(struct device *pdev, int bus_role)
 {
 	struct vfs_spi_priv *priv;
+	struct hal_spi_bus_config cfg;
 	int		     pool_idx;
 	int		     ret;
 
@@ -223,11 +224,11 @@ static mt_err_t vfs_spi_priv_probe_impl(struct device *pdev, int bus_role)
 	mini_mem_set(priv, 0, sizeof(*priv));
 	priv->pool_idx = pool_idx;
 
-	ret = vfs_spi_priv_parse_dts(pdev, &priv->cfg, bus_role);
+	ret = vfs_spi_priv_parse_dts(pdev, &cfg, bus_role);
 	if (ret != MINI_OK)
 		goto err_pool;
 
-	ret = spi_bus_host_init(pdev, &priv->cfg);
+	ret = spi_bus_host_init(pdev, &cfg);
 	if (ret != MINI_OK)
 		goto err_pool;
 
@@ -322,7 +323,6 @@ MINI_WEAK mt_err_t vfs_spi_priv_remove(struct device *pdev)
 struct spi_vfs_client {
 	struct file_operations	     ops;	/**< VFS 操作表 */
 	struct spi_bus_client	    *bus_cli;	/**< O(1) 总线客户端句柄 */
-	struct hal_spi_device_config cfg;	/**< 设备配置 (DTSI 直投) */
 	int			     role;	/**< SPI_BUS_ROLE_MASTER / SLAVE, probe 时设置 */
 	uint32_t		     xfer_mode; /**< SPI_XFER_*; write/read 默认 AUTO, ioctl 可改 */
 	int			     pool_idx;	/**< 池索引 */
@@ -800,6 +800,7 @@ MINI_WEAK mt_err_t spi_vfs_probe(struct device *pdev)
 {
 	struct spi_vfs_client *priv;
 	struct spi_bus_client *bus_cli;
+	struct hal_spi_device_config cfg;
 	int		       role;
 	int		       pool_idx;
 	int		       ret;
@@ -825,11 +826,11 @@ MINI_WEAK mt_err_t spi_vfs_probe(struct device *pdev)
 	priv->role	= role;
 	priv->xfer_mode = SPI_XFER_AUTO; /* write/read 默认隐式 */
 
-	ret = spi_vfs_parse_dts(pdev, &priv->cfg);
+	ret = spi_vfs_parse_dts(pdev, &cfg);
 	if (ret != MINI_OK)
 		goto err_pool;
 
-	ret = spi_bus_client_register(pdev, &priv->cfg, &bus_cli);
+	ret = spi_bus_client_register(pdev, &cfg, &bus_cli);
 	if (ret != MINI_OK)
 		goto err_pool;
 
@@ -845,8 +846,8 @@ MINI_WEAK mt_err_t spi_vfs_probe(struct device *pdev)
 
 	/* clock_speed_hz 为 uint32_t: Xtensa 上 uint32_t == unsigned long, %d 会触发 -Wformat */
 	MT_LOG_INFO(client_tag, "probe OK: %s role=%s mode=%d freq=%u", device_get_name(pdev),
-		    role == SPI_BUS_ROLE_MASTER ? "master" : "slave", priv->cfg.mode,
-		    (unsigned)priv->cfg.clock_speed_hz);
+		    role == SPI_BUS_ROLE_MASTER ? "master" : "slave", cfg.mode,
+		    (unsigned)cfg.clock_speed_hz);
 	return MINI_OK;
 
 err_pool:

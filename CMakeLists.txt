@@ -144,6 +144,13 @@ mini_tree_includes(MINI_TREE_INCLUDE_DIRS)
 # ---------------------------------------------------------------------------
 # arch: 真汇编原语层 (按 Kconfig PLATFORM 选择对应 .S, 其余走 weak stub)
 # ---------------------------------------------------------------------------
+file(STRINGS "${KCONFIG_DOT}" _mini_fpu_platform REGEX "^CONFIG_PLATFORM_ARM_(CM4F|CM7)=y$")
+if(_mini_fpu_platform)
+    set(MINI_TREE_HAS_FPU ON)
+else()
+    set(MINI_TREE_HAS_FPU OFF)
+endif()
+
 file(STRINGS "${KCONFIG_DOT}" _mini_arch_arm REGEX "^CONFIG_PLATFORM_ARM_CM[0-9A-Z]*=y$")
 file(STRINGS "${KCONFIG_DOT}" _mini_arch_riscv REGEX "^CONFIG_PLATFORM_RISCV=y$")
 if(_mini_arch_arm)
@@ -439,6 +446,7 @@ set(MINI_TREE_INCLUDE_DIRS \"${_usage_incs}\")
 set(MINI_TREE_COMPILE_DEFINITIONS \"${_usage_defs}\")
 set(MINI_TREE_COMPILE_OPTIONS \"${_usage_opts}\")
 set(MINI_TREE_LINK_ARCHIVES \"${_link_archives}\")
+set(MINI_TREE_HAS_FPU \"${MINI_TREE_HAS_FPU}\")
 ")
 
 # lib/ declares kconfig_generate / board_dts_generate placeholders so its

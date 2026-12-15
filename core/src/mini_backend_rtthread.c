@@ -29,7 +29,7 @@
 #ifdef CONFIG_RTT_HEAP_SIZE
 #define RTT_HEAP_SIZE CONFIG_RTT_HEAP_SIZE
 #else
-#define RTT_HEAP_SIZE (32 * 1024)
+#define RTT_HEAP_SIZE (8 * 1024)
 #endif
 #endif
 

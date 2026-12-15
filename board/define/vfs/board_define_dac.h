@@ -28,7 +28,7 @@
 
 /* DMA 缓冲深度 (元素数) */
 #ifndef DAC_DMA_BUFFER_SIZE
-#define DAC_DMA_BUFFER_SIZE 256
+#define DAC_DMA_BUFFER_SIZE 64
 #endif
 
 /* gpio-pin 数组元素数 */
