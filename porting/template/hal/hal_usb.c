@@ -11,6 +11,12 @@
  * @copyright SPDX-License-Identifier: Apache-2.0
  */
 
+/* 整个文件由 CONFIG_USB 守门: 关闭 USB 时 hal/usb 不在 include 路径里,
+ * 不守门会直接 fatal error: hal_usb.h: No such file or directory。 */
+#include "config.h"
+
+#if defined(CONFIG_USB)
+
 #include "hal_usb.h"
 
 #include "compiler_compat.h"
@@ -75,3 +81,5 @@ mt_err_t hal_usb_irq_disable(const struct hal_usb_dev *dev)
 		return MINI_ERR_INVAL;
 	return MINI_OK;
 }
+
+#endif /* CONFIG_USB */

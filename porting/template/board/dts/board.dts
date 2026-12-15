@@ -8,6 +8,12 @@
 	#address-cells = <1>;
 	#size-cells = <0>;
 
+	/*
+	 * 声明 /cpus/cpu@0 后必须填真实主频 (Hz), 否则 dt_config_gen.h 直接 #error。
+	 * 完全不写 cpus 节点时兜底 16 MHz, 仅够跑通, SysTick 定时会不准。
+	 */
+	/* cpus { cpu@0 { device_type = "cpu"; reg = <0>; clock-frequency = <72000000>; }; }; */
+
 	chosen {
 		tick-rate = <1000>;
 		/* RISC-V 未覆盖 arch_tick_init 时取消注释并指向定时器节点: */

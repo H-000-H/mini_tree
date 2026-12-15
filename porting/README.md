@@ -17,8 +17,8 @@
 | Kconfig 配置 | `<proj>/board/config/bare.config` | 参考 [template/board/config/bare.config](template/board/config/bare.config) |
 | 板级 DTS | `<proj>/board/dts/board.dts` | 参考 [template/board/dts/board.dts](template/board/dts/board.dts) |
 | 芯片 DTSI | `<proj>/board/dtsi/<soc>.dtsi` | 参考 [template/board/dtsi/example-soc.dtsi](template/board/dtsi/example-soc.dtsi)；其余 VFS/外设片段见 `../board/dtsi/` |
-| 主入口与中断 | `<proj>/User/main.c`、`*_it.c` | 参考 [template/User/main.c](template/User/main.c) 与 [template/User/it_template.c](template/User/it_template.c)（含 `SysTick_Handler` / `NMI` / `HardFault` / TIM 节拍） |
-| 自定义节拍覆盖 | `<proj>/hal/arch_tick_port.c` | 参考 [template/hal/arch_tick_port.c](template/hal/arch_tick_port.c)（RISC-V 不用 `chosen TIM` 时按需保留） |
+| 主入口与中断 | `<proj>/User/main.c`、`*_it.c` | 参考 [template/User/main.c](template/User/main.c) 与 [template/User/it_template.c](template/User/it_template.c)（`NMI` / `HardFault`；**不要**自带 `SysTick_Handler`，框架已提供） |
+| 自定义节拍覆盖 | `<proj>/hal/arch_tick_port.c` | 参考 [template/hal/arch_tick_port.c](template/hal/arch_tick_port.c)（RISC-V 不用 `chosen TIM` 时按需保留；默认不在 `board_hal` 的 glob 里，需手动加入） |
 
 ---
 

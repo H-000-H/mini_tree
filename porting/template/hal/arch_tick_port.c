@@ -5,6 +5,9 @@
  *        - RISC-V 芯片不想在 DTS 配 chosen { scheduler-tim }，而想直接用芯片自带的 mtime / 64 位 SysTick
  *        - Cortex-M 芯片想把 SysTick 留给厂商 HAL，改用指定硬件定时器作系统节拍
  *        若走 DTS chosen { scheduler-tim } 或 Cortex-M 默认 SysTick，可删除本文件。
+ * @note  hal/CMakeLists.txt 的 glob 只收 hal_*.c, 本文件默认不参与构建 ——
+ *        否则它的强符号会顶掉 arch_tick.c 的默认 SysTick 实现, 让节拍直接失效。
+ *        确实要用时, 手动把 arch_tick_port.c 加进 board_hal 的源列表。
  */
 
 #include "mini_arch.h"

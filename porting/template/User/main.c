@@ -1,39 +1,23 @@
 /**
  * @file main.c
  * @brief 新项目主入口模板 — 复制到 <proj>/User/main.c
+ * @note  方式 A (本模板): mini_tree_init() + mini_tree_start_with_schedule(),
+ *        框架按后端自动接管调度 —— RTOS 切入首线程, 裸机启动 xtask 并进主循环。
+ *        方式 B: 需要自写主循环时改用 mini_tree_init() + mini_tree_start(),
+ *        然后自己 while (1) { mini_tree_system_loop(); }。
+ *        两个入口都是 void, 失败路径由框架内部记录日志。
  */
 
 #include "system_init.h"
 
-#ifdef CONFIG_OS_BARE
-#include "xtask.h"
-#endif
-
 int main(void)
 {
-	/* 1. 芯片时钟树与底层基础外设初始化 (由板级提供) */
+	/* 板级时钟树 / 调试串口等初始化 (由板级提供, 非 mini-tree 职责) */
 	/* board_clock_init(); */
 
-	/* 2. mini-tree 初始化 (阶段 1: EventBus / 设备探测 / 驱动 probe) */
-	if (mini_tree_pre_os_init() != MINI_OK) {
-		while (1) {
-		}
-	}
+	mini_tree_init();
 
-	/* 3. 启动任务/调度器 (阶段 2) */
-	if (mini_tree_start() != MINI_OK) {
-		while (1) {
-		}
-	}
+	/* 此处可创建业务线程 / 信号量 / 队列, 或 event_bus_subscribe() */
 
-#ifdef CONFIG_OS_BARE
-	/* 4. 裸机主循环: 推进时间片调度器、下半部队列与启动期看门狗喂狗 */
-	while (1) {
-		mini_tree_system_loop();
-	}
-#else
-	/* RTOS 后端在 mini_tree_start() 内接管调度, 通常不会走到这里 */
-	while (1) {
-	}
-#endif
+	mini_tree_start_with_schedule();
 }

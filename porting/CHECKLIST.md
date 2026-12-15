@@ -7,13 +7,15 @@
 ## 1. 工程接入与设备树 (`DTS` / `Kconfig`)
 
 - [ ] **创建板级注入脚本** `[必选]` — `<proj>/board/board_port.cmake`
-  - 调用 `mini_tree_register(DTS ...)` 与 `mini_tree_register(DTSI ...)`，按需注册 OS/第三方库 `mini_tree_register(LIB ...)`。
+  - 只需 `mini_tree_register(DTS ...)`；`board/dtsi`、`board/dt-bindings` 由 mini-tree 按 DTS 所在目录自动推断，按需追加 `mini_tree_register(LIB ...)` 注册 OS / 第三方库。
 - [ ] **配置 Kconfig** `[必选]` — `<proj>/board/config/*.config`
   - 选择 `CONFIG_PLATFORM_*`（`ARM_CMx` / `RISCV` / `ESP32`）与 `CONFIG_OS_*`，通过 `-DKCONFIG_DOT` 传入。
 - [ ] **编写板级 DTS 与芯片 DTSI** `[必选]` — `../board/dtsi/example-soc.dtsi` → `<proj>/board/dts/board.dts`
   - 配置 `/cpus/cpu@0 clock-frequency` 与 `/chosen { tick-rate; scheduler-tim; }`，打开所需外设 `status = "okay"`。
-- [ ] **HAL 强符号设为 `OBJECT` 库（免 `error_symbols.ld`）** `[必选]` — `<proj>/hal/CMakeLists.txt` | 模板：[template/CMakeLists.txt](template/CMakeLists.txt)
+  - 声明了 `/cpus/cpu@0` 就必须填真实主频，否则 `dt_config_gen.h` 直接 `#error`；完全不写 `cpus` 节点则兜底 16 MHz，SysTick 定时不准。
+- [ ] **HAL 强符号设为 `OBJECT` 库（免 `error_symbols.ld`）** `[必选]` — `<proj>/hal/CMakeLists.txt` | 模板：[template/hal/CMakeLists.txt](template/hal/CMakeLists.txt)
   - 必须用 `add_library(... OBJECT ...)` 覆盖 `libmini_tree.a` 弱桩；`ERR_BASE` 已内置于 `status.h`，无需额外链接脚本。
+  - glob 只收 `hal_*.c`：用不到的外设直接删文件，`arch_tick_port.c` 默认不参与构建（避免顶掉默认 SysTick）。
 - [ ] **自定义驱动按需简化 `open`/`close`** `[按需]` — `../board/include/device.h` (`file_operations`)
   - 在 `probe()` 完成初始化的常驻驱动可将 `open`/`init`/`close` 留 `NULL`，`probe` 后自动进入 `RUNNING`。
 
@@ -25,8 +27,11 @@
   - 由 Kconfig 自动选择，提供 `arch_irq_save/restore/disable/enable`、`arch_in_isr`、`arch_wfi`、`arch_nop`、`arch_dmb/dsb/isb`。
 - [ ] **配置调度器节拍源** `[必选]` — 模板：[template/hal/arch_tick_port.c](template/hal/arch_tick_port.c)
   - ARM 默认自带 SysTick；RISC-V 在 DTS 配 `chosen { scheduler-tim }`，或强覆盖 `arch_tick_init/deinit` 并在节拍 ISR 调用 `arch_tick_irq_handler()`。
+  - 用 `arch_tick_port.c` 时须手动加进 `board_hal` 源列表（glob 不收它），否则默认 SysTick 会被顶掉。
 - [ ] **接入系统异常与启动入口** `[必选]` — 模板：[template/User/main.c](template/User/main.c) · [template/User/it_template.c](template/User/it_template.c)
-  - 接好 `SysTick_Handler` / `NMI_Handler` / `HardFault_Handler`（按架构），`main()` 按两段式启动调用 `mini_tree_pre_os_init()` / `mini_tree_start_tasks()`。
+  - 板级只提供 `NMI_Handler` / `HardFault_Handler`（`enter_safe_state()` 必须带 `reason` 参数）。
+  - **不要**自己定义 `SysTick_Handler`：裸机由 `arch_tick.c` 弱实现提供，RT-Thread 由 `mini_backend_rtthread.c` 强实现提供，同为强符号会重复定义。
+  - `main()` 用 `mini_tree_init()` + `mini_tree_start_with_schedule()`（框架按后端自动接管调度）；自写主循环时改用 `mini_tree_init()` + `mini_tree_start()` + `mini_tree_system_loop()`。
 
 ---
 
