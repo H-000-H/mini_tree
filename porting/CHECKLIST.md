@@ -13,9 +13,13 @@
 - [ ] **编写板级 DTS 与芯片 DTSI** `[必选]` — `../board/dtsi/example-soc.dtsi` → `<proj>/board/dts/board.dts`
   - 配置 `/cpus/cpu@0 clock-frequency` 与 `/chosen { tick-rate; scheduler-tim; }`，打开所需外设 `status = "okay"`。
   - 声明了 `/cpus/cpu@0` 就必须填真实主频，否则 `dt_config_gen.h` 直接 `#error`；完全不写 `cpus` 节点则兜底 16 MHz，SysTick 定时不准。
+  - **`.dtsi` 绝不放入 `-I` / `VENDOR_INC_DIRS`**：那会被当厂商头文件只提宏、整段节点静默丢弃（`DEV_ID_COUNT == 1` 且 0 error）。SoC 节点直接内联进 `board.dts`，或用 `/include/` 从非 `-I` 目录引入；`-I` 只放纯 C 宏头。
+  - **非静默加固**：构建立即检查 `DEV_ID_COUNT > 1`，若等于 1 直接报错退出（做法见 [PORTING_GUIDE.md 专题 A.1](PORTING_GUIDE.md)）。
 - [ ] **HAL 强符号设为 `OBJECT` 库（免 `error_symbols.ld`）** `[必选]` — `<proj>/hal/CMakeLists.txt` | 模板：[template/hal/CMakeLists.txt](template/hal/CMakeLists.txt)
   - 必须用 `add_library(... OBJECT ...)` 覆盖 `libmini_tree.a` 弱桩；`ERR_BASE` 已内置于 `status.h`，无需额外链接脚本。
+  - 用 `STATIC` 库编译能过但弱桩不会被覆盖，现象是"硬件没反应"——见 [PORTING_GUIDE.md 专题 A.2](PORTING_GUIDE.md)。
   - glob 只收 `hal_*.c`：用不到的外设直接删文件，`arch_tick_port.c` 默认不参与构建（避免顶掉默认 SysTick）。
+  - **非静默加固**：链接后用 `nm`/`.map` 断言板级 `hal_*` 已解析到强实现而非 `MINI_WEAK` 桩（命令见 [PORTING_GUIDE.md 专题 A.2](PORTING_GUIDE.md)）。
 - [ ] **自定义驱动按需简化 `open`/`close`** `[按需]` — `../board/include/device.h` (`file_operations`)
   - 在 `probe()` 完成初始化的常驻驱动可将 `open`/`init`/`close` 留 `NULL`，`probe` 后自动进入 `RUNNING`。
 
@@ -28,6 +32,9 @@
 - [ ] **配置调度器节拍源** `[必选]` — 模板：[template/hal/arch_tick_port.c](template/hal/arch_tick_port.c)
   - ARM 默认自带 SysTick；RISC-V 在 DTS 配 `chosen { scheduler-tim }`，或强覆盖 `arch_tick_init/deinit` 并在节拍 ISR 调用 `arch_tick_irq_handler()`。
   - 用 `arch_tick_port.c` 时须手动加进 `board_hal` 源列表（glob 不收它），否则默认 SysTick 会被顶掉。
+- [ ] **启动代码显式配置主频，与 DTS 时钟一致** `[必选]` — 模板：[template/User/main.c](template/User/main.c)
+  - 芯片厂商启动模板常停在上电默认主频（如 CubeF1 的 `SystemInit()` 默认 HSI 8 MHz）；不手动切到目标时钟（HSE×9 → 72 MHz）则所有波特率 / 定时成比例错，现象是"能跑但乱码"。
+  - 保证启动代码实际主频 == DTS `/cpus/cpu@0 clock-frequency`（即生成的 `DTC_GEN_CPU_CLOCK_HZ`）；**非静默加固**：加一条上电自检，主频不符立刻 `error`/停机（可抄代码见 [PORTING_GUIDE.md §4.3](PORTING_GUIDE.md#43-c-隐含前提没建立)）。
 - [ ] **接入系统异常与启动入口** `[必选]` — 模板：[template/User/main.c](template/User/main.c) · [template/User/it_template.c](template/User/it_template.c)
   - 板级只提供 `NMI_Handler` / `HardFault_Handler`（`enter_safe_state()` 必须带 `reason` 参数）。
   - **不要**自己定义 `SysTick_Handler`：裸机由 `arch_tick.c` 弱实现提供，RT-Thread 由 `mini_backend_rtthread.c` 强实现提供，同为强符号会重复定义。
@@ -99,7 +106,14 @@
 
 ---
 
-## 7. 编译与契约验证
+## 7. 编译与契约验证（三类静默坑的非静默自检）
 
 - [ ] **全量编译与强符号覆盖检查** `[必选]` — `cmake --build build/Debug`
   - 确认 0 error / 0 warning，且 `.map` / `nm` 中板级 `hal_*` 强符号已覆盖 `libmini_tree.a` 弱桩。
+- [ ] **A 类自检：设备树节点真的进来了** `[必选]` — 打开 `<build>/generated/board/mini_tree/board_nodes.h`
+  - `DEV_ID_COUNT > 1` 且目标外设的 `DEV_ID_*` 存在；等于 1 说明节点被 `-I` 当宏源丢了，回头查 include 路径。
+- [ ] **B 类自检：强实现真的链接进来了** `[必选]` — `arm-none-eabi-nm -C build/Debug/xxx.elf | grep hal_uart_init`
+  - 命中板级 `.o`（`T`/`t`）而非 `libmini_tree.a` 的 `W` 弱桩；若只有 `W`，说明 HAL 被编进了 `STATIC` 库，改 `OBJECT`。
+- [ ] **C 类自检：主频前提真的建立了** `[必选]` — 上电回环串口 / 测 tick 周期
+  - 实际波特率与配置一致；启动代码主频 == `DTC_GEN_CPU_CLOCK_HZ`。乱码或定时成比例偏差先查时钟树，再查业务。
+  - 三条坑的完整原理、非静默加固代码与排查顺序见 [PORTING_GUIDE.md §4](PORTING_GUIDE.md#4-三类静默坑非静默加固与排查)。

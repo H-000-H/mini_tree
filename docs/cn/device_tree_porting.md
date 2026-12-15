@@ -64,6 +64,8 @@ python3 tools/dts/dtc-lite.py board/dts/board.dts <build>/generated <driver_dirs
 
 > **核心约定**：中间件本仓只保留占位示例；正式板级文件放平台工程，通过 CMake 变量覆盖。不要往本仓 `board/dtsi/` 塞厂商专用 dtsi（用 `VENDOR_INC_DIRS` 引入厂商宏）。
 
+> **⚠ 静默坑 1：`-I` 搜索路径只用来提宏，不能用来引入节点。** 凡是通过 `-I`（含 `VENDOR_INC_DIRS`）加入搜索路径的头文件，dtc-lite 走 `cpp -dM` **只提取 `#define` / enum 常量**，文件内容里的 DTS 节点会被整段忽略且不报错（判定见 `compiler.py` 的 `_is_extra_header()`）。因此**不要**把 `.dtsi` 放进 `-I` 目录再用 `#include` 引——那不会把节点带进来，只会提走它里面的宏。SoC / 设备节点要么**直接内联进 `board.dts`**，要么放在非 `-I` 的 `DTSI` 目录用 `/include/` 引入。典型表象：`DEV_ID_COUNT == 1`（只剩根节点），构建却 0 error。详见 §11。
+
 ---
 
 ## 4. 节点模板写法（DTSI）
@@ -397,8 +399,21 @@ mini_tree_register(
 | 驱动找不到总线 | `board_dev_get(DEV_ID_i2c0)` 返回错误 | 确认 `i2c0` 节点 `status="okay"` 且在 `board_nodes.h` 有枚举 |
 | 改了 dts 不生效 | 增量构建未重跑 dtc-lite | 清理 `<build>/generated` 或触发 CMake reconfigure（`.config` / dts 为 `CONFIGURE_DEPENDS`） |
 | 厂商宏找不到 | dt-bindings 路径未包含 | 放 `board/dt-bindings/` 或用 `VENDOR_INC_DIRS` |
+| **`DEV_ID_COUNT == 1`、设备树只剩一个根节点，构建却 0 error** | 把 `.dtsi` 放进了 `-I` / `VENDOR_INC_DIRS` 搜索路径再用 `#include` 引：`compiler.py:_is_extra_header()` 判定它属于额外头，于是只走 `cpp -dM` 提宏，**节点被整段丢弃且不报错** | `.dtsi` 不放 `-I`；SoC 节点直接内联进 `board.dts`，或放非 `-I` 的 `DTSI` 目录用 `/include/` 引入；`-I` 只放纯 C 宏头 |
 
-> **调试提示**：生成物是普通 C 表，直接用 `arm-none-eabi-nm` / 文本 grep `<build>/generated/board/mini_tree/board_probe.c` 看 probe 表是否含你的驱动；`board_nodes.h` 可直接打开看 ID 枚举。
+> **调试提示**：生成物是普通 C 表，直接用 `arm-none-eabi-nm` / 文本 grep `<build>/generated/board/mini_tree/board_probe.c` 看 probe 表是否含你的驱动；`board_nodes.h` 可直接打开看 ID 枚举。**`DEV_ID_COUNT` 是最快的健康指针**：等于 1 就是节点没进来，先查 include 路径。
+
+### 11.1 通用化：三类"构建通过但功能不对"的静默坑
+
+移植里最贵的 bug 不是编译报错，而是**编译、链接、生成全过，硬件却没反应**。它们有三个共同特征：① 不产生 error/warning；② 表象是"某块功能整体失效"而非单点异常；③ 根因都在**构建系统/启动约定**而非业务逻辑。抽象成三类，遇到时按类排查：
+
+| 类别 | 通用机理 | 快速自检 |
+| :--- | :--- | :--- |
+| **A. 输入被当成另一类东西解析**（本节 `-I` / `.dtsi`） | 同一份文件被放进错误类别的通道（头文件通道 vs 节点通道），解析器只取通道认可的片段，其余**静默丢弃** | 看生成物计数：节点数 / `DEV_ID_COUNT` / 各 `DTC_GEN_COUNT_*` 是否符合预期 |
+| **B. 覆盖没真正生效**（`OBJECT` 库 vs `STATIC` 库） | 弱符号桩在静态库里，链接器只按需抽出被引用的 `.o`；板级强实现若也进静态库却无人引用，就不会被抽出来链接，弱桩胜出 → "编过但没反应" | `nm` / `.map` 看符号到底解析到板级实现还是 `libmini_tree.a` 的 `MINI_WEAK` 桩 |
+| **C. 隐含前提没建立**（时钟 / 默认主频） | 外设依赖一个未在代码里显式建立的全局前提（主频）；芯片厂商模板常给保守默认值，前提错了不会报错，只会让所有派生量成比例出错 | 上电后实测一个可观测派生量（如 UART 波特率、tick 周期）反推前提是否正确 |
+
+这三类的完整排查流程、CLI/API 自检命令与"最小可观测回路"方法，见 [`porting/PORTING_GUIDE.md`](../../porting/PORTING_GUIDE.md) §4；逐项勾选见 [`porting/CHECKLIST.md`](../../porting/CHECKLIST.md)。
 
 ---
 

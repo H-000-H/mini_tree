@@ -51,6 +51,28 @@ extern "C" {
  * 不再统一预留 128B: 裸机锁 12B, RTOS 锁 44~80B。板级可用 -D 覆盖。
  * 若板级 FreeRTOS 打开 queue sets / trace facility 等增大 StaticSemaphore_t
  * 的选项, 请 -D 覆盖 MINI_MUTEX_STORAGE_SIZE / MINI_SEM_STORAGE_SIZE。 */
+#if defined(CONFIG_OS_MINI_OS)
+/* mini-os 对象含 name[MINI_OS_SEMAPHORE_NAME_LEN] 与可选的按名注册链表节点,
+ * 尺寸随 Kconfig 变化: mutex = len + 32 (+16 若 FIND_BY_NAME),
+ * sem = len + 16 (+8 若 FIND_BY_NAME)。默认 len=32 / 不开按名 = 64 / 48。 */
+#if defined(CONFIG_MINI_OS_SEMAPHORE_NAME_LEN)
+#define MINI_BACKEND_OS_SEM_NAME_LEN CONFIG_MINI_OS_SEMAPHORE_NAME_LEN
+#elif defined(CONFIG_SEMAPHORE_NAME_LEN)
+#define MINI_BACKEND_OS_SEM_NAME_LEN CONFIG_SEMAPHORE_NAME_LEN
+#elif defined(MINI_OS_SEMAPHORE_NAME_LEN)
+#define MINI_BACKEND_OS_SEM_NAME_LEN MINI_OS_SEMAPHORE_NAME_LEN
+#else
+#define MINI_BACKEND_OS_SEM_NAME_LEN 32U
+#endif
+#if defined(CONFIG_MINI_OS_FIND_BY_NAME)
+#define MINI_BACKEND_OS_FIND_BY_NAME CONFIG_MINI_OS_FIND_BY_NAME
+#elif defined(MINI_OS_FIND_BY_NAME)
+#define MINI_BACKEND_OS_FIND_BY_NAME MINI_OS_FIND_BY_NAME
+#else
+#define MINI_BACKEND_OS_FIND_BY_NAME 0
+#endif
+#endif
+
 #ifndef MINI_MUTEX_STORAGE_SIZE
 #if defined(CONFIG_OS_BARE)
 #if defined(CONFIG_CPU_CORES) && (CONFIG_CPU_CORES > 1)
@@ -59,7 +81,9 @@ extern "C" {
 #define MINI_MUTEX_STORAGE_SIZE 12U
 #endif
 #elif defined(CONFIG_OS_MINI_OS)
-#define MINI_MUTEX_STORAGE_SIZE 64U
+#define MINI_MUTEX_STORAGE_SIZE                                                \
+	(MINI_BACKEND_OS_SEM_NAME_LEN + 32U +                                  \
+	 (MINI_BACKEND_OS_FIND_BY_NAME ? 16U : 0U))
 #elif defined(CONFIG_OS_RTTHREAD)
 #define MINI_MUTEX_STORAGE_SIZE 56U
 #elif defined(CONFIG_OS_FREERTOS)
@@ -73,7 +97,9 @@ extern "C" {
 #if defined(CONFIG_OS_BARE)
 #define MINI_SEM_STORAGE_SIZE 16U
 #elif defined(CONFIG_OS_MINI_OS)
-#define MINI_SEM_STORAGE_SIZE 48U
+#define MINI_SEM_STORAGE_SIZE                                                  \
+	(MINI_BACKEND_OS_SEM_NAME_LEN + 16U +                                  \
+	 (MINI_BACKEND_OS_FIND_BY_NAME ? 8U : 0U))
 #elif defined(CONFIG_OS_RTTHREAD)
 #define MINI_SEM_STORAGE_SIZE 44U
 #elif defined(CONFIG_OS_FREERTOS)

@@ -185,7 +185,7 @@
 | 项 | 默认/实测 | 调整方式 |
 | :--- | :--- | :--- |
 | 设备表 `devices` | 44 B × 节点数 | DTS `status = "disabled"` 后节点直接被 dtc-lite 裁剪，表项/ID 消失 |
-| 设备锁 `device_lock_storage` | 按后端：bare 12 B / mini-os 64 B / RT-Thread 56 B / FreeRTOS 76 B × 锁槽；仅 okay、非 direct 且绑定驱动的节点占槽 | 禁用节点/减少驱动设备；FreeRTOS 锁已去掉冗余句柄字段 |
+| 设备锁 `device_lock_storage` | 按后端：bare 12 B / mini-os 默认 64 B（= `MINI_OS_SEMAPHORE_NAME_LEN` + 32，开按名注册再加 16）/ RT-Thread 56 B / FreeRTOS 76 B × 锁槽；仅 okay、非 direct 且绑定驱动的节点占槽 | 禁用节点/减少驱动设备；mini-os 调名字长度/关按名注册可缩小；FreeRTOS 锁已去掉冗余句柄字段 |
 | 外设 VFS/总线池 | 随 `DTC_GEN_COUNT_*` 缩放；UART host 736 B（收环 512）、ADC 约 992 B/节点、DAC 480 B/节点、USB VFS client 池约 376 B/客户端 | 只保留实际使用的 DTS 节点；大缓冲用 `-D` 调小（`DMA_BUFFER_SIZE`/`DAC_DMA_BUFFER_SIZE` 默认 64、`HAL_UART_RX_RING_SIZE` 默认 512） |
 | mini-log | 控制台环 512 + 故障区 176 + flash 落盘约 778（环 512 + 单帧 138 + 行 128 + 帧头） | 关闭 flash 落盘省约 0.6 KB；`MINI_LOG_RING_SIZE` / `MINI_LOG_FLASH_RING_SIZE` 可调小；CRC 默认逐位法（省 1 KB 表） |
 | EventBus / 下半部 | S3 中 `bus` 648 + `s_wq` 188，约 0.8 KB | 新项目默认关闭（ESP-IDF 路径同样只有显式 `=y` 才编入） |

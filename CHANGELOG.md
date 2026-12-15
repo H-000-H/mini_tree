@@ -1,5 +1,11 @@
 ## [Unreleased] / 未发布
 
+### 修复 mini-os 静态锁/信号量尺寸未跟随 Kconfig
+
+- `MINI_MUTEX_STORAGE_SIZE` / `MINI_SEM_STORAGE_SIZE` 在 mini-os 后端原为固定 64 / 48 B，只在默认 `CONFIG_MINI_OS_SEMAPHORE_NAME_LEN=32` 且关闭 `CONFIG_MINI_OS_FIND_BY_NAME` 时成立。ARM Cortex-M4 实测：开按名注册 → mutex 80 / sem 56 B；名字长度 64 → 96 / 80 B；两者都开 → 112 / 88 B，都超过原预留（编译期 `_Static_assert` 会挡住，但配置一改就编不过）。
+- 改为按配置计算：mutex = `name_len + 32`（开按名注册再加 16），sem = `name_len + 16`（开按名注册再加 8）；默认仍为 64 / 48 B，不增加默认内存占用。四组配置用 `arm-none-eabi-gcc` 实测 `sizeof` 与公式逐字节一致。
+- 同步更新 `docs/{cn,en}/memory_footprint.md` 中 mini-os 锁尺寸的描述。
+
 ### 修复 genconfig.py 污染仓库根 .config
 
 - 移除 `_sync_dotconfig()`：它把外部工程传入的 `--config`（如 `<proj>/board/config/bare.config`）无条件复制回 Kconfig 源目录的 `.config`（仓库根、git 跟踪文件）。库自身构建时源==目标直接 return，等于 no-op；只有外部工程构建时真正动作——而那恰恰是有害的：每次配置外部工程都会把库的测试配置整份覆盖掉（CM7/USB/EventBus/BH/mini-log Flash → 外部值），并用 `write_bytes` 绕过 `_needs_update` 每次 touch 触发 `CMAKE_CONFIGURE_DEPENDS` 重配。库配置不应由消费方反向写入。删除后外部工程的 `config.h` 生成不受影响。
@@ -14,7 +20,7 @@
   - `README.md`：`SYSTEM` 默认 n → "可选模块除 `SYSTEM` 默认 y 外全部 n"。
   - `peripherals.md`：`dt-bindings/gpio.h` 等 4 个路径改为实际的 `board/dt-bindings/{gpio,spi,tim,uart}/xxx-parameter.h`。
   - `board_linux_vs_device_model.md`：`vfs/spi/spi_client.c` → `vfs/spi/vfs-spi.c`。
-- **核验通过项**：文档引用的 API 全部在源码中存在；39 个产品驱动、锁尺寸（bare 12 / mini-os 64 / RT-Thread 56 / FreeRTOS 76 B）、kconfiglib 14.1.0、RT-Thread 5.3.0 等数字与源码一致。
+- **核验通过项**：文档引用的 API 全部在源码中存在；39 个产品驱动、锁尺寸（默认配置：bare 12 / mini-os 64 / RT-Thread 56 / FreeRTOS 76 B）、kconfiglib 14.1.0、RT-Thread 5.3.0 等数字与源码一致。mini-os 尺寸随 Kconfig 变化的修正见本页上方条目。
 
 ### 重写指南文档，收敛到 porting 层
 

@@ -185,7 +185,7 @@
 | Item | Default / measured | How to adjust |
 | :--- | :--- | :--- |
 | Device table `devices` | 44 B × node count | `status = "disabled"` removes the node at dtc-lite generation time (ID/table entry disappear) |
-| Device locks `device_lock_storage` | Per backend: bare 12 B / mini-os 64 B / RT-Thread 56 B / FreeRTOS 76 B × lock slots; only `okay`, non-`direct`, driver-bound nodes get slots | Disable nodes / remove drivers; FreeRTOS lock's redundant handle field removed |
+| Device locks `device_lock_storage` | Per backend: bare 12 B / mini-os 64 B by default (`MINI_OS_SEMAPHORE_NAME_LEN` + 32, +16 with by-name registry) / RT-Thread 56 B / FreeRTOS 76 B × lock slots; only `okay`, non-`direct`, driver-bound nodes get slots | Disable nodes / remove drivers; shrink mini-os name length or disable by-name registry; FreeRTOS lock's redundant handle field removed |
 | Peripheral VFS/bus pools | Scale with `DTC_GEN_COUNT_*`; UART host 736 B (512 B RX ring), ADC ~992 B/node, DAC 480 B/node, USB VFS client ~376 B/client | Keep only used DTS nodes; shrink large buffers with `-D` (`DMA_BUFFER_SIZE`/`DAC_DMA_BUFFER_SIZE` now default 64, `HAL_UART_RX_RING_SIZE` default 512) |
 | mini-log | Console ring 512 + fault area 176 + flash sink ~778 (ring 512 + frame 138 + line 128 + header) | Disable flash sink (~0.6 KB); tune `MINI_LOG_RING_SIZE` / `MINI_LOG_FLASH_RING_SIZE`; CRC bitwise by default (saves 1 KB table) |
 | EventBus / bottom half | S3: `bus` 648 + `s_wq` 188, ~0.8 KB | Off by default for new projects (ESP-IDF path also only compiles with explicit `=y`) |

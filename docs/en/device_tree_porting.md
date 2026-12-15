@@ -64,6 +64,8 @@ python3 tools/dts/dtc-lite.py board/dts/board.dts <build>/generated <driver_dirs
 
 > **Core rule**: this repo keeps only placeholder examples; put real board files in the platform project and override via CMake variables. Do **not** stuff vendor-specific dtsi into `board/dtsi/` (use `VENDOR_INC_DIRS` for vendor macros).
 
+> **⚠ Silent pitfall 1: `-I` search paths are for macro extraction only, never for pulling in nodes.** Any header reached through `-I` (including `VENDOR_INC_DIRS`) is processed by dtc-lite via `cpp -dM` to extract **only `#define` / enum constants**; DTS nodes in that file are silently discarded with no error (decided by `_is_extra_header()` in `compiler.py`). So **never** put a `.dtsi` in an `-I` directory and `#include` it — that brings in its macros, not its nodes. Either **inline the SoC nodes directly into `board.dts`**, or keep them in a non-`-I` `DTSI` directory and include them with `/include/`. Typical symptom: `DEV_ID_COUNT == 1` (root node only) with a clean 0-error build. See §11.
+
 ---
 
 ## 4. Writing node templates (DTSI)
@@ -397,8 +399,21 @@ The device tree only declares what hardware exists and how it is connected. HAL 
 | driver can't find bus | `board_dev_get(DEV_ID_i2c0)` errors | confirm `i2c0` is `status="okay"` and has an enum in `board_nodes.h` |
 | changed dts not effective | incremental build didn't rerun dtc-lite | clean `<build>/generated` or trigger CMake reconfigure (dts / `.config` are `CONFIGURE_DEPENDS`) |
 | vendor macros not found | dt-bindings path missing | put in `board/dt-bindings/` or use `VENDOR_INC_DIRS` |
+| **`DEV_ID_COUNT == 1`, device tree reduced to a lone root node, yet 0 errors** | a `.dtsi` was put in `-I` / `VENDOR_INC_DIRS` and pulled in with `#include`: `compiler.py:_is_extra_header()` classifies it as an extra header, so it only runs `cpp -dM` to extract macros and **drops all nodes silently** | keep `.dtsi` out of `-I`; inline SoC nodes directly into `board.dts`, or place them in a non-`-I` `DTSI` dir and use `/include/`; reserve `-I` for pure C macro headers |
 
-> **Debug hint**: generated artifacts are plain C tables — grep `<build>/generated/board/mini_tree/board_probe.c` for your driver's probe, or open `board_nodes.h` to inspect the ID enum.
+> **Debug hint**: generated artifacts are plain C tables — grep `<build>/generated/board/mini_tree/board_probe.c` for your driver's probe, or open `board_nodes.h` to inspect the ID enum. **`DEV_ID_COUNT` is the fastest health probe**: a value of 1 means nodes never arrived — check the include path first.
+
+### 11.1 Generalization: three "builds clean, hardware dead" silent pitfalls
+
+The expensive bugs in porting are not compile errors — they are cases where compilation, linking, and generation all succeed but the hardware does nothing. They share three traits: ① no error/warning is emitted; ② the symptom is "a whole feature is dead" rather than a single point failure; ③ the root cause lives in the **build system / startup contract**, not business logic. Generalize them into three classes and triage by class:
+
+| Class | General mechanism | Quick self-check |
+| :--- | :--- | :--- |
+| **A. Input parsed as the wrong kind** (this section's `-I` / `.dtsi`) | the same file is routed into the wrong channel (header channel vs node channel); the parser takes only what that channel understands and **silently drops the rest** | inspect generated counts: node count / `DEV_ID_COUNT` / each `DTC_GEN_COUNT_*` against expectations |
+| **B. Override that never takes effect** (`OBJECT` vs `STATIC` library) | a weak stub sits in a static library, from which the linker pulls only referenced `.o`s; if the board's strong implementation is also in a static library and unreferenced, it is never pulled in and the weak stub wins → "compiles but no response" | use `nm` / `.map` to see whether the symbol resolves to the board implementation or the `MINI_WEAK` stub in `libmini_tree.a` |
+| **C. Implicit premise never established** (clock / default frequency) | peripherals depend on a global premise (the clock) that is never explicitly set in code; vendor startup templates default to a conservative value, and a wrong premise causes no error — it just scales every derived quantity wrong | after boot, measure one observable derived quantity (UART baud rate, tick period) and back-compute whether the premise is correct |
+
+For the full triage flow, CLI/API self-check commands, and the "smallest observable loop" method, see [`porting/PORTING_GUIDE.md`](../../porting/PORTING_GUIDE.md) §4; for the itemized checklist see [`porting/CHECKLIST.md`](../../porting/CHECKLIST.md).
 
 ---
 
