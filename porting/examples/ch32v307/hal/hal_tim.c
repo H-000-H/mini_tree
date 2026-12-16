@@ -192,6 +192,9 @@ mt_err_t hal_tim_device_init(hal_tim_device *pdev, hal_tim_platform_unique_confi
 	if ((pdev == NULL) || (host == NULL) || (host->tim_handle == 0U))
 		return MINI_ERR_INVAL;
 
+	if ((pdev->host != NULL) && (pdev->host->tim_handle != 0U))
+		(void)hal_tim_close(pdev);
+
 	pdev->host   = host;
 	pdev->unique = unique;
 	return MINI_OK;
@@ -209,7 +212,10 @@ mt_err_t hal_tim_device_deinit(hal_tim_device *pdev)
 		return MINI_ERR_INVAL;
 
 	if ((pdev->host != NULL) && (pdev->host->tim_handle != 0U))
+	{
+		(void)hal_tim_close(pdev);
 		TIM_DeInit((TIM_TypeDef *)pdev->host->tim_handle);
+	}
 
 	pdev->host   = NULL;
 	pdev->unique = NULL;
@@ -297,6 +303,9 @@ mt_err_t hal_tim_close(hal_tim_device *pdev)
 	tim = (TIM_TypeDef *)pdev->host->tim_handle;
 	if (pdev->host->irqn >= 0)
 		NVIC_DisableIRQ((IRQn_Type)pdev->host->irqn);
+	tim->DMAINTENR = 0U;
+	tim->INTFR     = 0U;
+	tim->CCER      = 0U;
 	if (tim_is_apb2(pdev->host->tim_handle))
 		TIM_CtrlPWMOutputs(tim, DISABLE);
 	TIM_Cmd(tim, DISABLE);

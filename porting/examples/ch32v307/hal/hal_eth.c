@@ -82,6 +82,9 @@ mt_err_t hal_eth_init(struct hal_eth_dev *pdev, const struct hal_eth_config *cfg
 	if ((cfg->mtu != 0U) && (cfg->mtu > ETH_MAX_PACKET_SIZE))
 		return MINI_ERR_INVAL;
 
+	if (pdev->is_open)
+		(void)hal_eth_close(pdev);
+
 	pdev->cfg = *cfg;
 	if (pdev->cfg.mtu == 0U)
 		pdev->cfg.mtu = HAL_ETH_DEFAULT_MTU;
@@ -121,15 +124,19 @@ mt_err_t hal_eth_deinit(struct hal_eth_dev *pdev)
 	if (pdev == NULL)
 		return MINI_ERR_INVAL;
 
-	ETH_DMATransmissionCmd(DISABLE);
-	ETH_DMAReceptionCmd(DISABLE);
-	ETH_MACTransmissionCmd(DISABLE);
-	ETH_MACReceptionCmd(DISABLE);
-	ETH_DMAITConfig(ETH_DMA_IT_NIS | ETH_DMA_IT_R, DISABLE);
+	if (pdev->cfg.base_addr != 0U)
+	{
+		ETH_DMATransmissionCmd(DISABLE);
+		ETH_DMAReceptionCmd(DISABLE);
+		ETH_MACTransmissionCmd(DISABLE);
+		ETH_MACReceptionCmd(DISABLE);
+		ETH_DMAITConfig(ETH_DMA_IT_NIS | ETH_DMA_IT_R, DISABLE);
 
-	RCC_AHBPeriphClockCmd(RCC_AHBPeriph_ETH_MAC | RCC_AHBPeriph_ETH_MAC_Tx |
-				      RCC_AHBPeriph_ETH_MAC_Rx,
-			      DISABLE);
+		RCC_AHBPeriphClockCmd(RCC_AHBPeriph_ETH_MAC | RCC_AHBPeriph_ETH_MAC_Tx |
+					      RCC_AHBPeriph_ETH_MAC_Rx,
+				      DISABLE);
+		pdev->cfg.base_addr = 0U;
+	}
 
 	pdev->is_open = false;
 	pdev->rx_cb   = NULL;
@@ -170,6 +177,8 @@ mt_err_t hal_eth_close(struct hal_eth_dev *pdev)
 {
 	if (pdev == NULL)
 		return MINI_ERR_INVAL;
+	if (!pdev->is_open)
+		return MINI_OK;
 
 	ETH_DMATransmissionCmd(DISABLE);
 	ETH_DMAReceptionCmd(DISABLE);

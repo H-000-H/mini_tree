@@ -59,6 +59,9 @@ mt_err_t hal_dac_device_init(hal_dac_device *pdev, hal_dac_host_config *host_cfg
 	if ((pdev == NULL) || (host_cfg == NULL) || (unique_cfg == NULL))
 		return MINI_ERR_INVAL;
 
+	if (pdev->host != NULL)
+		(void)hal_dac_force_stop(pdev);
+
 	pdev->host   = host_cfg;
 	pdev->unique = unique_cfg;
 	return MINI_OK;
@@ -107,6 +110,7 @@ mt_err_t hal_dac_init(hal_dac_device *pdev)
 	host = pdev->host;
 	if (host->config.dac_clk_periph != 0U)
 		RCC_APB1PeriphClockCmd(host->config.dac_clk_periph, ENABLE);
+	(void)hal_dac_force_stop(pdev);
 
 	if ((host->gpio_cfg.port != 0U) && (host->gpio_cfg.pin != 0U))
 	{

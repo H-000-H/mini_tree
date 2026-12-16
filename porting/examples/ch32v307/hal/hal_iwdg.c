@@ -120,7 +120,9 @@ mt_err_t hal_iwdg_init(struct hal_iwdg_dev *pdev, const struct hal_iwdg_config *
 	pdev->cfg.prer		= prer;
 	pdev->cfg.rlr		= rlr;
 	pdev->normal_timeout_ms = cfg->timeout_ms;
-	pdev->active		= 0;
+	/* IWDG 一经启动不可硬件停止, 重复 init 时保留 active 标志以免拒绝喂狗 */
+	if (pdev->active == 0)
+		pdev->active = 0;
 
 	return MINI_OK;
 }

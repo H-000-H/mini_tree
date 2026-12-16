@@ -49,6 +49,9 @@ MINI_WEAK mt_err_t hal_uart_dev_init(struct hal_uart_bus_host	  *host,
 	if ((!host || !cfg) || (cfg->baud_rate == 0))
 		return MINI_ERR_INVAL;
 
+	if (host->hw_inited)
+		(void)hal_uart_dev_hw_close(host);
+
 	host->cfg	 = *cfg;
 	host->uart	 = cfg->uart;
 	host->hw_inited	 = false;
@@ -176,6 +179,14 @@ MINI_WEAK mt_err_t hal_uart_dev_hw_close(struct hal_uart_bus_host *host)
 		return MINI_ERR_INVAL;
 	if (!host->hw_inited)
 		return MINI_OK; /*未初始化 hal不管引用计数*/
+	USART_DMACmd((USART_TypeDef *)host->uart, USART_DMAReq_Tx, DISABLE);
+	if ((host->cfg.dma_cfg.dma_enable != 0U) && (host->cfg.dma_cfg.dma_handle != 0U))
+	{
+		DMA_Channel_TypeDef *chan = ch32_dma_channel(host->cfg.dma_cfg.dma_handle,
+							     host->cfg.dma_cfg.dma_stream);
+		if (chan != NULL)
+			DMA_Cmd(chan, DISABLE);
+	}
 	USART_Cmd((USART_TypeDef *)host->uart, DISABLE);
 	host->hw_inited = false;
 	return MINI_OK;

@@ -195,6 +195,9 @@ mt_err_t hal_i2c_bus_host_init(struct hal_i2c_bus_host *host, int hw_idx,
 	if ((host == NULL) || (cfg == NULL) || (cfg->i2c == 0U))
 		return MINI_ERR_INVAL;
 
+	if (host->hw_inited || (host->ref_count > 0))
+		(void)hal_i2c_bus_host_deinit(host);
+
 	host->cfg	= *cfg;
 	host->i2c	= cfg->i2c;
 	host->hw_idx	= hw_idx;
@@ -216,7 +219,10 @@ mt_err_t hal_i2c_bus_host_deinit(struct hal_i2c_bus_host *host)
 	if (host == NULL)
 		return MINI_ERR_INVAL;
 
-	if (host->i2c != 0U)
+	if (host->hw_inited && (host->cfg.irqn >= 0))
+		NVIC_DisableIRQ((IRQn_Type)host->cfg.irqn);
+
+	if (host->hw_inited && (host->i2c != 0U))
 	{
 		I2C_Cmd((I2C_TypeDef *)host->i2c, DISABLE);
 		I2C_DeInit((I2C_TypeDef *)host->i2c);
@@ -241,6 +247,9 @@ mt_err_t hal_i2c_dev_init(struct hal_i2c_dev *pdev, struct hal_i2c_bus_host *hos
 	if (dev_cfg->addr_width != 0U)
 		return MINI_ERR_NOTSUPP;
 
+	while ((pdev->hw_open > 0) && (pdev->ctlr != NULL))
+		(void)hal_i2c_dev_hw_close(pdev);
+
 	pdev->ctlr    = host;
 	pdev->cfg     = *dev_cfg;
 	pdev->hw_open = 0;
@@ -257,6 +266,9 @@ mt_err_t hal_i2c_dev_deinit(struct hal_i2c_dev *pdev)
 {
 	if (pdev == NULL)
 		return MINI_ERR_INVAL;
+
+	while ((pdev->hw_open > 0) && (pdev->ctlr != NULL))
+		(void)hal_i2c_dev_hw_close(pdev);
 
 	pdev->ctlr    = NULL;
 	pdev->hw_open = 0;
@@ -315,12 +327,14 @@ mt_err_t hal_i2c_dev_hw_close(struct hal_i2c_dev *pdev)
 		return MINI_ERR_INVAL;
 
 	host = pdev->ctlr;
-	if (pdev->hw_open > 0)
-		pdev->hw_open--;
+	if (pdev->hw_open <= 0)
+		return MINI_OK;
+
+	pdev->hw_open--;
 	if (host->ref_count > 0)
 		host->ref_count--;
 
-	if (host->ref_count == 0)
+	if ((host->ref_count == 0) && host->hw_inited)
 	{
 		if (host->cfg.irqn >= 0)
 			NVIC_DisableIRQ((IRQn_Type)host->cfg.irqn);

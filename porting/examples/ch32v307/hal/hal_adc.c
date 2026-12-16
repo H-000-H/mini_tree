@@ -92,7 +92,23 @@ mt_err_t hal_adc_device_deinit(hal_adc_device *pdev)
 		return MINI_ERR_INVAL;
 
 	if ((pdev->host != NULL) && (pdev->host->adc_handle != 0U))
-		ADC_DeInit((ADC_TypeDef *)pdev->host->adc_handle);
+	{
+		ADC_TypeDef *adc = (ADC_TypeDef *)pdev->host->adc_handle;
+		if ((pdev->host->dma_cfg.dma_enable != 0U) && (pdev->host->dma_cfg.dma_handle != 0U))
+		{
+			DMA_Channel_TypeDef *chan = ch32_dma_channel(pdev->host->dma_cfg.dma_handle,
+								     pdev->host->dma_cfg.dma_stream);
+			if (chan != NULL)
+			{
+				DMA_ITConfig(chan, DMA_IT_TC, DISABLE);
+				DMA_Cmd(chan, DISABLE);
+				DMA_DeInit(chan);
+			}
+		}
+		ADC_DMACmd(adc, DISABLE);
+		ADC_Cmd(adc, DISABLE);
+		ADC_DeInit(adc);
+	}
 
 	pdev->host   = NULL;
 	pdev->unique = NULL;
@@ -184,6 +200,19 @@ mt_err_t hal_adc_deinit_all_adcx(hal_adc_device *pdev)
 	if ((pdev == NULL) || (pdev->host == NULL) || (pdev->host->adc_handle == 0U))
 		return MINI_ERR_INVAL;
 
+	if ((pdev->host->dma_cfg.dma_enable != 0U) && (pdev->host->dma_cfg.dma_handle != 0U))
+	{
+		DMA_Channel_TypeDef *chan = ch32_dma_channel(pdev->host->dma_cfg.dma_handle,
+							     pdev->host->dma_cfg.dma_stream);
+		if (chan != NULL)
+		{
+			DMA_ITConfig(chan, DMA_IT_TC, DISABLE);
+			DMA_Cmd(chan, DISABLE);
+			DMA_DeInit(chan);
+		}
+	}
+	ADC_DMACmd((ADC_TypeDef *)pdev->host->adc_handle, DISABLE);
+	ADC_TempSensorVrefintCmd(DISABLE);
 	ADC_Cmd((ADC_TypeDef *)pdev->host->adc_handle, DISABLE);
 	ADC_DeInit((ADC_TypeDef *)pdev->host->adc_handle);
 	return MINI_OK;

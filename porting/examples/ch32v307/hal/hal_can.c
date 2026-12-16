@@ -75,6 +75,9 @@ mt_err_t hal_can_bus_host_init(struct hal_can_bus_host *host, int hw_idx,
 	if ((host == NULL) || (cfg == NULL) || (cfg->can == 0U))
 		return MINI_ERR_INVAL;
 
+	if (host->hw_inited || (host->ref_count > 0))
+		(void)hal_can_bus_host_deinit(host);
+
 	host->cfg	= *cfg;
 	host->can	= cfg->can;
 	host->priv	= NULL;
@@ -98,9 +101,18 @@ mt_err_t hal_can_bus_host_deinit(struct hal_can_bus_host *host)
 	if (host == NULL)
 		return MINI_ERR_INVAL;
 
-	if (host->can != 0U)
-		CAN_DeInit((CAN_TypeDef *)host->can);
+	if ((host->hw_inited || (host->ref_count > 0)) && (host->cfg.irqn >= 0))
+		NVIC_DisableIRQ((IRQn_Type)host->cfg.irqn);
 
+	if (host->hw_inited && (host->can != 0U))
+	{
+		CAN_ITConfig((CAN_TypeDef *)host->can, CAN_IT_FMP0 | CAN_IT_FMP1, DISABLE);
+		CAN_DeInit((CAN_TypeDef *)host->can);
+	}
+
+	host->priv	= NULL;
+	host->rx_cb	= NULL;
+	host->rx_user	= NULL;
 	host->ref_count = 0;
 	host->bus_ready = false;
 	host->hw_inited = false;
@@ -178,6 +190,9 @@ mt_err_t hal_can_hw_close(struct hal_can_bus_host *host)
 
 	if ((host == NULL) || (host->can == 0U))
 		return MINI_ERR_INVAL;
+
+	if ((host->ref_count == 0) && !host->hw_inited)
+		return MINI_OK;
 
 	if (host->ref_count > 0)
 		host->ref_count--;

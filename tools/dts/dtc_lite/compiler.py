@@ -32,7 +32,9 @@ from .platform import is_platform_node
 class DTSCompiler:
     """DTS 编译管线: 预处理 → AST 解析 → Overlay/引用消解 → 驱动匹配与拓扑建图."""
 
-    _CPP_CANDIDATES: Tuple[str, ...] = ('arm-none-eabi-gcc', 'arm-none-eabi-cpp', 'gcc', 'cpp')
+    _CPP_CANDIDATES: Tuple[str, ...] = ('arm-none-eabi-gcc', 'arm-none-eabi-cpp', 'gcc', 'cpp', 'clang')
+    _DTS_SUFFIXES: Tuple[str, ...] = ('.dts', '.dtsi', '.overlay')
+    _HEADER_SUFFIXES: Tuple[str, ...] = ('.h', '.hpp', '.hh', '.hxx')
     _CPP_ENV_VARS: Tuple[str, ...] = (
         'ARM_NONE_EABI_GCC_PATH',
         'GNUARM_TOOLCHAIN_PATH',
@@ -112,18 +114,50 @@ class DTSCompiler:
                 return c
         return compat_prop.strings[0]
 
-    # ───────────────────────── 厂商 C 头文件宏/枚举提取 ─────────────────────────
+    # ───────────────────────── 厂商/普通 C 头文件宏/枚举提取 ─────────────────────────
+
+    @classmethod
+    def _is_dts_file(cls, path: Path) -> bool:
+        """Devicetree 源文件/片段 (.dts / .dtsi / .overlay)，绝不可送给 cpp -dM 吞掉节点。"""
+        return path.suffix.lower() in cls._DTS_SUFFIXES
+
+    @classmethod
+    def _is_c_header(cls, path: Path) -> bool:
+        """普通 C/C++ 头文件 (.h / .hpp / .hh / .hxx)，只提宏与枚举，不灌入 DTS 解析器。"""
+        return path.suffix.lower() in cls._HEADER_SUFFIXES
+
+    def _is_dt_bindings_header(self, path: Path) -> bool:
+        """dt-bindings 手写宏头：由内置预处理器解析，优先级高于厂商头文件。"""
+        return self._is_c_header(path) and ('dt-bindings' in path.resolve().parts)
 
     def _is_extra_header(self, path: Path) -> bool:
-        norm = path.resolve()
-        return any(norm.is_relative_to(d.resolve()) for d in self._extra_inc_dirs)
+        return self._is_c_header(path) and not self._is_dt_bindings_header(path)
 
-    def _cpp_cache_path(self, header_path: Path) -> Optional[Path]:
+    def _cpp_inc_dirs_for(self, header_path: Path) -> List[Path]:
+        """构造 cpp 搜索路径: 命令行 -I + 当前头文件目录 + board/mini_tree 根目录 (去重保序)."""
+        dirs: List[Path] = []
+        seen: Set[Path] = set()
+        for d in (
+            *self._extra_inc_dirs,
+            header_path.parent,
+            self.board_dir,
+            self.mini_tree_board_dir,
+        ):
+            try:
+                rd = d.resolve()
+            except OSError:
+                continue
+            if rd.is_dir() and rd not in seen:
+                seen.add(rd)
+                dirs.append(rd)
+        return dirs
+
+    def _cpp_cache_path(self, header_path: Path, cpp_inc_dirs: List[Path]) -> Optional[Path]:
         if not self.out_dir:
             return None
         try:
             mtime = header_path.stat().st_mtime
-        except OSError:                                    
+        except OSError:
             return None
         if self._cpp_cache_dir is None:
             cache_dir = self.out_dir / '.dtc_cache'
@@ -132,12 +166,26 @@ class DTSCompiler:
         key_data: Dict[str, Any] = {
             'path': str(header_path.resolve()),
             'mtime': mtime,
-            'inc': sorted(str(d.resolve()) for d in self._extra_inc_dirs),
+            'inc': sorted(str(d) for d in cpp_inc_dirs),
             'def': sorted(self._extra_defines),
             'cpp': self._cpp or '',
         }
         key = hashlib.sha256(json.dumps(key_data, sort_keys=True).encode('utf-8')).hexdigest()
         return self._cpp_cache_dir / f'{key}.json'
+
+    def _load_c_header(self, header_path: Path) -> None:
+        """加载 C 头文件: dt-bindings 走高优内置提宏; 其余 .h 走 cpp 提取 #define 与 enum."""
+        if self._is_dt_bindings_header(header_path):
+            text = header_path.read_text(encoding='utf-8')
+            self._preprocess_lines(text, header_path.parent)
+            self._extract_enums_from_text(text)
+            return
+
+        if not self._extract_header_macros(header_path):
+            # 无外部 cpp 时退化为内置提宏 + 枚举提取，且丢弃 C 声明文本，避免污染 DTS 语法树
+            text = header_path.read_text(encoding='utf-8')
+            self._preprocess_lines(text, header_path.parent)
+            self._extract_enums_from_text(text)
 
     def _extract_header_macros(self, header_path: Path) -> bool:
         """调用工具链 cpp 提取外部 C 头文件的全部 #define 与 enum 常量."""
@@ -149,10 +197,11 @@ class DTSCompiler:
         if cpp is None:
             return False
 
+        cpp_inc_dirs = self._cpp_inc_dirs_for(header_path)
         define_text = ''
         enum_text = ''
         from_cache = False
-        cache_path = self._cpp_cache_path(header_path)
+        cache_path = self._cpp_cache_path(header_path, cpp_inc_dirs)
         if cache_path and cache_path.is_file():
             try:
                 data: Dict[str, str] = json.loads(cache_path.read_text(encoding='utf-8'))
@@ -163,7 +212,7 @@ class DTSCompiler:
                 pass
 
         if not from_cache:
-            inc_args = [f'-I{d}' for d in self._extra_inc_dirs] + [f'-D{d}' for d in self._extra_defines]
+            inc_args = [f'-I{d}' for d in cpp_inc_dirs] + [f'-D{d}' for d in self._extra_defines]
             cmd_dm = [cpp, '-E', '-P', '-dM', '-x', 'c'] + inc_args + [str(header_path)]
             try:
                 proc = subprocess.run(cmd_dm, capture_output=True, text=True, timeout=30, check=False)
@@ -330,17 +379,21 @@ class DTSCompiler:
             stripped = line.strip()
 
             # 1) #include "..." / #include <...> / /include/ "..."
-            m = (
+            m_dts_inc = re.match(r'/include/\s+"([^"]+)"', stripped)
+            m_c_inc = (
                 re.match(r'#include\s+"([^"]+)"', stripped)
                 or re.match(r'#include\s+<([^>]+)>', stripped)
-                or re.match(r'/include/\s+"([^"]+)"', stripped)
             )
+            m = m_dts_inc or m_c_inc
             if m and not _skipping():
                 inc_path = self._resolve_inc(m.group(1), base_dir)
                 if inc_path:
-                    if self._is_extra_header(inc_path):
-                        if not self._extract_header_macros(inc_path):
-                            out.extend(self._preprocess_lines(inc_path.read_text(encoding='utf-8'), inc_path.parent))
+                    if m_dts_inc or self._is_dts_file(inc_path):
+                        # Devicetree 片段 (.dts/.dtsi/.overlay 或 /include/): 始终展开进 DTS 文本流
+                        out.extend(self._preprocess_lines(inc_path.read_text(encoding='utf-8'), inc_path.parent))
+                    elif self._is_c_header(inc_path):
+                        # C 头文件 (.h/.hpp): 提取宏与枚举，不污染 DTS 语法树
+                        self._load_c_header(inc_path)
                     else:
                         out.extend(self._preprocess_lines(inc_path.read_text(encoding='utf-8'), inc_path.parent))
                 continue
@@ -706,6 +759,7 @@ class DTSCompiler:
             merge_dts_node(target, ref)
             if ref.parent:
                 ref.parent.children = [c for c in ref.parent.children if c is not ref]
+            self._build_label_map(target)
 
     def _collect_ref_nodes(self, node: DtsNode, refs: List[DtsNode]) -> None:
         if node.name.startswith('&'):

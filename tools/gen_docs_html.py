@@ -33,6 +33,63 @@ ROOT = Path(__file__).resolve().parent.parent
 EXAMPLE_HAL = ROOT / "porting" / "examples" / "ch32v307" / "hal"
 OUT_HTML = ROOT / "docs" / "index.html"
 
+HAL_EXAMPLES = [
+    {
+        "key": "ch32v307",
+        "label": "CH32V307",
+        "badge": "RISC-V · WCH SPL",
+        "dir": ROOT / "porting" / "examples" / "ch32v307" / "hal",
+        "path_prefix": "porting/examples/ch32v307/hal",
+        "filename_fn": lambda f: f,
+        "common_hdrs": [
+            (
+                "ch32_hal_dma.h",
+                "CH32V307 共享 DMA 辅助头",
+                "UART / SPI / I2C / I2S / ADC / DAC 共用的 CH32 DMA 通道与 AHB 时钟映射辅助。",
+            )
+        ],
+    },
+    {
+        "key": "stm32f103",
+        "label": "STM32F103",
+        "badge": "ARM CM3 · LL + CAN/USB HAL",
+        "dir": ROOT / "porting" / "examples" / "stm32f103" / "hal",
+        "path_prefix": "porting/examples/stm32f103/hal",
+        "filename_fn": lambda f: f,
+        "common_hdrs": [
+            (
+                "f103_hal_common.h",
+                "STM32F103 公共辅助头",
+                "GPIO 时钟使能、AFIO/EXTI、DMA 通道与 NVIC 优先级公共辅助函数。",
+            )
+        ],
+    },
+    {
+        "key": "stm32f407",
+        "label": "STM32F407",
+        "badge": "ARM CM4F · LL + CAN HAL",
+        "dir": ROOT / "porting" / "examples" / "stm32f407" / "hal",
+        "path_prefix": "porting/examples/stm32f407/hal",
+        "filename_fn": lambda f: f,
+        "common_hdrs": [
+            (
+                "f407_hal_common.h",
+                "STM32F407 公共辅助头",
+                "AHB/APB 时钟使能、GPIO AF 复用与 DMA Stream 映射公共辅助函数。",
+            )
+        ],
+    },
+    {
+        "key": "esp_idf",
+        "label": "ESP-IDF 全系列",
+        "badge": "13 款 ESP32 通用 · 官方 IDF v6.1",
+        "dir": ROOT / "porting" / "examples" / "esp_idf" / "src",
+        "path_prefix": "porting/examples/esp_idf/src",
+        "filename_fn": lambda f: f[:-2] + "_esp.c",
+        "common_hdrs": [],
+    },
+]
+
 EXCLUDED_DIRS = {".git", ".github", ".vscode", ".idea", "build", "third_party", "_vendor", "__pycache__"}
 
 # 中文文档分组（遵循 docs/cn/SUMMARY.md 体系 + 全仓库文档）
@@ -709,6 +766,25 @@ def render_hal_notes(notes):
 
 
 def build_hal_section(search_index):
+    # 预加载全部示例平台的函数实现: plat_funcs[plat_key][canonical_fname][fn_name] = code
+    plat_funcs = {}
+    plat_mod_counts = {}
+    for ex in HAL_EXAMPLES:
+        pkey = ex["key"]
+        plat_funcs[pkey] = {}
+        cnt = 0
+        for _, flist in HAL_GROUPS:
+            for fname in flist:
+                ex_fname = ex["filename_fn"](fname)
+                ep = ex["dir"] / ex_fname
+                if ep.exists():
+                    cnt += 1
+                    ex_txt = ep.read_text(encoding="utf-8")
+                    plat_funcs[pkey][fname] = {
+                        f["name"]: f["code"] for f in extract_hal_functions(ex_txt)
+                    }
+        plat_mod_counts[pkey] = cnt
+
     modules = {}
     total_funcs = 0
     for _, flist in HAL_GROUPS:
@@ -730,8 +806,22 @@ def build_hal_section(search_index):
                 "funcs": funcs,
             }
 
+    plat_btns = "".join(
+        f'<button class="hal-plat-btn" data-plat="{ex["key"]}" onclick="setHalPlatform(\'{ex["key"]}\')">'
+        f'<span class="plat-name">{html.escape(ex["label"])}</span>'
+        f'<span class="plat-meta">{html.escape(ex["badge"])} · {plat_mod_counts[ex["key"]]}/{len(modules)}</span>'
+        f"</button>"
+        for ex in HAL_EXAMPLES
+    )
+    plat_bar_html = (
+        '<div class="hal-plat-bar" id="hal-plat-bar">'
+        '<div class="hal-plat-title">选择示例平台（同步切换下方所有 HAL 示例实现）</div>'
+        f'<div class="hal-plat-btns">{plat_btns}</div>'
+        "</div>"
+    )
+
     nav_parts = []
-    main_parts = []
+    main_parts = [plat_bar_html]
     for gname, flist in HAL_GROUPS:
         nav_parts.append(f'<div class="nav-group-title">{html.escape(gname)}</div>')
         main_parts.append(f'<h2 class="group-heading">{html.escape(gname)}</h2>')
@@ -788,48 +878,88 @@ def build_hal_section(search_index):
             else:
                 vfs_html = f'<div class="vfs-box hal-only">{html.escape(mod["tbl_title"] or "HAL-Only: 无 VFS / 无 DTS")}</div>'
 
+            # 该模块在各平台的可用状态徽章
+            mod_plat_tags = "".join(
+                f'<span class="mod-plat-tag {"ok" if fname in plat_funcs[ex["key"]] else "na"}" data-plat="{ex["key"]}">'
+                f'{html.escape(ex["label"])}'
+                + ("" if fname in plat_funcs[ex["key"]] else " (未覆盖)")
+                + "</span>"
+                for ex in HAL_EXAMPLES
+            )
+
             fn_cards = []
             for fn in mod["funcs"]:
                 brief_html = f'<p class="fn-brief">{html.escape(fn["brief"])}</p>' if fn["brief"] else ""
+                ex_tabs = []
+                ex_panes = []
+                for ex in HAL_EXAMPLES:
+                    pkey = ex["key"]
+                    code = plat_funcs[pkey].get(fname, {}).get(fn["name"])
+                    if code:
+                        ex_fname = ex["filename_fn"](fname)
+                        ex_tabs.append(
+                            f'<button class="ex-tab" data-plat="{pkey}" onclick="pickFnPlat(this,\'{pkey}\')">'
+                            f'{html.escape(ex["label"])}</button>'
+                        )
+                        ex_panes.append(
+                            f'<div class="ex-pane" data-plat="{pkey}">'
+                            f'<div class="ex-pane-meta">{html.escape(ex["path_prefix"])}/{html.escape(ex_fname)}</div>'
+                            f'<div class="codewrap"><button class="copy-btn" onclick="copyCode(this)">复制</button>'
+                            f'<pre><code>{highlight(code, "c")}</code></pre></div></div>'
+                        )
+                    else:
+                        ex_tabs.append(
+                            f'<button class="ex-tab na" data-plat="{pkey}" disabled title="该平台未包含此模块/函数">'
+                            f'{html.escape(ex["label"])} (无)</button>'
+                        )
+
                 fn_cards.append(
                     f'<div class="fn-card" id="fn-{fn["name"]}">'
                     f'<div class="fn-head"><code class="fn-name">{html.escape(fn["name"])}</code>'
                     f'<a class="anchor" href="#fn-{fn["name"]}">#</a></div>'
                     f'<div class="fn-sig"><code>{html.escape(fn["sig"])}</code></div>'
                     f'{brief_html}{render_hal_notes(fn["notes"])}'
-                    f'<details class="ex-box"><summary>查看 CH32V307 示例实现 ({html.escape(fname)})</summary>'
-                    f'<div class="codewrap"><button class="copy-btn" onclick="copyCode(this)">复制</button>'
-                    f'<pre><code>{highlight(fn["code"], "c")}</code></pre></div></details></div>'
+                    f'<details class="ex-box"><summary>查看示例实现 ({html.escape(fname)})</summary>'
+                    f'<div class="ex-tabs">{"".join(ex_tabs)}</div>'
+                    f'<div class="ex-fallback hidden">当前所选平台未实现此函数，已自动回退显示可用参考实现</div>'
+                    f'{"".join(ex_panes)}</details></div>'
                 )
 
             main_parts.append(
                 f'<section class="mod-sec" id="mod-{mod["id"]}">'
                 f'<div class="mod-head"><h3>{html.escape(fname)}</h3>'
-                f'<span class="mod-path">porting/examples/ch32v307/hal/{html.escape(fname)}</span></div>'
+                f'<div class="mod-plats">{mod_plat_tags}</div></div>'
                 f'<p class="mod-brief">{html.escape(mod["brief"])}</p>'
                 f'{pnotes_html}{vfs_html}<div class="fn-list">{"".join(fn_cards)}</div></section>'
             )
 
-    dma_p = EXAMPLE_HAL / "ch32_hal_dma.h"
-    if dma_p.exists():
-        nav_parts.append('<div class="nav-group-title">公共辅助</div>')
-        nav_parts.append('<a class="nav-fn" href="#mod-ch32_hal_dma_h">ch32_hal_dma.h</a>')
-        search_index.append({
-            "t": "ch32_hal_dma.h",
-            "s": "共享 DMA 辅助头",
-            "k": "ch32_hal_dma.h dma helper",
-            "h": "#mod-ch32_hal_dma_h",
-            "c": "HAL",
-        })
-        main_parts.append(
-            '<section class="mod-sec" id="mod-ch32_hal_dma_h">'
-            '<div class="mod-head"><h3>ch32_hal_dma.h (共享 DMA 辅助头)</h3>'
-            '<span class="mod-path">porting/examples/ch32v307/hal/ch32_hal_dma.h</span></div>'
-            '<p class="mod-brief">UART / SPI / I2C / I2S / ADC / DAC 共用的 CH32 DMA 通道与 AHB 时钟映射辅助。</p>'
-            '<details class="ex-box"><summary>查看 ch32_hal_dma.h 源码</summary>'
-            '<div class="codewrap"><button class="copy-btn" onclick="copyCode(this)">复制</button>'
-            f'<pre><code>{highlight(dma_p.read_text(encoding="utf-8"), "c")}</code></pre></div></details></section>'
-        )
+    has_common = False
+    for ex in HAL_EXAMPLES:
+        for hdr_name, hdr_title, hdr_desc in ex.get("common_hdrs", []):
+            hp = ex["dir"] / hdr_name
+            if not hp.exists():
+                continue
+            if not has_common:
+                nav_parts.append('<div class="nav-group-title">公共辅助</div>')
+                has_common = True
+            hid = "mod-" + hdr_name.replace(".", "_")
+            nav_parts.append(f'<a class="nav-fn" href="#{hid}">{html.escape(hdr_name)}</a>')
+            search_index.append({
+                "t": hdr_name,
+                "s": hdr_title,
+                "k": f"{hdr_name} {hdr_title} {ex['label']} helper".lower(),
+                "h": f"#{hid}",
+                "c": "HAL",
+            })
+            main_parts.append(
+                f'<section class="mod-sec" id="{hid}">'
+                f'<div class="mod-head"><h3>{html.escape(hdr_name)} ({html.escape(hdr_title)})</h3>'
+                f'<span class="mod-path">{html.escape(ex["path_prefix"])}/{html.escape(hdr_name)}</span></div>'
+                f'<p class="mod-brief">{html.escape(hdr_desc)}</p>'
+                f'<details class="ex-box"><summary>查看 {html.escape(hdr_name)} 源码</summary>'
+                '<div class="codewrap"><button class="copy-btn" onclick="copyCode(this)">复制</button>'
+                f'<pre><code>{highlight(hp.read_text(encoding="utf-8"), "c")}</code></pre></div></details></section>'
+            )
 
     return "".join(nav_parts), "".join(main_parts), len(modules), total_funcs
 
@@ -1174,7 +1304,8 @@ body.side-collapsed aside {{ display:none; }}
 .nav-fn:hover {{ background:var(--accent-soft); color:var(--accent); text-decoration:none; }}
 .nav-fn.active {{ background:var(--accent); color:#fff; font-weight:600; }}
 
-main {{ flex:1; min-width:0; padding:18px 32px 72px; }}
+main {{ flex:1; min-width:0; padding:20px 32px 80px; }}
+#view-cn, #view-en, #view-hal, #view-checklist {{ max-width:1040px; margin:0 auto; }}
 .pill-tabs, .theme-switcher {{
   display:inline-flex; border:1px solid var(--border); border-radius:8px;
   overflow:hidden; background:var(--card);
@@ -1235,7 +1366,9 @@ main {{ flex:1; min-width:0; padding:18px 32px 72px; }}
 .tablewrap {{ overflow-x:auto; margin:12px 0 16px; border:1px solid var(--border); border-radius:8px; background:var(--card); }}
 .tablewrap table {{ width:100%; border-collapse:collapse; font-size:13px; }}
 .tablewrap th, .tablewrap td {{ padding:7px 11px; border-bottom:1px solid var(--border); }}
-.tablewrap th {{ background:var(--card-alt); color:var(--heading); font-weight:600; }}
+.tablewrap th {{ background:var(--card-alt); color:var(--heading); font-weight:600; text-align:left; }}
+.tablewrap tbody tr:nth-child(even) {{ background:var(--code-bg); }}
+.tablewrap tbody tr:hover {{ background:var(--accent-soft); }}
 
 .doc-pager {{ display:flex; justify-content:space-between; gap:12px; margin-top:28px; padding-top:16px; border-top:1px solid var(--border); flex-wrap:wrap; }}
 .pager-btn {{
@@ -1262,12 +1395,33 @@ main {{ flex:1; min-width:0; padding:18px 32px 72px; }}
 .chk-box {{ margin-top:4px; width:16px; height:16px; accent-color:var(--accent); cursor:pointer; flex-shrink:0; }}
 .chk-box:checked + .chk-text {{ text-decoration:line-through; color:var(--muted); }}
 
-/* HAL 目录卡片 */
-.group-heading {{ margin:24px 0 12px; font-size:18px; color:var(--accent); border-bottom:1px solid var(--border); padding-bottom:6px; }}
-.mod-sec {{ margin:18px 0 28px; background:var(--panel); border:1px solid var(--border); border-radius:12px; padding:18px 22px; scroll-margin-top:68px; }}
-.mod-head {{ display:flex; align-items:baseline; justify-content:space-between; gap:12px; flex-wrap:wrap; }}
+/* HAL 目录卡片与多平台切换 */
+.hal-plat-bar {{
+  position:sticky; top:64px; z-index:15;
+  background:var(--panel); border:1px solid var(--border); border-radius:12px;
+  padding:12px 16px; margin-bottom:18px; box-shadow:0 4px 16px rgba(0,0,0,.06);
+}}
+.hal-plat-title {{ font-size:12px; font-weight:600; color:var(--muted); margin-bottom:8px; }}
+.hal-plat-btns {{ display:grid; grid-template-columns:repeat(auto-fit, minmax(190px, 1fr)); gap:8px; }}
+.hal-plat-btn {{
+  display:flex; flex-direction:column; align-items:flex-start; gap:2px;
+  padding:8px 12px; border-radius:8px; border:1px solid var(--border);
+  background:var(--card); color:var(--text); cursor:pointer; text-align:left; transition:all .15s;
+}}
+.hal-plat-btn:hover {{ border-color:var(--accent); background:var(--accent-soft); }}
+.hal-plat-btn.active {{ border-color:var(--accent); background:var(--accent); color:#fff; box-shadow:0 2px 8px rgba(0,0,0,.1); }}
+.plat-name {{ font-size:13.5px; font-weight:700; }}
+.plat-meta {{ font-size:11px; opacity:.82; }}
+
+.group-heading {{ margin:26px 0 12px; font-size:18px; color:var(--accent); border-bottom:1px solid var(--border); padding-bottom:6px; scroll-margin-top:72px; }}
+.mod-sec {{ margin:18px 0 28px; background:var(--panel); border:1px solid var(--border); border-radius:12px; padding:18px 22px; scroll-margin-top:72px; }}
+.mod-head {{ display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; }}
 .mod-head h3 {{ margin:0; font-size:19px; color:var(--heading); font-family:ui-monospace,Consolas,monospace; }}
 .mod-path {{ font-size:12px; color:var(--muted); font-family:ui-monospace,Consolas,monospace; }}
+.mod-plats {{ display:flex; flex-wrap:wrap; gap:5px; }}
+.mod-plat-tag {{ font-size:11px; padding:2px 7px; border-radius:5px; border:1px solid var(--border); background:var(--card); color:var(--text); }}
+.mod-plat-tag.ok {{ border-color:var(--accent); color:var(--accent); background:var(--accent-soft); font-weight:600; }}
+.mod-plat-tag.na {{ opacity:.48; }}
 .mod-brief {{ margin:6px 0 12px; color:var(--text); font-size:14px; }}
 .port-notes {{ background:var(--accent-soft); border-left:3px solid var(--accent); padding:10px 14px; border-radius:6px; margin-bottom:14px; font-size:13px; }}
 .port-notes ul {{ margin:6px 0 0; padding-left:18px; }}
@@ -1294,27 +1448,38 @@ main {{ flex:1; min-width:0; padding:18px 32px 72px; }}
 .badge.ok {{ background:var(--ok-bg); color:var(--ok-text); }}
 .badge.no {{ background:var(--no-bg); color:var(--no-text); }}
 
-.ex-box {{ margin-top:8px; border:1px solid var(--border); border-radius:6px; background:var(--code-bg); }}
-.ex-box summary {{ cursor:pointer; padding:7px 12px; font-size:12.5px; color:var(--accent); font-weight:600; user-select:none; }}
+.ex-box {{ margin-top:8px; border:1px solid var(--border); border-radius:8px; background:var(--code-bg); overflow:hidden; }}
+.ex-box summary {{ cursor:pointer; padding:8px 12px; font-size:12.5px; color:var(--accent); font-weight:600; user-select:none; }}
 .ex-box summary:hover {{ background:var(--accent-soft); }}
+.ex-tabs {{ display:flex; flex-wrap:wrap; gap:6px; padding:8px 12px; background:var(--card-alt); border-top:1px solid var(--border); border-bottom:1px solid var(--border); }}
+.ex-tab {{
+  padding:4px 10px; font-size:11.5px; font-weight:600; border-radius:6px;
+  border:1px solid var(--border); background:var(--card); color:var(--text); cursor:pointer; transition:all .15s;
+}}
+.ex-tab:hover:not(:disabled) {{ border-color:var(--accent); color:var(--accent); }}
+.ex-tab.active {{ background:var(--accent); color:#fff; border-color:var(--accent); }}
+.ex-tab.na {{ opacity:.42; cursor:not-allowed; }}
+.ex-fallback {{ font-size:11.5px; color:var(--muted); padding:6px 12px; background:var(--accent-soft); border-bottom:1px solid var(--border); }}
+.ex-pane-meta {{ font-size:11px; color:var(--muted); font-family:ui-monospace,Consolas,monospace; padding:6px 12px 0; }}
 .codewrap {{ position:relative; margin:10px 0; border:1px solid var(--border); border-radius:8px; background:var(--code-bg); overflow:hidden; }}
-.ex-box .codewrap {{ margin:0; border:none; border-top:1px solid var(--border); border-radius:0; }}
+.ex-box .codewrap {{ margin:0; border:none; border-radius:0; }}
 .langtag {{ position:absolute; top:6px; left:10px; font-size:10.5px; color:var(--muted); text-transform:uppercase; font-family:ui-monospace,Consolas,monospace; }}
 .copy-btn {{
-  position:absolute; top:6px; right:10px; padding:3px 8px; font-size:11px;
+  position:absolute; top:6px; right:10px; z-index:2; padding:3px 8px; font-size:11px;
   border:1px solid var(--border); background:var(--card); color:var(--text); border-radius:4px; cursor:pointer;
 }}
 .copy-btn:hover {{ border-color:var(--accent); color:var(--accent); }}
-pre {{ margin:0; padding:26px 14px 12px; overflow-x:auto; font-size:12.5px; line-height:1.52; font-family:ui-monospace,SFMono-Regular,Consolas,monospace; color:var(--code-text); }}
-.ex-box pre {{ padding-top:12px; }}
+pre {{ margin:0; padding:26px 14px 12px; overflow:auto; max-height:540px; font-size:12.5px; line-height:1.54; font-family:ui-monospace,SFMono-Regular,Consolas,monospace; color:var(--code-text); }}
+.ex-box pre {{ padding-top:10px; max-height:460px; }}
 .kw {{ color:var(--kw); font-weight:600; }} .cm {{ color:var(--cm); }} .st {{ color:var(--st); }} .nm {{ color:var(--nm); }}
 
 .back-top {{
-  position:fixed; right:22px; bottom:22px; width:38px; height:38px; border-radius:50%;
+  position:fixed; right:22px; bottom:22px; width:40px; height:40px; border-radius:50%;
   border:1px solid var(--border); background:var(--card); color:var(--accent); font-size:16px;
-  cursor:pointer; box-shadow:0 4px 14px rgba(0,0,0,.12); display:none; align-items:center; justify-content:center; z-index:30;
+  cursor:pointer; box-shadow:0 4px 14px rgba(0,0,0,.14); display:flex; align-items:center; justify-content:center; z-index:30;
+  opacity:0; transform:translateY(10px); pointer-events:none; transition:opacity .2s, transform .2s, background .15s;
 }}
-.back-top.show {{ display:flex; }}
+.back-top.show {{ opacity:1; transform:translateY(0); pointer-events:auto; }}
 .back-top:hover {{ background:var(--accent); color:#fff; border-color:var(--accent); }}
 .hidden {{ display:none !important; }}
 @media (max-width: 1120px) {{
@@ -1322,8 +1487,13 @@ pre {{ margin:0; padding:26px 14px 12px; overflow-x:auto; font-size:12.5px; line
 }}
 @media (max-width: 900px) {{
   .topbar {{ height:auto; padding:8px 12px; flex-wrap:wrap; }}
-  aside {{ width:240px; min-width:200px; }}
-  main {{ padding:14px 16px 56px; }}
+  aside {{
+    position:fixed; left:0; top:56px; bottom:0; width:272px; z-index:35;
+    box-shadow:6px 0 24px rgba(0,0,0,.18);
+  }}
+  body.side-collapsed aside {{ display:none; }}
+  main {{ padding:14px 14px 60px; }}
+  .hal-plat-bar {{ position:static; }}
 }}
 </style>
 </head>
@@ -1406,7 +1576,9 @@ const DOC_TAB = {doc_tab_json};
 const DEFAULT_DOC = {{ cn: "{default_cn_id}", en: "{default_en_id}" }};
 const THEME_KEY = 'minitree_docs_theme';
 const CHK_KEY = 'minitree_porting_checks';
+const HAL_PLAT_KEY = 'minitree_hal_plat';
 let activeTab = 'cn';
+let activeHalPlat = 'ch32v307';
 let activeDoc = {{ cn: DEFAULT_DOC.cn, en: DEFAULT_DOC.en }};
 
 function setTheme(t) {{
@@ -1537,6 +1709,41 @@ function clearSearchOnPick() {{
   // 保留搜索框方便继续查找，仅滚动目标
 }}
 
+function applyFnBoxPlat(box, pkey) {{
+  const tabs = box.querySelectorAll('.ex-tab');
+  const panes = box.querySelectorAll('.ex-pane');
+  if (!panes.length) return;
+  let target = pkey;
+  let hasTarget = !!box.querySelector('.ex-pane[data-plat="' + pkey + '"]');
+  const fb = box.querySelector('.ex-fallback');
+  if (!hasTarget) {{
+    target = panes[0].dataset.plat;
+    if (fb) fb.classList.remove('hidden');
+  }} else {{
+    if (fb) fb.classList.add('hidden');
+  }}
+  tabs.forEach(t => t.classList.toggle('active', t.dataset.plat === target));
+  panes.forEach(p => p.classList.toggle('hidden', p.dataset.plat !== target));
+}}
+
+function setHalPlatform(pkey) {{
+  activeHalPlat = pkey;
+  try {{ localStorage.setItem(HAL_PLAT_KEY, pkey); }} catch(e) {{}}
+  document.querySelectorAll('.hal-plat-btn').forEach(b => b.classList.toggle('active', b.dataset.plat === pkey));
+  document.querySelectorAll('#view-hal details.ex-box').forEach(box => applyFnBoxPlat(box, pkey));
+}}
+
+function pickFnPlat(btn, pkey) {{
+  const box = btn.closest('details.ex-box');
+  if (box) applyFnBoxPlat(box, pkey);
+}}
+
+(function() {{
+  let hp = 'ch32v307';
+  try {{ const s = localStorage.getItem(HAL_PLAT_KEY); if (s) hp = s; }} catch(e) {{}}
+  setHalPlatform(hp);
+}})();
+
 function toggleTree(open) {{ document.querySelectorAll('#nav-hal details.nav-mod').forEach(d => d.open = open); }}
 function toggleExamples(open) {{ document.querySelectorAll('#view-hal details.ex-box').forEach(d => d.open = open); }}
 
@@ -1583,16 +1790,21 @@ function resetChecks() {{
   updateCheckProgress();
 }})();
 
-window.addEventListener('hashchange', () => navigateHash(location.hash));
+window.addEventListener('hashchange', () => {{
+  navigateHash(location.hash);
+  if (window.innerWidth <= 900) document.body.classList.add('side-collapsed');
+}});
 window.addEventListener('scroll', () => document.getElementById('back-top').classList.toggle('show', window.scrollY > 300));
 document.addEventListener('keydown', e => {{
   const q = document.getElementById('q');
-  if (e.key === '/' && document.activeElement !== q && !/INPUT|TEXTAREA/.test(document.activeElement.tagName)) {{
-    e.preventDefault(); q.focus();
-  }} else if (e.key === 'Escape' && document.activeElement === q) {{
-    q.value = ''; onSearch(''); q.blur();
+  if ((e.key === '/' || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k')) && document.activeElement !== q && !/INPUT|TEXTAREA/.test(document.activeElement.tagName)) {{
+    e.preventDefault(); q.focus(); q.select();
+  }} else if (e.key === 'Escape') {{
+    if (document.activeElement === q) {{ q.value = ''; onSearch(''); q.blur(); }}
+    else if (window.innerWidth <= 900) {{ document.body.classList.add('side-collapsed'); }}
   }}
 }});
+if (window.innerWidth <= 900) document.body.classList.add('side-collapsed');
 
 if (location.hash) {{
   navigateHash(location.hash);

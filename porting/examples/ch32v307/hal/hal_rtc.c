@@ -182,6 +182,9 @@ mt_err_t hal_rtc_init(struct hal_rtc_dev *pdev, const struct hal_rtc_config *cfg
 	if ((pdev == NULL) || (cfg == NULL))
 		return MINI_ERR_INVAL;
 
+	while (pdev->hw_open > 0)
+		(void)hal_rtc_close(pdev);
+
 	pdev->cfg	 = *cfg;
 	pdev->hw_open	 = 0;
 	pdev->alarm_cb	 = NULL;
@@ -199,6 +202,9 @@ mt_err_t hal_rtc_deinit(struct hal_rtc_dev *pdev)
 {
 	if (pdev == NULL)
 		return MINI_ERR_INVAL;
+
+	while (pdev->hw_open > 0)
+		(void)hal_rtc_close(pdev);
 
 	pdev->hw_open	 = 0;
 	pdev->alarm_cb	 = NULL;
@@ -300,9 +306,10 @@ mt_err_t hal_rtc_close(struct hal_rtc_dev *pdev)
 	if (pdev == NULL)
 		return MINI_ERR_INVAL;
 
-	if (pdev->hw_open > 0)
-		pdev->hw_open--;
+	if (pdev->hw_open <= 0)
+		return MINI_OK;
 
+	pdev->hw_open--;
 	if (pdev->hw_open == 0)
 	{
 		if (pdev->cfg.irqn >= 0)

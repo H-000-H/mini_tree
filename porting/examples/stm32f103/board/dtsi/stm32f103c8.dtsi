@@ -1,0 +1,68 @@
+// SPDX-License-Identifier: Apache-2.0
+/*
+ * STM32F103C8T6 SoC 外设骨架片段 (disabled 模板，由 board/dts/board.dts 统一收口使能)
+ *
+ * 厂商宏经 board/board_port.cmake 的 VENDOR_INC_DIRS / VENDOR_DEFINES 解析。
+ */
+#include <stm32f1xx_ll_bus.h>
+#include <stm32f1xx_ll_gpio.h>
+#include <stm32f1xx_ll_usart.h>
+#include <dt-bindings/gpio/gpio-parameter.h>
+
+&soc {
+	/* 板载 LED 模板: PC13 (低电平亮) */
+	led0: gpios-pin@0 {
+		compatible = "mt-gpios";
+		reg = <0>;
+		gpio-port  = <GPIOC_BASE>;
+		gpio-pin   = <LL_GPIO_PIN_13>;
+		gpio-clk   = <LL_APB2_GRP1_PERIPH_GPIOC>;
+		gpio-mode  = <LL_GPIO_MODE_OUTPUT>;
+		gpio-pull  = <0>;
+		gpio-speed = <LL_GPIO_SPEED_FREQ_LOW>;
+		gpio-otype = <LL_GPIO_OUTPUT_PUSHPULL>;
+		gpio-intr  = <DTS_GPIO_DEFAULT_INTR>;
+		default-level = <1>;
+		status = "disabled";
+	};
+
+	/* UART 平台容量参数 */
+	uart_cap: uart-cap {
+		compatible = "uart-platform-cap";
+		mini-tree,platform;
+		host-max = <1>;
+		max-xfer = <256>;
+		timeout-ms = <10>;
+		event-queue = <4>;
+	};
+
+	/* USART1 模板: PA9(TX) / PA10(RX), 115200 8N1 */
+	usart1: uart@1 {
+		compatible = "mt-uart";
+		reg = <1>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		uart-base  = <USART1_BASE>;
+		uart-clk   = <LL_APB2_GRP1_PERIPH_USART1>;
+		uart-baud  = <115200>;
+		data-width = <LL_USART_DATAWIDTH_8B>;
+		parity     = <LL_USART_PARITY_NONE>;
+		stop-bits  = <LL_USART_STOPBITS_1>;
+		tx-port = <GPIOA_BASE>;
+		tx-pin  = <LL_GPIO_PIN_9>;
+		tx-clk  = <LL_APB2_GRP1_PERIPH_GPIOA>;
+		tx-af   = <0>;
+		rx-port = <GPIOA_BASE>;
+		rx-pin  = <LL_GPIO_PIN_10>;
+		rx-clk  = <LL_APB2_GRP1_PERIPH_GPIOA>;
+		rx-af   = <0>;
+		irqn = <USART1_IRQn>;
+		status = "disabled";
+
+		usart1_client: uart-client@0 {
+			compatible = "mt-uart-client";
+			reg = <0>;
+			status = "disabled";
+		};
+	};
+};

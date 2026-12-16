@@ -53,7 +53,9 @@ mt_err_t hal_wwdg_init(struct hal_wwdg_dev *pdev, const struct hal_wwdg_config *
 
 	pdev->cfg	    = *cfg;
 	pdev->cfg.prescaler = prescaler;
-	pdev->active	    = 0;
+	/* WWDG 一经使能只能复位解除, 重复 init 时保留 active 标志以免拒绝喂狗 */
+	if (pdev->active == 0)
+		pdev->active = 0;
 	return MINI_OK;
 }
 

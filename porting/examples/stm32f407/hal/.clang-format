@@ -1,0 +1,30 @@
+---
+# Tab=8, Allman 括号, 赋值/声明对齐, 列宽 100, 不折行中文长注释表
+
+BasedOnStyle: LLVM
+
+AlignConsecutiveAssignments: true
+AlignConsecutiveDeclarations: true
+AlignEscapedNewlines: Left
+AlignTrailingComments: true
+AllowShortFunctionsOnASingleLine: false
+AlwaysBreakAfterDefinitionReturnType: None
+BreakBeforeBraces: Allman
+BreakBeforeTernaryOperators: true
+ColumnLimit: 100
+Cpp11BracedListStyle: true
+IndentCaseLabels: false
+IndentWidth: 8
+IndentWrappedFunctionNames: false
+PointerAlignment: Right
+ReflowComments: false
+SpacesBeforeTrailingComments: 1
+TabWidth: 8
+UseTab: Always
+ContinuationIndentWidth: 8
+
+SortIncludes: true
+IncludeBlocks: Regroup
+IncludeCategories:
+  - Regex: '.*'
+    Priority: 1

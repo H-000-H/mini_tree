@@ -66,6 +66,9 @@ mt_err_t hal_usb_hw_init(struct hal_usb_dev *dev, const struct hal_usb_config *c
 	if ((dev == NULL) || (cfg == NULL))
 		return MINI_ERR_INVAL;
 
+	if (dev->hw_inited != 0U)
+		(void)hal_usb_hw_deinit(dev);
+
 	dev->cfg       = *cfg;
 	dev->hw_inited = 0U;
 
@@ -117,6 +120,8 @@ mt_err_t hal_usb_hw_deinit(struct hal_usb_dev *dev)
 
 	if (dev->hw_inited != 0U)
 	{
+		if (dev->cfg.irqn >= 0)
+			NVIC_DisableIRQ((IRQn_Type)dev->cfg.irqn);
 		if (dev->cfg.high_speed != 0U)
 		{
 #ifdef CH32V30x_D8C

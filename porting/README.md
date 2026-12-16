@@ -71,3 +71,14 @@
   - [../hal/eth/hal_eth.c](../hal/eth/hal_eth.c)（片内以太网 MAC/PHY；lwIP 侧通过 `net/port/ethif` 接入）
   - [../hal/rng/hal_rng.c](../hal/rng/hal_rng.c)（HAL-Only 真随机数，TLS 自动优先调用）
   - [../hal/crc/hal_crc.c](../hal/crc/hal_crc.c)（HAL-Only 硬件 CRC，内部互斥保护）
+
+---
+
+## 5. 官方移植示例（`examples/`）
+
+| 示例目录 | 目标平台 / 架构 | 底层驱动路线 | 覆盖范围与亮点 |
+| --- | --- | --- | --- |
+| [`examples/ch32v307/`](examples/ch32v307/) | CH32V307（RISC-V） | WCH SPL | 完整 20 个 HAL 模块 + `ch32_hal_dma.h` 共享 DMA 辅助 |
+| [`examples/stm32f103/`](examples/stm32f103/) | STM32F103C8T6（ARM Cortex-M3） | STM32 LL 为主 + CAN/USB 走 HAL | 15 个 HAL 模块 + `f103_hal_common.h` + `board/` DTS 与 CMake 接入 |
+| [`examples/stm32f407/`](examples/stm32f407/) | STM32F407ZGT6（ARM Cortex-M4F） | STM32 LL 为主 + CAN 走 HAL | 19 个 HAL 模块 + `f407_hal_common.h` + `syscalls.c` + `board/` 完整配置 |
+| [`examples/esp_idf/`](examples/esp_idf/) | ESP-IDF v6.1 全系列（13 款芯片通用） | ESP-IDF 官方组件驱动（`<soc/soc_caps.h>` 自动适配） | 一套组件覆盖 ESP32 / S2 / S3 / C2 / C3 / C5 / C6 / C61 / H2 / H21 / H4 / P4 / S31 |

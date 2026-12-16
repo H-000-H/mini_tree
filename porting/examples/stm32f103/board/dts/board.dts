@@ -1,0 +1,56 @@
+// SPDX-License-Identifier: Apache-2.0
+/*
+ * STM32F103C8T6 板级设备树 — 外设模板由 board/dtsi/stm32f103c8.dtsi 提供，本文件统一收口使能。
+ *
+ * 主频: 72 MHz (HSE 8 MHz x PLL 9), 与 Core/Src/main.c 中 board_clock_init() 严格一致。
+ */
+/dts-v1/;
+
+#include "stm32f103c8.dtsi"
+
+/ {
+	compatible = "st,stm32f103c8t6";
+	#address-cells = <1>;
+	#size-cells = <0>;
+
+	cpus {
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		cpu0: cpu@0 {
+			device_type = "cpu";
+			compatible = "arm,cortex-m3";
+			reg = <0>;
+			clock-frequency = <72000000>;	/* 与 SystemCoreClock (72 MHz) 一致 */
+			status = "okay";
+		};
+	};
+
+	chosen {
+		tick-rate = <1000>;		/* Cortex-M3 默认使用 SysTick 1 kHz */
+		heap-size = <4096>;		/* STM32F103C8T6 片内 SRAM 仅 20 KB */
+	};
+
+	soc: soc {
+		compatible = "simple-bus";
+		ranges;
+		#address-cells = <1>;
+		#size-cells = <0>;
+	};
+};
+
+/* -------------------------------------------------------------------------- */
+/* 外设使能收口: dtsi 只提供 disabled 模板, 全部状态开关统一在本文件控制            */
+/* -------------------------------------------------------------------------- */
+
+&led0 {
+	status = "okay";
+};
+
+&usart1 {
+	status = "okay";
+};
+
+&usart1_client {
+	status = "okay";
+};

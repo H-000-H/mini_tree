@@ -301,6 +301,9 @@ mt_err_t hal_spi_bus_host_init(struct hal_spi_bus_host *host, int hw_idx,
 	if ((host == NULL) || (cfg == NULL) || (cfg->spi == 0U))
 		return MINI_ERR_INVAL;
 
+	if (host->hw_inited || (host->ref_count > 0))
+		(void)hal_spi_bus_host_deinit(host);
+
 	host->cfg	= *cfg;
 	host->spi	= cfg->spi;
 	host->hw_idx	= hw_idx;
@@ -317,13 +320,56 @@ mt_err_t hal_spi_bus_host_init(struct hal_spi_bus_host *host, int hw_idx,
  *        - 应做: host==NULL 返回 MINI_ERR_INVAL; 关闭 SPI 控制器并清 host->bus_ready=false。
  *        - 不应做: 不得在未检查引用时破坏其它未关闭外设的共享总线时钟。
  */
+static void spi_abort_async_dma(struct hal_spi_bus_host *host, const struct hal_spi_dev *owner)
+{
+	struct ch32_spi_async_state *st;
+
+	if ((host == NULL) || (host->hw_idx < 0) || ((uint32_t)host->hw_idx >= HAL_SPI_HOST_MAX))
+		return;
+	st = &s_spi_async[host->hw_idx];
+	if (!st->pending || ((owner != NULL) && (st->owner != owner)))
+		return;
+
+	if ((host->cfg.dma_tx.dma_enable != 0U) && (host->cfg.dma_tx.dma_handle != 0U))
+	{
+		DMA_Channel_TypeDef *tch = ch32_dma_channel(host->cfg.dma_tx.dma_handle,
+							    host->cfg.dma_tx.dma_stream);
+		if (tch != NULL)
+		{
+			DMA_ITConfig(tch, DMA_IT_TC, DISABLE);
+			DMA_Cmd(tch, DISABLE);
+		}
+	}
+	if ((host->cfg.dma_rx.dma_enable != 0U) && (host->cfg.dma_rx.dma_handle != 0U))
+	{
+		DMA_Channel_TypeDef *rch = ch32_dma_channel(host->cfg.dma_rx.dma_handle,
+							    host->cfg.dma_rx.dma_stream);
+		if (rch != NULL)
+		{
+			DMA_ITConfig(rch, DMA_IT_TC, DISABLE);
+			DMA_Cmd(rch, DISABLE);
+		}
+	}
+	if (host->spi != 0U)
+		SPI_I2S_DMACmd((SPI_TypeDef *)host->spi, SPI_I2S_DMAReq_Tx | SPI_I2S_DMAReq_Rx, DISABLE);
+	st->pending = false;
+	st->owner   = NULL;
+	st->cb	    = NULL;
+}
+
 mt_err_t hal_spi_bus_host_deinit(struct hal_spi_bus_host *host)
 {
 	if (host == NULL)
 		return MINI_ERR_INVAL;
 
-	if (host->spi != 0U)
+	spi_abort_async_dma(host, NULL);
+
+	if (host->hw_inited && (host->cfg.irqn >= 0))
+		NVIC_DisableIRQ((IRQn_Type)host->cfg.irqn);
+
+	if (host->hw_inited && (host->spi != 0U))
 	{
+		SPI_I2S_DMACmd((SPI_TypeDef *)host->spi, SPI_I2S_DMAReq_Tx | SPI_I2S_DMAReq_Rx, DISABLE);
 		SPI_Cmd((SPI_TypeDef *)host->spi, DISABLE);
 		SPI_I2S_DeInit((SPI_TypeDef *)host->spi);
 	}
@@ -344,6 +390,9 @@ mt_err_t hal_spi_dev_init(struct hal_spi_dev *pdev, struct hal_spi_bus_host *hos
 {
 	if ((pdev == NULL) || (host == NULL) || (dev_cfg == NULL))
 		return MINI_ERR_INVAL;
+
+	while ((pdev->hw_open > 0) && (pdev->ctlr != NULL))
+		(void)hal_spi_dev_hw_close(pdev);
 
 	pdev->ctlr    = host;
 	pdev->cfg     = *dev_cfg;
@@ -414,12 +463,16 @@ mt_err_t hal_spi_dev_hw_close(struct hal_spi_dev *pdev)
 		return MINI_ERR_INVAL;
 
 	host = pdev->ctlr;
-	if (pdev->hw_open > 0)
-		pdev->hw_open--;
+	if (pdev->hw_open <= 0)
+		return MINI_OK;
+
+	spi_abort_async_dma(host, pdev);
+
+	pdev->hw_open--;
 	if (host->ref_count > 0)
 		host->ref_count--;
 
-	if (host->ref_count == 0)
+	if ((host->ref_count == 0) && host->hw_inited)
 	{
 		if (host->cfg.irqn >= 0)
 			NVIC_DisableIRQ((IRQn_Type)host->cfg.irqn);
