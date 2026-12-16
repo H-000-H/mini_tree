@@ -82,3 +82,4 @@
 | [`examples/stm32f103/`](examples/stm32f103/) | STM32F103C8T6（ARM Cortex-M3） | STM32 LL 为主 + CAN/USB 走 HAL | 15 个 HAL 模块 + `f103_hal_common.h` + `board/` DTS 与 CMake 接入 |
 | [`examples/stm32f407/`](examples/stm32f407/) | STM32F407ZGT6（ARM Cortex-M4F） | STM32 LL 为主 + CAN 走 HAL | 19 个 HAL 模块 + `f407_hal_common.h` + `syscalls.c` + `board/` 完整配置 |
 | [`examples/esp_idf/`](examples/esp_idf/) | ESP-IDF v6.1 全系列（13 款芯片通用） | ESP-IDF 官方组件驱动（`<soc/soc_caps.h>` 自动适配） | 一套组件覆盖 ESP32 / S2 / S3 / C2 / C3 / C5 / C6 / C61 / H2 / H21 / H4 / P4 / S31 |
+| [`examples/app/`](examples/app/) | 全平台通用（芯片无关） | `mini-tree` VFS + FreeRTOS | 独立 C++ 应用层示例：`main.cc` + `Led` + 中断驱动 `Console` + 芯片无关 `app/interrupt/` 回调分发 |
