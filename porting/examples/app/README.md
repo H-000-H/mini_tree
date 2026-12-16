@@ -14,23 +14,21 @@ porting/examples/app/
     │   └── thread/
     │       └── led-thread.hh/.cc  # LED 周期翻转任务
     ├── console/
-    │   ├── console.hh / .cc       # Console 串口封装 (VFS 写 + 中断事件驱动读)
+    │   ├── console.hh / .cc       # Console 串口封装 (VFS 写 + UART_CMD_SET_RX_CB 中断事件驱动读)
     │   └── thread/
     │       └── console-thread.hh/.cc # 命令行交互任务 (无轮询/延时)
-    ├── interrupt/
-    │   └── uart-irq.hh / .cc      # 芯片无关 UART RX 中断回调注册与分发层
     └── thread/
         └── app-thread.hh / .cc    # 应用层任务统一注册入口
 ```
 
-## 关于 `app/interrupt/` 的定位说明
+## 中断与 VFS 配合方式
 
-> **注意**：不同芯片与架构的中断机制差异很大（向量名、编译器中断属性如 WCH `WCH-Interrupt-fast`、是否需要手动切换中断栈 `GET_INT_SP`/`FREE_INT_SP`、状态/错误标志位清除序列、DMA/FIFO/中断优先级分组等各不相同）。
+> `app/` 层**不写任何硬件 `IRQHandler` 或寄存器地址**。`Console` 在 `open()` 时通过 `device_ioctl(dev_, UART_CMD_SET_RX_CB, ...)` 挂载接收回调。
 >
-> 本示例中的 `app/interrupt/` **只是做了一层很浅的回调分发抽象**，用于把应用层对象（如 `Console`）和具体芯片的 `IRQHandler` 解耦，并非完整的跨芯片通用中断框架。实际移植到具体芯片时，请按目标芯片手册和 SDK 自行编写硬件 ISR（清标志、收数据、处理错误），再按需转发到 `app/interrupt/` 即可。
+> 板级 `*_it.c` 中的串口中断函数负责清硬件标志、读取字节，并通过 `vfs_uart_get_hal_host()` 拿到主机句柄调用 `hal_uart_rx_put_isr(host, byte)` 即可自动喂入 `rx_fifo` 并唤醒 `Console`。
 
 ## 接入方式
 
 1. 将 `main.cc` 与 `app/` 复制到板级工程目录，并在根 `CMakeLists.txt` 中 `add_subdirectory(app)`、链接 `app`。
 2. 在板级 DTS 中声明 `gpio-led0`（`compatible = "mt-gpios"`）与 `console`（`compatible = "mt-uart-client"`，父节点 `compatible = "mt-uart"` 且使能中断）。
-3. 在板级对应芯片的 UART 中断服务函数中读取接收字节并转发到 `app::irq::dispatch_uart_rx_byte(uart_base, byte, &woken)`，随后调用 `portYIELD_FROM_ISR(woken)`。
+3. 在板级 `*_it.c` 对应芯片的 UART 中断服务函数中清标志、读出字节并调用 `hal_uart_rx_put_isr(vfs_uart_get_hal_host(dev), byte)`。

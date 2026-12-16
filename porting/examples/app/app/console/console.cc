@@ -1,7 +1,6 @@
 #include "console.hh"
 
 #include "status.h"
-#include "uart-irq.hh"
 
 namespace app
 {
@@ -25,12 +24,13 @@ bool Console::init(const Config& cfg)
     return open();
 }
 
-void Console::rx_isr_trampoline(void* ctx, std::uint8_t byte,
-                                BaseType_t* higher_priority_task_woken) noexcept
+void Console::rx_isr_trampoline(struct hal_uart_bus_host* host, std::uint8_t byte,
+                                void* user) noexcept
 {
-    auto* self = static_cast<Console*>(ctx);
+    (void)host;
+    auto* self = static_cast<Console*>(user);
     if (self != nullptr)
-        self->on_rx_isr(byte, higher_priority_task_woken);
+        self->on_rx_isr(byte);
 }
 
 bool Console::open()
@@ -48,14 +48,6 @@ bool Console::open()
         return false;
     }
 
-    struct device* parent = device_get_parent(dev_);
-    int            base   = 0;
-    if (IS_ERR_OR_NULL(parent) || device_get_prop_int(parent, "uart-base", &base) != MINI_OK)
-    {
-        dev_ = nullptr;
-        return false;
-    }
-
     if (fifo_uni_init(&rx_fifo_, rx_buf_, 1U, static_cast<std::uint16_t>(kRxRingSize)) != BUFF_OK)
     {
         dev_ = nullptr;
@@ -65,21 +57,21 @@ bool Console::open()
     rx_dropped_  = 0U;
     last_was_cr_ = false;
     __atomic_store_n(&rx_waiter_, nullptr, __ATOMIC_RELEASE);
-    uart_base_ = static_cast<std::uintptr_t>(static_cast<std::uint32_t>(base));
-
-    /* 先在 app/interrupt 注册回调, 再打开设备 (device_open 会使能 RXNE 与 NVIC) */
-    if (!irq::register_uart_rx(uart_base_, &Console::rx_isr_trampoline, this))
-    {
-        uart_base_ = 0U;
-        dev_       = nullptr;
-        return false;
-    }
 
     if (device_open(dev_, 0) != MINI_OK)
     {
-        irq::unregister_uart_rx(uart_base_, this);
-        uart_base_ = 0U;
-        dev_       = nullptr;
+        dev_ = nullptr;
+        return false;
+    }
+
+    struct vfs_uart_rx_cb_arg cb_arg = {
+        .cb   = &Console::rx_isr_trampoline,
+        .user = this,
+    };
+    if (device_ioctl(dev_, UART_CMD_SET_RX_CB, &cb_arg, sizeof(cb_arg), 0U) != MINI_OK)
+    {
+        (void)device_close(dev_);
+        dev_ = nullptr;
         return false;
     }
 
@@ -92,13 +84,17 @@ bool Console::close()
     if (!open_)
         return true;
 
+    struct vfs_uart_rx_cb_arg cb_arg = {
+        .cb   = nullptr,
+        .user = nullptr,
+    };
+    (void)device_ioctl(dev_, UART_CMD_SET_RX_CB, &cb_arg, sizeof(cb_arg), 0U);
+
     const bool ok = (device_close(dev_) == MINI_OK);
 
-    irq::unregister_uart_rx(uart_base_, this);
     __atomic_store_n(&rx_waiter_, nullptr, __ATOMIC_RELEASE);
-    open_      = false;
-    uart_base_ = 0U;
-    dev_       = nullptr;
+    open_ = false;
+    dev_  = nullptr;
 
     return ok;
 }
@@ -251,14 +247,18 @@ std::uint32_t Console::rx_dropped() const noexcept
     return rx_dropped_;
 }
 
-void Console::on_rx_isr(std::uint8_t byte, BaseType_t* higher_priority_task_woken) noexcept
+void Console::on_rx_isr(std::uint8_t byte) noexcept
 {
     if (fifo_uni_write_block(&rx_fifo_, &byte, 1U, nullptr) != BUFF_OK)
         rx_dropped_ = rx_dropped_ + 1U;
 
     TaskHandle_t waiter = __atomic_load_n(&rx_waiter_, __ATOMIC_ACQUIRE);
     if (waiter != nullptr)
-        vTaskNotifyGiveFromISR(waiter, higher_priority_task_woken);
+    {
+        BaseType_t higher_priority_task_woken = pdFALSE;
+        vTaskNotifyGiveFromISR(waiter, &higher_priority_task_woken);
+        portYIELD_FROM_ISR(higher_priority_task_woken);
+    }
 }
 
 } // namespace app

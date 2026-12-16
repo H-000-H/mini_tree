@@ -59,13 +59,12 @@ class Console
         std::uint32_t rx_dropped() const noexcept;
 
     private:
-        static void rx_isr_trampoline(void* ctx, std::uint8_t byte,
-                                      BaseType_t* higher_priority_task_woken) noexcept;
-        void on_rx_isr(std::uint8_t byte, BaseType_t* higher_priority_task_woken) noexcept;
+        static void rx_isr_trampoline(struct hal_uart_bus_host* host, std::uint8_t byte,
+                                      void* user) noexcept;
+        void on_rx_isr(std::uint8_t byte) noexcept;
 
         Config               cfg_{};
         struct device*       dev_        = nullptr;
-        std::uintptr_t       uart_base_  = 0U;
         struct fifo_uni_spsc rx_fifo_{};
         std::uint8_t         rx_buf_[kRxRingSize]{};
         TaskHandle_t         rx_waiter_  = nullptr;
