@@ -238,4 +238,17 @@ MINI_WEAK mt_err_t hal_gpio_set_af_mode(hal_gpio_dev_t *pdev, uint32_t af)
 	(void)af;
 	return MINI_ERR_NOTSUPP;
 }
+
+/**
+ * @brief 使能或禁用 GPIO 外部中断
+ * @note  平台内部约定:
+ *        - 应做: pdev==NULL 或 !pdev->is_used 返回 MINI_ERR_INVAL; 按 pdev->cfg.intr 配置 EXTI 触发沿并开关对应 EXTI 线。
+ *        - 不应做: 不得在 HAL 内部写死 EXTIx_IRQHandler 向量表函数。
+ */
+MINI_WEAK mt_err_t hal_gpio_irq_enable(hal_gpio_dev_t *pdev, bool enable)
+{
+	(void)pdev;
+	(void)enable;
+	return MINI_ERR_NOTSUPP;
+}
 #endif /* ESP_PLATFORM */

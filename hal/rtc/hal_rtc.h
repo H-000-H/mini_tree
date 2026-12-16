@@ -138,6 +138,24 @@ mt_err_t hal_rtc_cancel_wakeup_timer(struct hal_rtc_dev *pdev) MINI_WARN_UNUSED_
  */
 mt_err_t hal_rtc_force_stop(void) MINI_WARN_UNUSED_RESULT;
 
+/**
+ * @brief 使能或禁用 RTC 闹钟/唤醒硬件中断 (板级实现)
+ * @param[in] pdev   RTC 设备对象指针
+ * @param[in] enable true=使能, false=禁用
+ * @return 成功返回 MINI_OK, 不支持返回 MINI_ERR_NOTSUPP
+ */
+mt_err_t hal_rtc_irq_enable(struct hal_rtc_dev *pdev, bool enable) MINI_WARN_UNUSED_RESULT;
+
+/**
+ * @brief 供板级 RTC_Alarm_IRQHandler 在清硬件标志后调用, 派发已注册闹钟回调
+ * @param[in] pdev RTC 设备对象指针
+ */
+MINI_STATIC_INLINE void hal_rtc_alarm_notify_isr(struct hal_rtc_dev *pdev)
+{
+	if (pdev && pdev->alarm_cb)
+		pdev->alarm_cb(pdev, pdev->alarm_user);
+}
+
 #ifdef __cplusplus
 }
 #endif

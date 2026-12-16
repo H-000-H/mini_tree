@@ -766,12 +766,14 @@ def render_hal_notes(notes):
 
 
 def build_hal_section(search_index):
-    # 预加载全部示例平台的函数实现: plat_funcs[plat_key][canonical_fname][fn_name] = code
+    # 预加载全部示例平台的函数实现与模块级元数据
     plat_funcs = {}
+    plat_meta = {}
     plat_mod_counts = {}
     for ex in HAL_EXAMPLES:
         pkey = ex["key"]
         plat_funcs[pkey] = {}
+        plat_meta[pkey] = {}
         cnt = 0
         for _, flist in HAL_GROUPS:
             for fname in flist:
@@ -780,6 +782,12 @@ def build_hal_section(search_index):
                 if ep.exists():
                     cnt += 1
                     ex_txt = ep.read_text(encoding="utf-8")
+                    brief_p, pnotes_p, _, _ = parse_hal_header(ex_txt)
+                    plat_meta[pkey][fname] = {
+                        "brief": brief_p,
+                        "pnotes": pnotes_p,
+                        "ex_fname": ex_fname,
+                    }
                     plat_funcs[pkey][fname] = {
                         f["name"]: f["code"] for f in extract_hal_functions(ex_txt)
                     }
@@ -849,20 +857,44 @@ def build_hal_section(search_index):
                 f'<a class="nav-fn" href="#fn-{fn["name"]}">{html.escape(fn["name"])}</a>'
                 for fn in mod["funcs"]
             )
+            covered_plats = " ".join(
+                ex["key"] for ex in HAL_EXAMPLES if fname in plat_funcs[ex["key"]]
+            )
             nav_parts.append(
-                f'<details class="nav-mod">'
+                f'<details class="nav-mod" data-plats="{covered_plats}">'
                 f'<summary><a href="#mod-{mod["id"]}" class="nav-mod-link">{html.escape(fname)}</a>'
                 f'<span class="cnt">{len(mod["funcs"])}</span></summary>'
                 f'<div class="nav-fns">{fn_links}</div></details>'
             )
 
-            pnotes_html = (
-                '<div class="port-notes"><strong>CH32V307 移植要点：</strong><ul>'
-                + "".join(f"<li>{html.escape(n)}</li>" for n in mod["pnotes"])
-                + "</ul></div>"
-                if mod["pnotes"]
-                else ""
+            plat_meta_blocks = []
+            for ex in HAL_EXAMPLES:
+                pkey = ex["key"]
+                pm = plat_meta[pkey].get(fname)
+                if not pm:
+                    continue
+                pm_brief = pm["brief"] or mod["brief"]
+                pm_notes_html = (
+                    f'<div class="port-notes"><strong>{html.escape(ex["label"])} 移植要点：</strong><ul>'
+                    + "".join(f"<li>{html.escape(n)}</li>" for n in pm["pnotes"])
+                    + "</ul></div>"
+                    if pm["pnotes"]
+                    else ""
+                )
+                plat_meta_blocks.append(
+                    f'<div class="mod-plat-meta" data-plat="{pkey}">'
+                    f'<div class="mod-file-bar"><code>{html.escape(ex["path_prefix"])}/{html.escape(pm["ex_fname"])}</code></div>'
+                    f'<p class="mod-brief">{html.escape(pm_brief)}</p>'
+                    f'{pm_notes_html}</div>'
+                )
+
+            missing_block = (
+                f'<div class="mod-plat-missing hidden">'
+                f'<div class="mod-missing-banner">当前所选平台未提供 <code>{html.escape(fname)}</code> 的独立示例文件，下方显示通用契约与可用参考实现。</div>'
+                f'<p class="mod-brief">{html.escape(mod["brief"])}</p>'
+                f'</div>'
             )
+
             if mod["rows"]:
                 tr_html = "".join(
                     f'<tr><td><span class="lvl">{html.escape(r[0])}</span></td>'
@@ -919,18 +951,17 @@ def build_hal_section(search_index):
                     f'<a class="anchor" href="#fn-{fn["name"]}">#</a></div>'
                     f'<div class="fn-sig"><code>{html.escape(fn["sig"])}</code></div>'
                     f'{brief_html}{render_hal_notes(fn["notes"])}'
-                    f'<details class="ex-box"><summary>查看示例实现 ({html.escape(fname)})</summary>'
+                    f'<details class="ex-box" data-fname="{html.escape(fname)}"><summary>查看示例实现 ({html.escape(fname)})</summary>'
                     f'<div class="ex-tabs">{"".join(ex_tabs)}</div>'
                     f'<div class="ex-fallback hidden">当前所选平台未实现此函数，已自动回退显示可用参考实现</div>'
                     f'{"".join(ex_panes)}</details></div>'
                 )
 
             main_parts.append(
-                f'<section class="mod-sec" id="mod-{mod["id"]}">'
+                f'<section class="mod-sec" id="mod-{mod["id"]}" data-plats="{covered_plats}">'
                 f'<div class="mod-head"><h3>{html.escape(fname)}</h3>'
                 f'<div class="mod-plats">{mod_plat_tags}</div></div>'
-                f'<p class="mod-brief">{html.escape(mod["brief"])}</p>'
-                f'{pnotes_html}{vfs_html}<div class="fn-list">{"".join(fn_cards)}</div></section>'
+                f'{"".join(plat_meta_blocks)}{missing_block}{vfs_html}<div class="fn-list">{"".join(fn_cards)}</div></section>'
             )
 
     has_common = False
@@ -952,11 +983,11 @@ def build_hal_section(search_index):
                 "c": "HAL",
             })
             main_parts.append(
-                f'<section class="mod-sec" id="{hid}">'
+                f'<section class="mod-sec mod-common" id="{hid}" data-common-plat="{ex["key"]}">'
                 f'<div class="mod-head"><h3>{html.escape(hdr_name)} ({html.escape(hdr_title)})</h3>'
                 f'<span class="mod-path">{html.escape(ex["path_prefix"])}/{html.escape(hdr_name)}</span></div>'
                 f'<p class="mod-brief">{html.escape(hdr_desc)}</p>'
-                f'<details class="ex-box"><summary>查看 {html.escape(hdr_name)} 源码</summary>'
+                f'<details class="ex-box" data-fname="{html.escape(hdr_name)}"><summary>查看 {html.escape(hdr_name)} 源码</summary>'
                 '<div class="codewrap"><button class="copy-btn" onclick="copyCode(this)">复制</button>'
                 f'<pre><code>{highlight(hp.read_text(encoding="utf-8"), "c")}</code></pre></div></details></section>'
             )
@@ -1192,7 +1223,10 @@ def main():
 ::selection {{ background:var(--sel-bg); color:var(--sel-text); }}
 html {{ scroll-behavior:smooth; }}
 body {{
-  margin:0; font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  margin:0;
+  font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","SF Pro Display","PingFang SC","HarmonyOS Sans SC","Hiragino Sans GB","Microsoft YaHei","Segoe UI",Roboto,sans-serif;
+  -webkit-font-smoothing:antialiased; -moz-osx-font-smoothing:grayscale; text-rendering:optimizeLegibility;
+  font-variant-numeric:tabular-nums;
   background:var(--bg); background-image:var(--bg-grad); background-attachment:fixed;
   color:var(--text); min-height:100vh; display:flex; flex-direction:column;
 }}
@@ -1205,44 +1239,45 @@ a:hover {{ color:var(--accent-hover); text-decoration:underline; }}
 ::-webkit-scrollbar-thumb {{ background:var(--border); border-radius:99px; }}
 ::-webkit-scrollbar-thumb:hover {{ background:var(--muted); }}
 
-/* 顶部统一导航栏（单一分区切换，消除侧栏重复） */
+/* 顶部统一导航栏 */
 .topbar {{
-  position:sticky; top:0; z-index:30; height:56px; padding:0 18px;
-  background:var(--toolbar-bg); backdrop-filter:blur(10px);
+  position:sticky; top:0; z-index:30; height:58px; padding:0 20px;
+  background:var(--toolbar-bg); backdrop-filter:saturate(180%) blur(16px); -webkit-backdrop-filter:saturate(180%) blur(16px);
   border-bottom:1px solid var(--border);
   display:flex; align-items:center; justify-content:space-between; gap:14px;
 }}
 .top-left, .top-center, .top-right {{ display:flex; align-items:center; gap:10px; }}
 .top-left {{ min-width:0; }}
 .side-toggle {{
-  width:32px; height:32px; border-radius:7px; border:1px solid var(--border);
+  width:34px; height:34px; border-radius:10px; border:1px solid var(--border);
   background:var(--card); color:var(--text); font-size:15px; cursor:pointer;
   display:inline-flex; align-items:center; justify-content:center; flex-shrink:0;
+  transition:all .18s ease;
 }}
-.side-toggle:hover {{ border-color:var(--accent); color:var(--accent); }}
-.brand-inline {{ display:flex; align-items:baseline; gap:8px; min-width:0; }}
-.brand-inline h1 {{ margin:0; font-size:15.5px; color:var(--heading); white-space:nowrap; }}
-.brand-inline .sub {{ font-size:11.5px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }}
+.side-toggle:hover {{ border-color:var(--accent); color:var(--accent); background:var(--accent-soft); }}
+.brand-inline {{ display:flex; align-items:baseline; gap:10px; min-width:0; }}
+.brand-inline h1 {{ margin:0; font-size:16px; font-weight:700; letter-spacing:-0.02em; color:var(--heading); white-space:nowrap; }}
+.brand-inline .sub {{ font-size:12px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }}
 
-.app-shell {{ flex:1; display:flex; min-height:calc(100vh - 56px); }}
+.app-shell {{ flex:1; display:flex; min-height:calc(100vh - 58px); }}
 
 aside {{
-  width:296px; min-width:250px; height:calc(100vh - 56px); position:sticky; top:56px;
+  width:296px; min-width:250px; height:calc(100vh - 58px); position:sticky; top:58px;
   background:var(--panel); border-right:1px solid var(--border);
   display:flex; flex-direction:column; flex-shrink:0; transition:margin-left .18s ease;
 }}
 body.side-collapsed aside {{ display:none; }}
 
-.search-wrap {{ padding:12px 12px 10px; border-bottom:1px solid var(--border); }}
+.search-wrap {{ padding:14px 12px 12px; border-bottom:1px solid var(--border); }}
 .search-wrap input {{
-  width:100%; padding:8px 11px; border-radius:8px; border:1px solid var(--border);
-  background:var(--card); color:var(--text); font-size:12.5px; outline:none; transition:all .15s;
+  width:100%; padding:9px 13px; border-radius:11px; border:1px solid var(--border);
+  background:var(--card); color:var(--text); font-size:13px; outline:none; transition:all .18s ease;
 }}
-.search-wrap input:focus {{ border-color:var(--accent); box-shadow:0 0 0 2px var(--accent-soft); }}
+.search-wrap input:focus {{ border-color:var(--accent); box-shadow:0 0 0 3px var(--accent-soft); }}
 .nav-tools {{ display:flex; gap:6px; margin-top:8px; }}
 .nav-tools button, .topbar button.act-btn {{
-  padding:5px 10px; font-size:12px; border-radius:7px; border:1px solid var(--border);
-  background:var(--card); color:var(--text); cursor:pointer; transition:all .15s; white-space:nowrap;
+  padding:6px 11px; font-size:12px; font-weight:500; border-radius:9px; border:1px solid var(--border);
+  background:var(--card); color:var(--text); cursor:pointer; transition:all .18s ease; white-space:nowrap;
 }}
 .nav-tools button {{ flex:1; }}
 .nav-tools button:hover, .topbar button.act-btn:hover {{ border-color:var(--accent); color:var(--accent); }}
@@ -1304,25 +1339,27 @@ body.side-collapsed aside {{ display:none; }}
 .nav-fn:hover {{ background:var(--accent-soft); color:var(--accent); text-decoration:none; }}
 .nav-fn.active {{ background:var(--accent); color:#fff; font-weight:600; }}
 
-main {{ flex:1; min-width:0; padding:20px 32px 80px; }}
-#view-cn, #view-en, #view-hal, #view-checklist {{ max-width:1040px; margin:0 auto; }}
+main {{ flex:1; min-width:0; padding:24px 36px 88px; }}
+#view-cn, #view-en, #view-hal, #view-checklist {{ max-width:1020px; margin:0 auto; }}
 .pill-tabs, .theme-switcher {{
-  display:inline-flex; border:1px solid var(--border); border-radius:8px;
-  overflow:hidden; background:var(--card);
+  display:inline-flex; gap:3px; padding:3px; border:1px solid var(--border); border-radius:12px;
+  background:var(--card-alt);
 }}
 .pill-tabs button, .theme-switcher button {{
-  border:none; border-radius:0; padding:6px 12px; font-size:12.5px; color:var(--muted);
-  background:transparent; cursor:pointer; transition:all .15s; white-space:nowrap;
+  border:none; border-radius:9px; padding:6px 13px; font-size:12.5px; color:var(--muted);
+  background:transparent; cursor:pointer; transition:all .18s ease; white-space:nowrap;
 }}
 .pill-tabs button {{ font-weight:600; }}
-.pill-tabs button:hover, .theme-switcher button:hover {{ color:var(--accent); background:var(--accent-soft); }}
-.pill-tabs button + button, .theme-switcher button + button {{ border-left:1px solid var(--border); }}
-.pill-tabs button.active, .theme-switcher button.active {{ background:var(--accent); color:#fff; font-weight:600; }}
+.pill-tabs button:hover, .theme-switcher button:hover {{ color:var(--heading); background:var(--accent-soft); }}
+.pill-tabs button.active, .theme-switcher button.active {{
+  background:var(--card); color:var(--accent); font-weight:600;
+  box-shadow:0 1px 4px rgba(15,23,42,.08);
+}}
 
 /* 文档阅读区 */
 .doc-pane {{
-  background:var(--panel); border:1px solid var(--border); border-radius:12px;
-  padding:24px 30px; line-height:1.74; box-shadow:0 2px 12px rgba(0,0,0,.04);
+  background:var(--card); border:1px solid var(--border); border-radius:16px;
+  padding:28px 34px; line-height:1.76; box-shadow:0 2px 14px rgba(15,23,42,.04);
 }}
 .doc-meta-bar {{
   display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;
@@ -1349,14 +1386,14 @@ main {{ flex:1; min-width:0; padding:20px 32px 80px; }}
 .ot-link.lv3 {{ font-size:11.5px; color:var(--muted); }}
 .ot-link:hover {{ border-color:var(--accent); color:var(--accent); background:var(--accent-soft); text-decoration:none; }}
 
-.doc-pane h1 {{ margin-top:0; font-size:23px; color:var(--heading); border-bottom:2px solid var(--border); padding-bottom:8px; }}
-.doc-pane h2 {{ margin:26px 0 12px; font-size:18.5px; color:var(--accent); border-bottom:1px solid var(--border); padding-bottom:6px; scroll-margin-top:68px; }}
-.doc-pane h3 {{ margin:18px 0 8px; font-size:15.5px; color:var(--heading); scroll-margin-top:68px; }}
-.doc-pane h4 {{ margin:14px 0 6px; font-size:14.5px; color:var(--heading); scroll-margin-top:68px; }}
+.doc-pane h1 {{ margin-top:0; font-size:24px; font-weight:700; letter-spacing:-0.02em; color:var(--heading); border-bottom:1px solid var(--border); padding-bottom:10px; }}
+.doc-pane h2 {{ margin:28px 0 12px; font-size:18.5px; font-weight:700; letter-spacing:-0.015em; color:var(--accent); border-bottom:1px solid var(--border); padding-bottom:6px; scroll-margin-top:72px; }}
+.doc-pane h3 {{ margin:20px 0 8px; font-size:15.5px; font-weight:600; color:var(--heading); scroll-margin-top:72px; }}
+.doc-pane h4 {{ margin:14px 0 6px; font-size:14.5px; font-weight:600; color:var(--heading); scroll-margin-top:72px; }}
 .doc-pane .selflink {{ color:var(--muted); margin-right:6px; opacity:.5; font-weight:400; }}
 .doc-pane h2:hover .selflink, .doc-pane h3:hover .selflink {{ opacity:1; color:var(--accent); }}
-.doc-pane p {{ margin:8px 0; font-size:14px; }}
-.doc-pane ul, .doc-pane ol {{ margin:6px 0 12px; padding-left:22px; font-size:14px; }}
+.doc-pane p {{ margin:9px 0; font-size:14.5px; }}
+.doc-pane ul, .doc-pane ol {{ margin:6px 0 14px; padding-left:22px; font-size:14.5px; }}
 .doc-pane li {{ margin:4px 0; }}
 .doc-pane blockquote {{ margin:12px 0; padding:10px 14px; background:var(--accent-soft); border-left:3px solid var(--accent); border-radius:6px; }}
 .doc-pane blockquote p {{ margin:4px 0; }}
@@ -1397,45 +1434,58 @@ main {{ flex:1; min-width:0; padding:20px 32px 80px; }}
 
 /* HAL 目录卡片与多平台切换 */
 .hal-plat-bar {{
-  position:sticky; top:64px; z-index:15;
-  background:var(--panel); border:1px solid var(--border); border-radius:12px;
-  padding:12px 16px; margin-bottom:18px; box-shadow:0 4px 16px rgba(0,0,0,.06);
+  position:sticky; top:66px; z-index:15;
+  background:var(--toolbar-bg); backdrop-filter:saturate(180%) blur(16px); -webkit-backdrop-filter:saturate(180%) blur(16px);
+  border:1px solid var(--border); border-radius:16px;
+  padding:14px 16px; margin-bottom:20px; box-shadow:0 4px 18px rgba(15,23,42,.06);
 }}
-.hal-plat-title {{ font-size:12px; font-weight:600; color:var(--muted); margin-bottom:8px; }}
+.hal-plat-title {{ font-size:12px; font-weight:600; color:var(--muted); margin-bottom:10px; }}
 .hal-plat-btns {{ display:grid; grid-template-columns:repeat(auto-fit, minmax(190px, 1fr)); gap:8px; }}
 .hal-plat-btn {{
-  display:flex; flex-direction:column; align-items:flex-start; gap:2px;
-  padding:8px 12px; border-radius:8px; border:1px solid var(--border);
-  background:var(--card); color:var(--text); cursor:pointer; text-align:left; transition:all .15s;
+  display:flex; flex-direction:column; align-items:flex-start; gap:3px;
+  padding:10px 14px; border-radius:12px; border:1px solid var(--border);
+  background:var(--card); color:var(--text); cursor:pointer; text-align:left; transition:all .18s ease;
 }}
-.hal-plat-btn:hover {{ border-color:var(--accent); background:var(--accent-soft); }}
-.hal-plat-btn.active {{ border-color:var(--accent); background:var(--accent); color:#fff; box-shadow:0 2px 8px rgba(0,0,0,.1); }}
-.plat-name {{ font-size:13.5px; font-weight:700; }}
-.plat-meta {{ font-size:11px; opacity:.82; }}
+.hal-plat-btn:hover {{ border-color:var(--accent); background:var(--accent-soft); transform:translateY(-1px); }}
+.hal-plat-btn.active {{ border-color:var(--accent); background:var(--accent); color:#fff; box-shadow:0 4px 12px var(--accent-soft); }}
+.plat-name {{ font-size:14px; font-weight:700; letter-spacing:-0.01em; }}
+.plat-meta {{ font-size:11.5px; opacity:.84; }}
 
-.group-heading {{ margin:26px 0 12px; font-size:18px; color:var(--accent); border-bottom:1px solid var(--border); padding-bottom:6px; scroll-margin-top:72px; }}
-.mod-sec {{ margin:18px 0 28px; background:var(--panel); border:1px solid var(--border); border-radius:12px; padding:18px 22px; scroll-margin-top:72px; }}
+.group-heading {{ margin:28px 0 12px; font-size:18px; font-weight:700; letter-spacing:-0.015em; color:var(--accent); border-bottom:1px solid var(--border); padding-bottom:6px; scroll-margin-top:76px; }}
+.mod-sec {{
+  margin:18px 0 28px; background:var(--card); border:1px solid var(--border); border-radius:16px;
+  padding:20px 24px; scroll-margin-top:76px; box-shadow:0 2px 12px rgba(15,23,42,.03); transition:opacity .2s ease;
+}}
+.mod-sec.mod-uncovered {{ opacity:.78; }}
 .mod-head {{ display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; }}
-.mod-head h3 {{ margin:0; font-size:19px; color:var(--heading); font-family:ui-monospace,Consolas,monospace; }}
-.mod-path {{ font-size:12px; color:var(--muted); font-family:ui-monospace,Consolas,monospace; }}
+.mod-head h3 {{ margin:0; font-size:19px; font-weight:700; letter-spacing:-0.01em; color:var(--heading); font-family:"SF Mono",ui-monospace,Consolas,monospace; }}
+.mod-path {{ font-size:12px; color:var(--muted); font-family:"SF Mono",ui-monospace,Consolas,monospace; }}
+.mod-file-bar {{ margin:8px 0 4px; font-size:12px; color:var(--muted); font-family:"SF Mono",ui-monospace,Consolas,monospace; }}
+.mod-file-bar code {{ background:var(--code-bg); padding:2px 8px; border-radius:6px; border:1px solid var(--border); color:var(--code-inline); }}
+.mod-missing-banner {{
+  margin:10px 0 8px; padding:9px 13px; border-radius:10px; font-size:12.5px;
+  background:var(--no-bg); color:var(--no-text); border:1px solid rgba(225,29,72,.2);
+}}
 .mod-plats {{ display:flex; flex-wrap:wrap; gap:5px; }}
-.mod-plat-tag {{ font-size:11px; padding:2px 7px; border-radius:5px; border:1px solid var(--border); background:var(--card); color:var(--text); }}
+.mod-plat-tag {{ font-size:11px; padding:2px 8px; border-radius:7px; border:1px solid var(--border); background:var(--card-alt); color:var(--text); transition:all .15s; }}
 .mod-plat-tag.ok {{ border-color:var(--accent); color:var(--accent); background:var(--accent-soft); font-weight:600; }}
+.mod-plat-tag.active-plat {{ background:var(--accent); color:#fff; border-color:var(--accent); }}
 .mod-plat-tag.na {{ opacity:.48; }}
-.mod-brief {{ margin:6px 0 12px; color:var(--text); font-size:14px; }}
-.port-notes {{ background:var(--accent-soft); border-left:3px solid var(--accent); padding:10px 14px; border-radius:6px; margin-bottom:14px; font-size:13px; }}
+.nav-mod.mod-na > summary {{ opacity:.52; }}
+.mod-brief {{ margin:6px 0 12px; color:var(--text); font-size:14px; line-height:1.65; }}
+.port-notes {{ background:var(--accent-soft); border-left:3px solid var(--accent); padding:10px 14px; border-radius:10px; margin-bottom:14px; font-size:13px; }}
 .port-notes ul {{ margin:6px 0 0; padding-left:18px; }}
 .port-notes li {{ margin:3px 0; }}
-.vfs-box {{ margin:12px 0 16px; border:1px solid var(--border); border-radius:8px; overflow:hidden; background:var(--card); }}
+.vfs-box {{ margin:12px 0 16px; border:1px solid var(--border); border-radius:12px; overflow:hidden; background:var(--card-alt); }}
 .vfs-box.hal-only {{ padding:10px 14px; background:var(--code-bg); color:var(--muted); font-size:13px; }}
-.vfs-title {{ background:var(--card-alt); padding:8px 12px; font-size:13px; font-weight:600; color:var(--heading); border-bottom:1px solid var(--border); }}
+.vfs-title {{ background:var(--panel); padding:8px 12px; font-size:13px; font-weight:600; color:var(--heading); border-bottom:1px solid var(--border); }}
 .vfs-tbl {{ width:100%; border-collapse:collapse; font-size:12.5px; }}
-.vfs-tbl th, .vfs-tbl td {{ padding:6px 10px; border-bottom:1px solid var(--border); text-align:left; vertical-align:top; }}
+.vfs-tbl th, .vfs-tbl td {{ padding:7px 11px; border-bottom:1px solid var(--border); text-align:left; vertical-align:top; }}
 .vfs-tbl th {{ background:var(--code-bg); color:var(--muted); font-weight:600; }}
-.vfs-tbl code {{ font-family:ui-monospace,Consolas,monospace; color:var(--code-inline); }}
-.lvl {{ display:inline-block; padding:1px 6px; border-radius:4px; background:var(--lvl-bg); color:var(--lvl-text); font-size:11px; white-space:nowrap; }}
+.vfs-tbl code {{ font-family:"SF Mono",ui-monospace,Consolas,monospace; color:var(--code-inline); }}
+.lvl {{ display:inline-block; padding:2px 7px; border-radius:6px; background:var(--lvl-bg); color:var(--lvl-text); font-size:11px; white-space:nowrap; }}
 
-.fn-card {{ margin:12px 0; padding:14px 16px; background:var(--card); border:1px solid var(--border); border-radius:8px; scroll-margin-top:68px; transition:border-color .15s, box-shadow .15s; }}
+.fn-card {{ margin:12px 0; padding:16px 18px; background:var(--panel); border:1px solid var(--border); border-radius:12px; scroll-margin-top:72px; transition:border-color .18s, box-shadow .18s; }}
 .fn-card:target {{ border-color:var(--accent); box-shadow:0 0 0 2px var(--accent-soft); }}
 .fn-head {{ display:flex; align-items:center; gap:8px; }}
 .fn-name {{ font-size:15px; font-weight:700; color:var(--accent); font-family:ui-monospace,Consolas,monospace; }}
@@ -1709,6 +1759,13 @@ function clearSearchOnPick() {{
   // 保留搜索框方便继续查找，仅滚动目标
 }}
 
+const HAL_PLAT_LABELS = {{
+  ch32v307: 'CH32V307',
+  stm32f103: 'STM32F103',
+  stm32f407: 'STM32F407',
+  esp_idf: 'ESP-IDF 全系列',
+}};
+
 function applyFnBoxPlat(box, pkey) {{
   const tabs = box.querySelectorAll('.ex-tab');
   const panes = box.querySelectorAll('.ex-pane');
@@ -1724,12 +1781,36 @@ function applyFnBoxPlat(box, pkey) {{
   }}
   tabs.forEach(t => t.classList.toggle('active', t.dataset.plat === target));
   panes.forEach(p => p.classList.toggle('hidden', p.dataset.plat !== target));
+  const sum = box.querySelector('summary');
+  const fname = box.dataset.fname || '';
+  if (sum && fname) {{
+    const lbl = HAL_PLAT_LABELS[target] || target;
+    sum.textContent = '查看示例实现 · ' + lbl + (hasTarget ? '' : ' (回退)') + ' (' + fname + ')';
+  }}
 }}
 
 function setHalPlatform(pkey) {{
   activeHalPlat = pkey;
   try {{ localStorage.setItem(HAL_PLAT_KEY, pkey); }} catch(e) {{}}
   document.querySelectorAll('.hal-plat-btn').forEach(b => b.classList.toggle('active', b.dataset.plat === pkey));
+  document.querySelectorAll('#view-hal section.mod-sec[data-plats]').forEach(sec => {{
+    const plats = (sec.dataset.plats || '').split(/\\s+/).filter(Boolean);
+    const covered = plats.includes(pkey);
+    sec.classList.toggle('mod-uncovered', !covered);
+    sec.querySelectorAll('.mod-plat-meta').forEach(m => m.classList.toggle('hidden', m.dataset.plat !== pkey));
+    const miss = sec.querySelector('.mod-plat-missing');
+    if (miss) miss.classList.toggle('hidden', covered);
+    sec.querySelectorAll('.mod-plat-tag').forEach(tag => {{
+      tag.classList.toggle('active-plat', tag.dataset.plat === pkey && tag.classList.contains('ok'));
+    }});
+  }});
+  document.querySelectorAll('#view-hal section.mod-common').forEach(sec => {{
+    sec.classList.toggle('hidden', sec.dataset.commonPlat !== pkey);
+  }});
+  document.querySelectorAll('#nav-hal details.nav-mod').forEach(det => {{
+    const plats = (det.dataset.plats || '').split(/\\s+/).filter(Boolean);
+    det.classList.toggle('mod-na', !plats.includes(pkey));
+  }});
   document.querySelectorAll('#view-hal details.ex-box').forEach(box => applyFnBoxPlat(box, pkey));
 }}
 

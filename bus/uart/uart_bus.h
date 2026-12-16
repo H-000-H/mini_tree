@@ -44,6 +44,7 @@ mt_err_t uart_bus_read(struct uart_bus_client *client, uint8_t *data, size_t len
 mt_err_t uart_bus_transfer(struct uart_bus_client *client, const uint8_t *tx, uint8_t *rx,
 			   size_t tx_len, size_t rx_len,
 			   uint32_t timeout_ms) MINI_WARN_UNUSED_RESULT;
+struct hal_uart_bus_host *uart_bus_get_hal_host(struct uart_bus_client *client);
 
 #ifdef __cplusplus
 }

@@ -301,3 +301,9 @@ mt_err_t i2c_bus_slave_get_trans_result(struct i2c_bus_client *client, uint8_t *
 	return hal_i2c_slave_get_trans_result(&client->hal_dev, rx_data, rx_cap, trans_len,
 					      timeout_ms);
 }
+
+struct hal_i2c_bus_host *i2c_bus_get_hal_host(struct i2c_bus_client *client)
+{
+	struct i2c_bus_host *host = i2c_client_host(client);
+	return host ? &host->hal_host : NULL;
+}

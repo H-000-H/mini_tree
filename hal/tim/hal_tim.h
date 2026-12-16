@@ -238,15 +238,10 @@ typedef struct hal_tim_host_config {
 	hal_bdtr_config bdtr; /**< 断路器与死区配置，属于高级定时器全局联动属性 */
 } hal_tim_host_config;
 
-/**
- * @brief TIM 通道实体（热路径下用于快速响应中断或执行回调）
- */
-struct hal_tim_chn_t {
-	hal_tim_channel_config config; /**< 当前通道的配置状态快照 */
-	void *priv_data;	       /**< 指向通道底层平台特有数据的指针（如STM32通道寄存器块） */
-	void (*callback)(void *arg);   /**< 通道专属中断回调函数 */
-	void *callback_arg;	       /**< 通道中断回调私有参数 */
-};
+struct hal_tim_device;
+
+/** @brief TIM 中断通知回调 (ISR 上下文) */
+typedef void (*hal_tim_cb_t)(struct hal_tim_device *pdev, void *user);
 
 /**
  * @brief TIM 平台唯一配置结构体 (对齐 ADC/DAC)
@@ -261,6 +256,8 @@ typedef struct hal_tim_platform_unique_cfg {
 typedef struct hal_tim_device {
 	hal_tim_host_config	       *host;	/**< 指向当前主机配置的指针 */
 	hal_tim_platform_unique_config *unique; /**< 指向平台唯一配置的指针 */
+	hal_tim_cb_t			irq_cb; /**< 可选 ISR 通知回调 */
+	void			       *irq_user; /**< 回调用户数据 */
 } hal_tim_device;
 
 /* -------------------------------------------------------------------------- */
@@ -462,6 +459,32 @@ mt_err_t MINI_WARN_UNUSED_RESULT hal_tim_base_stop(hal_tim_device *pdev);
  * MINI_ERR_INVAL
  */
 mt_err_t MINI_WARN_UNUSED_RESULT hal_tim_clear_update_flag(hal_tim_device *pdev);
+
+/**
+ * @brief 注册 TIM 中断通知回调
+ * @param[in] pdev 定时器设备句柄
+ * @param[in] cb   回调函数 (ISR 上下文, NULL 表示清除)
+ * @param[in] user 回调用户数据
+ * @return 成功返回 MINI_OK, pdev 为空返回 MINI_ERR_INVAL
+ */
+MINI_STATIC_INLINE mt_err_t hal_tim_set_callback(hal_tim_device *pdev, hal_tim_cb_t cb, void *user)
+{
+	if (!pdev)
+		return MINI_ERR_INVAL;
+	pdev->irq_cb   = cb;
+	pdev->irq_user = user;
+	return MINI_OK;
+}
+
+/**
+ * @brief 供板级 TIMx_IRQHandler 在清标志后调用, 派发已注册回调
+ * @param[in] pdev 定时器设备句柄
+ */
+MINI_STATIC_INLINE void hal_tim_notify_isr(hal_tim_device *pdev)
+{
+	if (pdev && pdev->irq_cb)
+		pdev->irq_cb(pdev, pdev->irq_user);
+}
 
 #ifdef __cplusplus
 }

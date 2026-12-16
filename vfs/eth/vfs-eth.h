@@ -26,14 +26,17 @@ extern "C" {
 #define ETH_CMD_GET_LINK (ETH_CMD_BASE + 0x02)	/**< arg: struct hal_eth_link_info */
 #define ETH_CMD_GET_INFO (ETH_CMD_BASE + 0x03)	/**< arg: struct hal_eth_config */
 #define ETH_CMD_SET_RX_CB (ETH_CMD_BASE + 0x04) /**< arg: struct vfs_eth_rx_cb_arg */
-#define ETH_CMD_COUNT 4
+#define ETH_CMD_IRQ_ENABLE (ETH_CMD_BASE + 0x05)
+#define ETH_CMD_IRQ_DISABLE (ETH_CMD_BASE + 0x06)
+#define ETH_CMD_COUNT 6
 
 struct vfs_eth_rx_cb_arg {
 	hal_eth_rx_cb_t cb;
 	void	       *ctx;
 };
 
-mt_err_t vfs_eth_probe(struct device *pdev) MINI_WARN_UNUSED_RESULT;
+struct hal_eth_dev *vfs_eth_get_hal_dev(struct device *pdev);
+mt_err_t	    vfs_eth_probe(struct device *pdev) MINI_WARN_UNUSED_RESULT;
 mt_err_t vfs_eth_remove(struct device *pdev) MINI_WARN_UNUSED_RESULT;
 
 #ifdef __cplusplus

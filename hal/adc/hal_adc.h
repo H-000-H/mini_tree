@@ -114,6 +114,8 @@ typedef struct hal_adc_dma_cfg {
 	uint32_t  dma_fifo_threshold;	/**< DMA FIFO 阈值 */
 	uint32_t  dma_mem_burst;	/**< DMA 内存突发传输大小 */
 	uint32_t  dma_periph_burst;	/**< DMA 外设突发传输大小 */
+	int32_t	  dma_irqn;		/**< DMA 中断号 (DTS dma-irqn; -1=无中断) */
+	uint32_t  dma_irq_priority;	/**< DMA 中断优先级 (DTS dma-irq-priority) */
 } hal_adc_dma_config;
 
 /* -------------------------------------------------------------------------- */
@@ -175,12 +177,19 @@ typedef struct hal_adc_host_cfg {
 	uint32_t		    dev_index;	   /**< 设备索引 */
 } hal_adc_host_config;
 
+struct hal_adc_device;
+
+/** @brief ADC DMA 传输完成通知回调 (ISR 上下文) */
+typedef void (*hal_adc_dma_cb_t)(struct hal_adc_device *pdev, void *user);
+
 /**
  * @brief ADC 设备驱动核心上下文
  */
 typedef struct hal_adc_device {
-	hal_adc_host_config	       *host;	/**< 指向当前主机配置的指针 */
-	hal_adc_platform_unique_config *unique; /**< 指向底层芯片平台特性的不透明指针 */
+	hal_adc_host_config	       *host;	  /**< 指向当前主机配置的指针 */
+	hal_adc_platform_unique_config *unique;	  /**< 指向底层芯片平台特性的不透明指针 */
+	hal_adc_dma_cb_t		dma_cb;	  /**< 可选 DMA 通知回调 (ISR 上下文) */
+	void			       *dma_user; /**< 回调用户数据 */
 } hal_adc_device;
 
 /* -------------------------------------------------------------------------- */
@@ -304,6 +313,33 @@ mt_err_t MINI_WARN_UNUSED_RESULT hal_adc_dma_it_read_value(hal_adc_device *pdev,
  * @return 成功返回 MINI_OK, 数据未就绪返回 MINI_ERR_AGAIN, 失败返回 MINI_ERR_*
  */
 mt_err_t MINI_WARN_UNUSED_RESULT hal_adc_dma_read_value(hal_adc_device *pdev, uint16_t *out_val);
+
+/**
+ * @brief 注册 ADC DMA 中断通知回调
+ * @param[in] pdev ADC 设备指针
+ * @param[in] cb   回调函数 (ISR 上下文, NULL 表示清除)
+ * @param[in] user 回调用户数据
+ * @return 成功返回 MINI_OK, pdev 为空返回 MINI_ERR_INVAL
+ */
+MINI_STATIC_INLINE mt_err_t hal_adc_set_dma_callback(hal_adc_device *pdev, hal_adc_dma_cb_t cb,
+						     void *user)
+{
+	if (!pdev)
+		return MINI_ERR_INVAL;
+	pdev->dma_cb   = cb;
+	pdev->dma_user = user;
+	return MINI_OK;
+}
+
+/**
+ * @brief 供板级 DMAx_IRQHandler 在清标志并将数据写入 FIFO 后调用
+ * @param[in] pdev ADC 设备指针
+ */
+MINI_STATIC_INLINE void hal_adc_dma_notify_isr(hal_adc_device *pdev)
+{
+	if (pdev && pdev->dma_cb)
+		pdev->dma_cb(pdev, pdev->dma_user);
+}
 
 #ifdef __cplusplus
 }

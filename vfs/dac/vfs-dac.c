@@ -261,6 +261,21 @@ static mt_err_t dac_cmd_base_pause(struct vfs_dac_priv *priv, void *arg, size_t 
 	return hal_dac_resume(&priv->dac);
 }
 
+static mt_err_t dac_cmd_set_dma_cb(struct vfs_dac_priv *priv, void *arg, size_t arg_len)
+{
+	const struct vfs_dac_dma_cb_arg *cb_arg = (const struct vfs_dac_dma_cb_arg *)arg;
+	if (!priv || !cb_arg || arg_len < sizeof(*cb_arg))
+		return MINI_ERR_INVAL;
+	return hal_dac_set_dma_callback(&priv->dac, cb_arg->cb, cb_arg->user);
+}
+
+hal_dac_device *vfs_dac_get_hal_dev(struct device *pdev)
+{
+	if (!pdev || !pdev->ops)
+		return NULL;
+	return &container_of(pdev->ops, struct vfs_dac_priv, ops)->dac;
+}
+
 /* -------------------------------------------------------------------------- */
 /* ioctl 命令映射表 — index = (cmd - DAC_CMD_BASE - 1), 与 DAC_CMD_* 编号一一对应 */
 /* -------------------------------------------------------------------------- */
@@ -274,6 +289,7 @@ static const dac_ioctl_map_t dac_ioctl_map[DAC_CMD_COUNT] = {
 	[DAC_CMD_FORCE_STOP - DAC_CMD_BASE - 1]	      = { dac_cmd_force_stop },
 	[DAC_CMD_DMA_WRITE_BUFFER - DAC_CMD_BASE - 1] = { dac_cmd_dma_write_buffer },
 	[DAC_CMD_BASE_PAUSE - DAC_CMD_BASE - 1]	      = { dac_cmd_base_pause },
+	[DAC_CMD_SET_DMA_CB - DAC_CMD_BASE - 1]	      = { dac_cmd_set_dma_cb },
 };
 
 /**
@@ -340,6 +356,18 @@ static mt_err_t vfs_dac_priv_parse_dts(struct device *pdev, struct hal_dac_host_
 
 	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "dma-data-align", &tmp));
 	cfg->config.dma_data_align = (uint32_t)tmp;
+
+	{
+		int irqn = -1, irq_prio = 0, dma_irqn = -1, dma_irq_prio = 0;
+		MINI_IGNORE_RESULT(device_get_prop_int(pdev, "irqn", &irqn));
+		MINI_IGNORE_RESULT(device_get_prop_int(pdev, "irq-priority", &irq_prio));
+		MINI_IGNORE_RESULT(device_get_prop_int(pdev, "dma-irqn", &dma_irqn));
+		MINI_IGNORE_RESULT(device_get_prop_int(pdev, "dma-irq-priority", &dma_irq_prio));
+		cfg->config.irqn	      = (int32_t)irqn;
+		cfg->config.irq_priority      = (uint32_t)irq_prio;
+		cfg->dma_cfg.dma_irqn	      = (int32_t)dma_irqn;
+		cfg->dma_cfg.dma_irq_priority = (uint32_t)dma_irq_prio;
+	}
 
 	if (device_get_prop_int_array(pdev, "gpio-pin", pin_arr, VFS_DAC_PIN_FIELD_COUNT) ==
 	    VFS_DAC_PIN_FIELD_COUNT) {

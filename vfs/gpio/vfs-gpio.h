@@ -24,7 +24,15 @@ extern "C" {
 #define GPIO_CMD_TOGGLE GPIO_CMD_BASE + 0x01
 #define GPIO_CMD_SET_LEVEL GPIO_CMD_BASE + 0x02
 #define GPIO_CMD_GET_LEVEL GPIO_CMD_BASE + 0x03
-#define GPIO_CMD_COUNT 3
+#define GPIO_CMD_SET_IRQ_CB (GPIO_CMD_BASE + 0x04)  /**< arg: struct vfs_gpio_irq_cb_arg */
+#define GPIO_CMD_IRQ_ENABLE (GPIO_CMD_BASE + 0x05)  /**< 无参数: 使能外部中断 */
+#define GPIO_CMD_IRQ_DISABLE (GPIO_CMD_BASE + 0x06) /**< 无参数: 禁用外部中断 */
+#define GPIO_CMD_COUNT 6
+
+struct vfs_gpio_irq_cb_arg {
+	hal_gpio_irq_cb_t cb;	/**< 外部中断回调 (ISR 上下文) */
+	void		 *user; /**< 回调用户数据 */
+};
 
 struct vfs_gpio_arg {
 	int		level; /**< 电平值 (0=LOW, 1=HIGH) */
@@ -74,7 +82,8 @@ MINI_STATIC_INLINE mt_err_t vfs_gpio_toggle(struct vfs_gpio_arg *vfs_arg)
 }
 
 struct device;
-mt_err_t vfs_gpio_probe(struct device *pdev) MINI_WARN_UNUSED_RESULT;
+hal_gpio_dev_t *vfs_gpio_get_hal_dev(struct device *pdev);
+mt_err_t	vfs_gpio_probe(struct device *pdev) MINI_WARN_UNUSED_RESULT;
 mt_err_t vfs_gpio_remove(struct device *pdev) MINI_WARN_UNUSED_RESULT;
 
 #ifdef __cplusplus

@@ -161,3 +161,9 @@ mt_err_t can_bus_get_state(struct can_bus_client *client, uint32_t *out_state)
 
 	return hal_can_get_state(&host->hal_host, out_state);
 }
+
+struct hal_can_bus_host *can_bus_get_hal_host(struct can_bus_client *client)
+{
+	struct can_bus_host *host = can_client_host(client);
+	return host ? &host->hal_host : NULL;
+}

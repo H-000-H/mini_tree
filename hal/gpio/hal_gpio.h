@@ -49,13 +49,20 @@ struct hal_gpio_cfg {
  */
 typedef struct hal_gpio_cfg hal_gpio_config;
 
-typedef struct {
+typedef struct hal_gpio_dev hal_gpio_dev_t;
+
+/** @brief GPIO 外部中断回调 (ISR 上下文; 由板级 EXTI ISR 经 hal_gpio_irq_notify_isr 派发) */
+typedef void (*hal_gpio_irq_cb_t)(hal_gpio_dev_t *pdev, void *user);
+
+struct hal_gpio_dev {
 	uintptr_t port; /**< 端口基地址 */
 	uint32_t  pin; /**< 引脚 (LL_GPIO_PIN_x 复合值，如 STM32F1 为 32 位复合值放不进 uint16_t) */
 	uint32_t  clk_bus;	 /**< 时钟总线/RCC位 */
 	hal_gpio_config cfg;	 /**< 配置 */
 	bool		is_used; /**< 运行时激活状态 (VFS probe 置 true) */
-} hal_gpio_dev_t;
+	hal_gpio_irq_cb_t irq_cb;   /**< 外部中断回调 (ISR 上下文) */
+	void		 *irq_user; /**< 外部中断回调用户数据 */
+};
 /* -------------------------------------------------------------------------- */
 
 /*fast path (实现在 hal_gpio_*.c, 零分支零查表)*/
@@ -192,6 +199,41 @@ mt_err_t MINI_WARN_UNUSED_RESULT hal_gpio_get_af(hal_gpio_dev_t *pdev, uint32_t 
  * @return 成功返回 MINI_OK
  */
 mt_err_t MINI_WARN_UNUSED_RESULT hal_gpio_set_af_mode(hal_gpio_dev_t *pdev, uint32_t af);
+
+/**
+ * @brief 使能或禁用 GPIO 引脚外部中断 (板级实现负责 EXTI/NVIC 配置)
+ * @param[in] pdev   GPIO 对象指针
+ * @param[in] enable true=使能, false=禁用
+ * @return 成功返回 MINI_OK, 不支持返回 MINI_ERR_NOTSUPP
+ */
+mt_err_t MINI_WARN_UNUSED_RESULT hal_gpio_irq_enable(hal_gpio_dev_t *pdev, bool enable);
+
+/**
+ * @brief 注册 GPIO 外部中断回调
+ * @param[in] pdev GPIO 对象指针
+ * @param[in] cb   回调函数 (ISR 上下文, NULL 表示清除)
+ * @param[in] user 回调用户数据
+ * @return 成功返回 MINI_OK, pdev 为空返回 MINI_ERR_INVAL
+ */
+MINI_STATIC_INLINE mt_err_t hal_gpio_set_irq_callback(hal_gpio_dev_t   *pdev,
+						      hal_gpio_irq_cb_t cb, void *user)
+{
+	if (!pdev)
+		return MINI_ERR_INVAL;
+	pdev->irq_cb   = cb;
+	pdev->irq_user = user;
+	return MINI_OK;
+}
+
+/**
+ * @brief 供板级 EXTI ISR 在清完硬件中断标志后调用, 派发已注册回调
+ * @param[in] pdev GPIO 对象指针
+ */
+MINI_STATIC_INLINE void hal_gpio_irq_notify_isr(hal_gpio_dev_t *pdev)
+{
+	if (pdev && pdev->irq_cb)
+		pdev->irq_cb(pdev, pdev->irq_user);
+}
 /* -------------------------------------------------------------------------- */
 
 #ifdef __cplusplus

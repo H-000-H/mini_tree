@@ -68,10 +68,17 @@ MINI_STATIC_INLINE mt_err_t vfs_read_dac_value(hal_dac_device *pdev, uint32_t *o
 #define DAC_CMD_FORCE_STOP (DAC_CMD_BASE + 6)	    /**< 强制停止 DAC 输出 */
 #define DAC_CMD_DMA_WRITE_BUFFER (DAC_CMD_BASE + 7) /**< DMA 写入波形数据 */
 #define DAC_CMD_BASE_PAUSE (DAC_CMD_BASE + 8)	    /**< 非 DMA 暂停/恢复 */
-#define DAC_CMD_COUNT 8
+#define DAC_CMD_SET_DMA_CB (DAC_CMD_BASE + 9)	    /**< 注册 DMA 通知回调 (vfs_dac_dma_cb_arg) */
+#define DAC_CMD_COUNT 9
+
+struct vfs_dac_dma_cb_arg {
+	hal_dac_dma_cb_t cb;   /**< DMA 中断通知回调 (ISR 上下文) */
+	void		*user; /**< 回调用户数据 */
+};
 
 struct device;
-mt_err_t vfs_dac_probe(struct device *pdev) MINI_WARN_UNUSED_RESULT;
+hal_dac_device *vfs_dac_get_hal_dev(struct device *pdev);
+mt_err_t	vfs_dac_probe(struct device *pdev) MINI_WARN_UNUSED_RESULT;
 mt_err_t vfs_dac_remove(struct device *pdev) MINI_WARN_UNUSED_RESULT;
 
 #ifdef __cplusplus

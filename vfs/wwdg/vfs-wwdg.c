@@ -101,9 +101,26 @@ static mt_err_t vfs_wwdg_ioctl(struct device *pdev, int cmd, void *arg, size_t a
 	ret = dev_lc_io_begin(lc);
 	if (ret != MINI_OK)
 		return ret;
-	ret = ((uint32_t)cmd == WWDG_CMD_FEED) ? hal_wwdg_feed(&priv->wwdg) : MINI_ERR_INVAL;
+	if ((uint32_t)cmd == WWDG_CMD_FEED) {
+		ret = hal_wwdg_feed(&priv->wwdg);
+	} else if ((uint32_t)cmd == WWDG_CMD_SET_EWI_CB) {
+		const struct wwdg_ewi_cb_arg *cb_arg = (const struct wwdg_ewi_cb_arg *)arg;
+		if (!cb_arg || arg_len < sizeof(*cb_arg))
+			ret = MINI_ERR_INVAL;
+		else
+			ret = hal_wwdg_set_ewi_callback(&priv->wwdg, cb_arg->cb, cb_arg->user);
+	} else {
+		ret = MINI_ERR_INVAL;
+	}
 	dev_lc_io_end(lc);
 	return ret;
+}
+
+struct hal_wwdg_dev *vfs_wwdg_get_hal_dev(struct device *pdev)
+{
+	if (!pdev || !pdev->ops)
+		return NULL;
+	return &container_of(pdev->ops, struct vfs_wwdg_priv, ops)->wwdg;
 }
 
 static const struct file_operations fops = {
@@ -120,7 +137,7 @@ static const struct file_operations fops = {
 MINI_WEAK mt_err_t vfs_wwdg_probe(struct device *pdev)
 {
 	struct hal_wwdg_config cfg = {
-		.window = 0x50, .counter = 0x7F, .prescaler = 1, .ewi_enable = 0
+		.window = 0x50, .counter = 0x7F, .prescaler = 1, .ewi_enable = 0, .irqn = -1, .irq_priority = 0
 	};
 	int value = 0, ret;
 	if (!pdev)
@@ -137,6 +154,12 @@ MINI_WEAK mt_err_t vfs_wwdg_probe(struct device *pdev)
 		cfg.counter = (uint32_t)value;
 	if (device_get_prop_int(pdev, "prescaler", &value) == MINI_OK)
 		cfg.prescaler = (uint32_t)value;
+	if (device_get_prop_int(pdev, "ewi-enable", &value) == MINI_OK)
+		cfg.ewi_enable = (uint32_t)value;
+	if (device_get_prop_int(pdev, "irqn", &value) == MINI_OK)
+		cfg.irqn = (int32_t)value;
+	if (device_get_prop_int(pdev, "irq-priority", &value) == MINI_OK)
+		cfg.irq_priority = (uint32_t)value;
 	mini_mem_set(&wwdg_priv, 0, sizeof(wwdg_priv));
 	ret = hal_wwdg_init(&wwdg_priv.wwdg, &cfg);
 	if (ret != MINI_OK)

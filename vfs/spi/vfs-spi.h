@@ -13,6 +13,7 @@
 
 #include "compiler_compat.h"
 #include "device.h"
+#include "hal_spi.h"
 #include <stddef.h>
 #include <stdint.h>
 
@@ -35,7 +36,8 @@ extern "C" {
 #define SPI_CMD_GET_XFER_MODE SPI_CMD_BASE + 0x05 /**< 查询当前 xfer_mode */
 #define SPI_CMD_TRANSFER_ASYNC SPI_CMD_BASE + 0x06 /**< Master 异步提交 (完成走 cb, 非阻塞) */
 #define SPI_CMD_ASYNC_WAIT SPI_CMD_BASE + 0x07	   /**< 等待异步传输完成 (timeout_ms) */
-#define SPI_CMD_COUNT 7				   /**< 命令映射表大小 */
+#define SPI_CMD_SET_ISR_CB (SPI_CMD_BASE + 0x08)   /**< 注册主机 ISR 通知回调 (spi_isr_cb_arg) */
+#define SPI_CMD_COUNT 8				   /**< 命令映射表大小 */
 
 /** 与 HAL_SPI_XFER_* 同值, VFS/业务侧使用 (仅同步路径) */
 #define SPI_XFER_AUTO 0U /**< 隐式: DMA 可用则 DMA, 否则 poll (write/read 默认) */
@@ -82,7 +84,14 @@ struct spi_trans_result_arg {
 /** @} */
 /* -------------------------------------------------------------------------- */
 
-mt_err_t vfs_spi_priv_probe_master(struct device *pdev) MINI_WARN_UNUSED_RESULT;
+/** @brief 主机级 ISR 通知回调参数 */
+struct spi_isr_cb_arg {
+	hal_spi_isr_cb_t cb;   /**< ISR 通知回调 */
+	void		*user; /**< 回调用户数据 */
+};
+
+struct hal_spi_bus_host *vfs_spi_get_hal_host(struct device *pdev);
+mt_err_t		 vfs_spi_priv_probe_master(struct device *pdev) MINI_WARN_UNUSED_RESULT;
 mt_err_t vfs_spi_priv_probe_slave(struct device *pdev) MINI_WARN_UNUSED_RESULT;
 mt_err_t vfs_spi_priv_remove(struct device *pdev) MINI_WARN_UNUSED_RESULT;
 mt_err_t spi_vfs_probe(struct device *pdev) MINI_WARN_UNUSED_RESULT;

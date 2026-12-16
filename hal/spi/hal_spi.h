@@ -106,6 +106,8 @@ struct hal_spi_bus_config {
 	struct hal_spi_dma_config dma_tx;	/**< TX DMA 配置 (dma_enable=0 不使用 DMA) */
 	struct hal_spi_dma_config dma_rx;	/**< RX DMA 配置 (dma_enable=0 不使用 DMA) */
 	int			  bus_role;	/**< 总线角色 */
+	int32_t			  dma_tx_irqn;	/**< TX DMA 中断号 (DTS dma-tx-irqn; -1=无) */
+	int32_t			  dma_rx_irqn;	/**< RX DMA 中断号 (DTS dma-rx-irqn; -1=无) */
 };
 
 /**
@@ -126,6 +128,11 @@ struct hal_spi_device_config {
 	uint32_t  standard;	      /**< 协议标准 (LL_SPI_PROTOCOL_MOTOROLA/TI) */
 };
 
+struct hal_spi_bus_host;
+
+/** @brief SPI 主机级 ISR 通知回调 (供板级 SPI/DMA ISR 唤醒异步状态机) */
+typedef void (*hal_spi_isr_cb_t)(struct hal_spi_bus_host *host, void *user);
+
 /**
  * @brief SPI 总线主机对象
  */
@@ -137,6 +144,8 @@ struct hal_spi_bus_host {
 	int			     ref_count;	 /**< 引用计数 */
 	bool			     bus_ready;	 /**< 总线是否准备好 */
 	bool			     hw_inited;	 /**< 硬件是否初始化 */
+	hal_spi_isr_cb_t	     isr_cb;	 /**< 可选主机级 ISR 通知回调 */
+	void			    *isr_user;	 /**< 回调用户数据 */
 };
 
 /**
@@ -257,6 +266,33 @@ mt_err_t hal_spi_slave_sync(struct hal_spi_dev *pdev, const uint8_t *tx, uint8_t
  */
 mt_err_t hal_spi_slave_queue_tx(struct hal_spi_dev *pdev, const uint8_t *data, size_t len,
 				uint32_t timeout_ms) MINI_WARN_UNUSED_RESULT;
+
+/**
+ * @brief 注册 SPI 主机级 ISR 通知回调
+ * @param[in] host SPI 主机对象指针
+ * @param[in] cb   回调函数 (ISR 上下文, NULL 表示清除)
+ * @param[in] user 回调用户数据
+ * @return 成功返回 MINI_OK, host 为空返回 MINI_ERR_INVAL
+ */
+MINI_STATIC_INLINE mt_err_t hal_spi_set_isr_callback(struct hal_spi_bus_host *host,
+						     hal_spi_isr_cb_t cb, void *user)
+{
+	if (!host)
+		return MINI_ERR_INVAL;
+	host->isr_cb   = cb;
+	host->isr_user = user;
+	return MINI_OK;
+}
+
+/**
+ * @brief 供板级 SPIx_IRQHandler / DMAx_IRQHandler 在清标志后调用
+ * @param[in] host SPI 主机对象指针
+ */
+MINI_STATIC_INLINE void hal_spi_notify_isr(struct hal_spi_bus_host *host)
+{
+	if (host && host->isr_cb)
+		host->isr_cb(host, host->isr_user);
+}
 
 #ifdef __cplusplus
 }

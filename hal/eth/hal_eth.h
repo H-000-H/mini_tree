@@ -35,6 +35,8 @@ struct hal_eth_config {
 	uint8_t	  mac[HAL_ETH_MAC_LEN];	   /**< MAC 地址 */
 	uint16_t  mtu;			   /**< 最大帧长 (含 Ethernet 头, 默认 1514) */
 	uint32_t  flags;		   /**< 扩展标志 (如环回/混杂模式) */
+	int32_t	  irqn;			   /**< MAC 中断号; -1=无中断 */
+	uint32_t  irq_priority;		   /**< 中断优先级 */
 };
 
 /**
@@ -73,6 +75,24 @@ mt_err_t MINI_WARN_UNUSED_RESULT hal_eth_get_mac(const struct hal_eth_dev *pdev,
 						 uint8_t		   mac_out[HAL_ETH_MAC_LEN]);
 mt_err_t MINI_WARN_UNUSED_RESULT hal_eth_set_rx_callback(struct hal_eth_dev *pdev,
 							 hal_eth_rx_cb_t cb, void *ctx);
+
+/**
+ * @brief 使能或禁用以太网 MAC 接收中断 (板级实现)
+ * @param[in] pdev   ETH 设备对象指针
+ * @param[in] enable true=使能, false=禁用
+ * @return 成功返回 MINI_OK, 不支持返回 MINI_ERR_NOTSUPP
+ */
+mt_err_t MINI_WARN_UNUSED_RESULT hal_eth_irq_enable(struct hal_eth_dev *pdev, bool enable);
+
+/**
+ * @brief 供板级 ETH_IRQHandler 在清完硬件标志后调用, 触发收帧回调
+ * @param[in] pdev ETH 设备对象指针
+ */
+MINI_STATIC_INLINE void hal_eth_rx_notify_isr(struct hal_eth_dev *pdev)
+{
+	if (pdev && pdev->rx_cb)
+		pdev->rx_cb(pdev->rx_ctx);
+}
 
 #ifdef __cplusplus
 }

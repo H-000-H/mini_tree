@@ -78,6 +78,11 @@ struct hal_uart_config {
 #define HAL_UART_RX_RING_SIZE 512U /**< 元素(字节)个数, 必须是 2 的幂 */
 #endif
 
+struct hal_uart_bus_host;
+
+/** @brief UART RX 中断逐字节通知回调 (ISR 上下文) */
+typedef void (*hal_uart_rx_isr_cb_t)(struct hal_uart_bus_host *host, uint8_t byte, void *user);
+
 struct hal_uart_bus_host {
 	struct hal_uart_config cfg;	   /**< UART 配置 (DTSI 直投) */
 	uintptr_t	       uart;	   /**< 缓存 cfg.uart, fast path */
@@ -87,6 +92,8 @@ struct hal_uart_bus_host {
 	volatile uint32_t      rx_dropped;		      /**< 缓冲满而丢弃的字节数 (诊断) */
 	volatile uint8_t       status;			      /**< 运行状态 */
 	bool		       hw_inited;		      /**< 硬件已初始化 */
+	hal_uart_rx_isr_cb_t   rx_cb;			      /**< 可选 ISR 接收通知回调 */
+	void		      *rx_user;			      /**< 回调用户数据 */
 };
 
 /**
@@ -157,6 +164,38 @@ mt_err_t hal_uart_write_dma(struct hal_uart_dev *pdev, const uint8_t *data, size
  * @return 成功返回 MINI_OK, 无进行中传输返回 MINI_ERR_INVAL
  */
 mt_err_t hal_uart_dma_abort(struct hal_uart_dev *pdev) MINI_WARN_UNUSED_RESULT;
+
+/**
+ * @brief 注册 UART RX 中断通知回调 (运行期)
+ * @param[in] host UART 主机对象指针
+ * @param[in] cb   回调函数 (ISR 上下文, NULL 表示清除)
+ * @param[in] user 回调用户数据
+ * @return 成功返回 MINI_OK, host 为空返回 MINI_ERR_INVAL
+ */
+MINI_STATIC_INLINE mt_err_t hal_uart_set_rx_callback(struct hal_uart_bus_host *host,
+						     hal_uart_rx_isr_cb_t cb, void *user)
+{
+	if (!host)
+		return MINI_ERR_INVAL;
+	host->rx_cb   = cb;
+	host->rx_user = user;
+	return MINI_OK;
+}
+
+/**
+ * @brief 供板级 USARTx_IRQHandler 在清标志读出字节后调用: 写入 rx_fifo 并触发可选回调
+ * @param[in] host UART 主机对象指针
+ * @param[in] byte 硬件接收到的单字节
+ */
+MINI_STATIC_INLINE void hal_uart_rx_put_isr(struct hal_uart_bus_host *host, uint8_t byte)
+{
+	if (!host)
+		return;
+	if (fifo_uni_write_block(&host->rx_fifo, &byte, 1U, NULL) != 0)
+		host->rx_dropped++;
+	if (host->rx_cb)
+		host->rx_cb(host, byte, host->rx_user);
+}
 
 #ifdef __cplusplus
 }

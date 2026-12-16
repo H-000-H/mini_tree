@@ -23,7 +23,8 @@ extern "C" {
 #define CAN_CMD_SET_FILTER (CAN_CMD_BASE + 0x02)
 #define CAN_CMD_GET_STATE (CAN_CMD_BASE + 0x03)
 #define CAN_CMD_RECEIVE (CAN_CMD_BASE + 0x04)
-#define CAN_CMD_COUNT 4
+#define CAN_CMD_SET_RX_CB (CAN_CMD_BASE + 0x05) /**< arg: struct can_rx_cb_arg */
+#define CAN_CMD_COUNT 5
 
 struct can_transfer_arg {
 	struct can_frame tx;
@@ -46,7 +47,14 @@ struct can_rx_arg {
 	uint32_t	 fifo;
 };
 
-mt_err_t vfs_can_priv_probe(struct device *pdev) MINI_WARN_UNUSED_RESULT;
+/** @brief 注册 CAN RX 中断回调的 ioctl 参数 */
+struct can_rx_cb_arg {
+	hal_can_rx_isr_cb_t cb;	  /**< RX 中断回调 (ISR 上下文) */
+	void		   *user; /**< 回调用户数据 */
+};
+
+struct hal_can_bus_host *vfs_can_get_hal_host(struct device *pdev);
+mt_err_t		 vfs_can_priv_probe(struct device *pdev) MINI_WARN_UNUSED_RESULT;
 mt_err_t vfs_can_priv_remove(struct device *pdev) MINI_WARN_UNUSED_RESULT;
 mt_err_t can_vfs_probe(struct device *pdev) MINI_WARN_UNUSED_RESULT;
 mt_err_t can_vfs_remove(struct device *pdev) MINI_WARN_UNUSED_RESULT;

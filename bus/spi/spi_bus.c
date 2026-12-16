@@ -265,3 +265,9 @@ mt_err_t spi_bus_slave_get_trans_result(struct spi_bus_client *client, uint8_t *
 
 	return hal_spi_get_trans_result(&client->hal_dev, rx_data, rx_cap, trans_len, timeout_ms);
 }
+
+struct hal_spi_bus_host *spi_bus_get_hal_host(struct spi_bus_client *client)
+{
+	struct spi_bus_host *host = spi_client_host(client);
+	return host ? &host->hal_host : NULL;
+}

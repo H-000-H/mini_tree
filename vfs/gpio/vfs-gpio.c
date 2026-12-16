@@ -179,13 +179,45 @@ static mt_err_t gpio_cmd_get_level(struct vfs_gpio_priv *priv, void *arg, size_t
 	return hal_gpio_fast_get_level(&priv->obj, &vfs_arg->level);
 }
 
+static mt_err_t gpio_cmd_set_irq_cb(struct vfs_gpio_priv *priv, void *arg, size_t arg_len)
+{
+	const struct vfs_gpio_irq_cb_arg *cb_arg = (const struct vfs_gpio_irq_cb_arg *)arg;
+	if (!cb_arg || arg_len < sizeof(*cb_arg))
+		return MINI_ERR_INVAL;
+	return hal_gpio_set_irq_callback(&priv->obj, cb_arg->cb, cb_arg->user);
+}
+
+static mt_err_t gpio_cmd_irq_enable(struct vfs_gpio_priv *priv, void *arg, size_t arg_len)
+{
+	MINI_IGNORE_RESULT(arg);
+	MINI_IGNORE_RESULT(arg_len);
+	return hal_gpio_irq_enable(&priv->obj, true);
+}
+
+static mt_err_t gpio_cmd_irq_disable(struct vfs_gpio_priv *priv, void *arg, size_t arg_len)
+{
+	MINI_IGNORE_RESULT(arg);
+	MINI_IGNORE_RESULT(arg_len);
+	return hal_gpio_irq_enable(&priv->obj, false);
+}
+
+hal_gpio_dev_t *vfs_gpio_get_hal_dev(struct device *pdev)
+{
+	if (!pdev || !pdev->ops)
+		return NULL;
+	return &container_of(pdev->ops, struct vfs_gpio_priv, ops)->obj;
+}
+
 /* -------------------------------------------------------------------------- */
 /* ioctl 命令映射表 — index = (cmd - GPIO_CMD_BASE - 1), 与 GPIO_CMD_* 一一对应 */
 /* -------------------------------------------------------------------------- */
 static const gpio_ioctl_map_t gpio_ioctl_map[GPIO_CMD_COUNT] = {
-	[GPIO_CMD_TOGGLE - GPIO_CMD_BASE - 1]	 = { gpio_cmd_toggle },
-	[GPIO_CMD_SET_LEVEL - GPIO_CMD_BASE - 1] = { gpio_cmd_set_level },
-	[GPIO_CMD_GET_LEVEL - GPIO_CMD_BASE - 1] = { gpio_cmd_get_level },
+	[GPIO_CMD_TOGGLE - GPIO_CMD_BASE - 1]	   = { gpio_cmd_toggle },
+	[GPIO_CMD_SET_LEVEL - GPIO_CMD_BASE - 1]   = { gpio_cmd_set_level },
+	[GPIO_CMD_GET_LEVEL - GPIO_CMD_BASE - 1]   = { gpio_cmd_get_level },
+	[GPIO_CMD_SET_IRQ_CB - GPIO_CMD_BASE - 1]  = { gpio_cmd_set_irq_cb },
+	[GPIO_CMD_IRQ_ENABLE - GPIO_CMD_BASE - 1]  = { gpio_cmd_irq_enable },
+	[GPIO_CMD_IRQ_DISABLE - GPIO_CMD_BASE - 1] = { gpio_cmd_irq_disable },
 };
 
 /**

@@ -124,7 +124,7 @@ int hal_irq_get_priority(int irq_num)
 {
 	if (irq_num < 0)
 	{
-		return -1;
+		return 0;
 	}
 	return (int)NVIC_GetPriority((IRQn_Type)irq_num);
 }

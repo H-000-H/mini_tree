@@ -166,4 +166,17 @@ MINI_WEAK mt_err_t hal_rtc_force_stop(void)
 {
 	return MINI_OK;
 }
+
+/**
+ * @brief 使能或禁用 RTC 闹钟/唤醒硬件中断
+ * @note  平台内部约定:
+ *        - 应做: pdev==NULL 返回 MINI_ERR_INVAL; 开关 RTC CR 闹钟中断位及对应 EXTI/NVIC。
+ *        - 不应做: 不得在 HAL 内部写死 RTC_Alarm_IRQHandler。
+ */
+MINI_WEAK mt_err_t hal_rtc_irq_enable(struct hal_rtc_dev *pdev, bool enable)
+{
+	(void)pdev;
+	(void)enable;
+	return MINI_ERR_NOTSUPP;
+}
 #endif /* ESP_PLATFORM */

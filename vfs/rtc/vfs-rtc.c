@@ -145,7 +145,8 @@ static mt_err_t rtc_cmd_set_alarm(struct vfs_rtc_priv *priv, void *arg, size_t a
 	MINI_IGNORE_RESULT(to);
 	if (!time_arg || arg_len < sizeof(*time_arg))
 		return MINI_ERR_INVAL;
-	return hal_rtc_set_alarm(&priv->rtc, &time_arg->time, NULL, NULL);
+	return hal_rtc_set_alarm(&priv->rtc, &time_arg->time, priv->rtc.alarm_cb,
+				 priv->rtc.alarm_user);
 }
 
 /**
@@ -219,6 +220,43 @@ static mt_err_t rtc_cmd_force_stop(struct vfs_rtc_priv *priv, void *arg, size_t 
 	return MINI_OK;
 }
 
+static mt_err_t rtc_cmd_set_alarm_cb(struct vfs_rtc_priv *priv, void *arg, size_t arg_len,
+				     uint32_t to)
+{
+	const struct rtc_alarm_cb_arg *cb_arg = (const struct rtc_alarm_cb_arg *)arg;
+	MINI_IGNORE_RESULT(to);
+	if (!cb_arg || arg_len < sizeof(*cb_arg))
+		return MINI_ERR_INVAL;
+	priv->rtc.alarm_cb   = cb_arg->cb;
+	priv->rtc.alarm_user = cb_arg->user;
+	return MINI_OK;
+}
+
+static mt_err_t rtc_cmd_irq_enable(struct vfs_rtc_priv *priv, void *arg, size_t arg_len,
+				   uint32_t to)
+{
+	MINI_IGNORE_RESULT(arg);
+	MINI_IGNORE_RESULT(arg_len);
+	MINI_IGNORE_RESULT(to);
+	return hal_rtc_irq_enable(&priv->rtc, true);
+}
+
+static mt_err_t rtc_cmd_irq_disable(struct vfs_rtc_priv *priv, void *arg, size_t arg_len,
+				    uint32_t to)
+{
+	MINI_IGNORE_RESULT(arg);
+	MINI_IGNORE_RESULT(arg_len);
+	MINI_IGNORE_RESULT(to);
+	return hal_rtc_irq_enable(&priv->rtc, false);
+}
+
+struct hal_rtc_dev *vfs_rtc_get_hal_dev(struct device *pdev)
+{
+	if (!pdev || !pdev->ops)
+		return NULL;
+	return &container_of(pdev->ops, struct vfs_rtc_priv, ops)->rtc;
+}
+
 typedef mt_err_t (*rtc_ioctl_fn)(struct vfs_rtc_priv *, void *, size_t, uint32_t);
 static const rtc_ioctl_fn rtc_ioctl[RTC_CMD_COUNT] = {
 	[RTC_CMD_SET_TIME - RTC_CMD_BASE - 1]	   = rtc_cmd_set_time,
@@ -228,6 +266,9 @@ static const rtc_ioctl_fn rtc_ioctl[RTC_CMD_COUNT] = {
 	[RTC_CMD_SET_WAKEUP - RTC_CMD_BASE - 1]	   = rtc_cmd_set_wakeup,
 	[RTC_CMD_CANCEL_WAKEUP - RTC_CMD_BASE - 1] = rtc_cmd_cancel_wakeup,
 	[RTC_CMD_FORCE_STOP - RTC_CMD_BASE - 1]	   = rtc_cmd_force_stop,
+	[RTC_CMD_SET_ALARM_CB - RTC_CMD_BASE - 1]  = rtc_cmd_set_alarm_cb,
+	[RTC_CMD_IRQ_ENABLE - RTC_CMD_BASE - 1]	   = rtc_cmd_irq_enable,
+	[RTC_CMD_IRQ_DISABLE - RTC_CMD_BASE - 1]   = rtc_cmd_irq_disable,
 };
 
 /**

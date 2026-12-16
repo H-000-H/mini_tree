@@ -461,11 +461,39 @@ static mt_err_t can_cmd_receive(struct device *pdev, struct can_vfs_client *priv
 	return can_vfs_do_rx(pdev, priv->bus_cli, &ra->frame, ra->fifo, timeout_ms);
 }
 
+static mt_err_t can_cmd_set_rx_cb(struct device *pdev, struct can_vfs_client *priv, void *arg,
+				  size_t arg_len, uint32_t timeout_ms)
+{
+	const struct can_rx_cb_arg *ca = (const struct can_rx_cb_arg *)arg;
+	struct hal_can_bus_host	   *host;
+
+	MINI_IGNORE_RESULT(pdev);
+	MINI_IGNORE_RESULT(timeout_ms);
+	if (!ca || arg_len < sizeof(*ca))
+		return MINI_ERR_INVAL;
+
+	host = can_bus_get_hal_host(priv->bus_cli);
+	if (!host)
+		return MINI_ERR_NODEV;
+	hal_can_set_rx_callback(host, ca->cb, ca->user);
+	return MINI_OK;
+}
+
+struct hal_can_bus_host *vfs_can_get_hal_host(struct device *pdev)
+{
+	struct can_vfs_client *priv;
+	if (!pdev || !pdev->ops)
+		return NULL;
+	priv = can_vfs_client_of(pdev);
+	return can_bus_get_hal_host(priv->bus_cli);
+}
+
 static const can_ioctl_fn_t can_ioctl_handlers[CAN_CMD_COUNT] = {
 	[CAN_CMD_TRANSFER - CAN_CMD_BASE - 1]	= can_cmd_transfer,
 	[CAN_CMD_SET_FILTER - CAN_CMD_BASE - 1] = can_cmd_set_filter,
 	[CAN_CMD_GET_STATE - CAN_CMD_BASE - 1]	= can_cmd_get_state,
 	[CAN_CMD_RECEIVE - CAN_CMD_BASE - 1]	= can_cmd_receive,
+	[CAN_CMD_SET_RX_CB - CAN_CMD_BASE - 1]	= can_cmd_set_rx_cb,
 };
 
 static mt_err_t can_vfs_ioctl(struct device *pdev, int cmd, void *arg, size_t arg_len,

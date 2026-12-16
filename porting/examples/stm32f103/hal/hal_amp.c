@@ -113,7 +113,12 @@ void hal_irq_set_priority(int irq_num, int priority)
 {
 	if (irq_num < 0)
 		return;
-	mini_reg_write8(HAL_NVIC_IPR_BASE + (uint32_t)irq_num, (uint8_t)(priority & 0xFF));
+	uint32_t addr  = HAL_NVIC_IPR_BASE + (((uint32_t)irq_num >> 2) << 2);
+	uint32_t shift = ((uint32_t)irq_num & 3U) * 8U;
+	uint32_t val   = mini_reg_read32(addr);
+	val &= ~(0xFFUL << shift);
+	val |= ((uint32_t)priority & 0xFFUL) << shift;
+	mini_reg_write32(addr, val);
 }
 
 /**
@@ -126,5 +131,7 @@ int hal_irq_get_priority(int irq_num)
 {
 	if (irq_num < 0)
 		return 0;
-	return mini_reg_read8(HAL_NVIC_IPR_BASE + (uint32_t)irq_num);
+	uint32_t addr  = HAL_NVIC_IPR_BASE + (((uint32_t)irq_num >> 2) << 2);
+	uint32_t shift = ((uint32_t)irq_num & 3U) * 8U;
+	return (int)((mini_reg_read32(addr) >> shift) & 0xFFUL);
 }

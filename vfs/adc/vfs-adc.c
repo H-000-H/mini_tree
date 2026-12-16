@@ -141,6 +141,21 @@ static mt_err_t adc_cmd_close_channel(struct vfs_adc_priv *priv, void *arg, size
 	return hal_adc_deinit_adcx_channel(&priv->adc, adc_arg->channel_id);
 }
 
+static mt_err_t adc_cmd_set_dma_cb(struct vfs_adc_priv *priv, void *arg, size_t arg_len)
+{
+	const struct vfs_adc_dma_cb_arg *cb_arg = (const struct vfs_adc_dma_cb_arg *)arg;
+	if (!priv || !cb_arg || arg_len < sizeof(*cb_arg))
+		return MINI_ERR_INVAL;
+	return hal_adc_set_dma_callback(&priv->adc, cb_arg->cb, cb_arg->user);
+}
+
+hal_adc_device *vfs_adc_get_hal_dev(struct device *pdev)
+{
+	if (!pdev || !pdev->ops)
+		return NULL;
+	return &container_of(pdev->ops, struct vfs_adc_priv, ops)->adc;
+}
+
 /* -------------------------------------------------------------------------- */
 /* ioctl 命令派发基础设施 — typedef + 映射表                                                    */
 /* -------------------------------------------------------------------------- */
@@ -157,6 +172,7 @@ static const adc_ioctl_map_t adc_ioctl_map[ADC_CMD_COUNT] = {
 	[ADC_CMD_POLL_FOR_CONVERSION - ADC_CMD_BASE - 1]     = { adc_cmd_poll_conversion },
 	[ADC_CMD_CLOSE_CHANNEL - ADC_CMD_BASE - 1]	     = { adc_cmd_close_channel },
 	[ADC_CMD_READ_VALUE - ADC_CMD_BASE - 1]		     = { adc_cmd_get_value },
+	[ADC_CMD_SET_DMA_CB - ADC_CMD_BASE - 1]		     = { adc_cmd_set_dma_cb },
 };
 
 /**
@@ -261,6 +277,14 @@ static mt_err_t vfs_adc_priv_parse_dts(struct device *pdev, hal_adc_host_config 
 	} else
 		return MINI_ERR_INVAL;
 
+	{
+		int dma_irqn = -1, dma_irq_prio = 0;
+		MINI_IGNORE_RESULT(device_get_prop_int(pdev, "dma-irqn", &dma_irqn));
+		MINI_IGNORE_RESULT(device_get_prop_int(pdev, "dma-irq-priority", &dma_irq_prio));
+		cfg->dma_cfg.dma_irqn	      = (int32_t)dma_irqn;
+		cfg->dma_cfg.dma_irq_priority = (uint32_t)dma_irq_prio;
+	}
+
 	if (device_get_prop_int_array(pdev, "multi-cfg", multi_arr, VFS_ADC_MULTI_FIELD_COUNT) ==
 	    VFS_ADC_MULTI_FIELD_COUNT) {
 		cfg->multi_cfg->multimode      = (uint32_t)multi_arr[0];
@@ -269,6 +293,14 @@ static mt_err_t vfs_adc_priv_parse_dts(struct device *pdev, hal_adc_host_config 
 		cfg->multi_cfg->sampling_delay = (uint32_t)multi_arr[3];
 	} else
 		return MINI_ERR_INVAL;
+
+	{
+		int dma_irqn = -1, dma_irq_prio = 0;
+		MINI_IGNORE_RESULT(device_get_prop_int(pdev, "dma-irqn", &dma_irqn));
+		MINI_IGNORE_RESULT(device_get_prop_int(pdev, "dma-irq-priority", &dma_irq_prio));
+		cfg->dma_cfg.dma_irqn	      = (int32_t)dma_irqn;
+		cfg->dma_cfg.dma_irq_priority = (uint32_t)dma_irq_prio;
+	}
 
 	if (device_get_prop_int_array(pdev, "dma-cfg", dma_arr, VFS_ADC_DMA_FIELD_COUNT) ==
 	    VFS_ADC_DMA_FIELD_COUNT) {
@@ -290,6 +322,14 @@ static mt_err_t vfs_adc_priv_parse_dts(struct device *pdev, hal_adc_host_config 
 		cfg->dma_cfg.dma_periph_burst	  = (uint32_t)dma_arr[15];
 	} else
 		return MINI_ERR_INVAL;
+
+	{
+		int dma_irqn = -1, dma_irq_prio = 0;
+		MINI_IGNORE_RESULT(device_get_prop_int(pdev, "dma-irqn", &dma_irqn));
+		MINI_IGNORE_RESULT(device_get_prop_int(pdev, "dma-irq-priority", &dma_irq_prio));
+		cfg->dma_cfg.dma_irqn	      = (int32_t)dma_irqn;
+		cfg->dma_cfg.dma_irq_priority = (uint32_t)dma_irq_prio;
+	}
 
 	for (int chan_index = 0; chan_index < channel_num; chan_index++) {
 		char key[VFS_ADC_KEY_MAX];

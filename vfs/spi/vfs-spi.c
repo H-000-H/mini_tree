@@ -95,13 +95,18 @@ static mt_err_t vfs_spi_priv_parse_dts(struct device *pdev, struct hal_spi_bus_c
 
 	{
 		int irqn = -1, irq_priority = 0, it_enable = 0;
+		int dma_tx_irqn = -1, dma_rx_irqn = -1;
 		MINI_IGNORE_RESULT(device_get_prop_int(pdev, "irqn", &irqn));
 		MINI_IGNORE_RESULT(device_get_prop_int(pdev, "irq-priority", &irq_priority));
 		MINI_IGNORE_RESULT(device_get_prop_int(pdev, "it-enable", &it_enable));
+		MINI_IGNORE_RESULT(device_get_prop_int(pdev, "dma-tx-irqn", &dma_tx_irqn));
+		MINI_IGNORE_RESULT(device_get_prop_int(pdev, "dma-rx-irqn", &dma_rx_irqn));
 		mini_mem_set(cfg, 0, sizeof(*cfg));
 		cfg->irqn	  = (int32_t)irqn;
 		cfg->irq_priority = (uint32_t)irq_priority;
 		cfg->it_enable	  = (uint32_t)it_enable;
+		cfg->dma_tx_irqn  = (int32_t)dma_tx_irqn;
+		cfg->dma_rx_irqn  = (int32_t)dma_rx_irqn;
 	}
 	cfg->spi	    = (uintptr_t)spi_base;
 	cfg->spi_clk_periph = (uint32_t)spi_clk;
@@ -679,6 +684,30 @@ static mt_err_t spi_cmd_get_trans_result(struct device *pdev, void *arg, size_t 
 					      timeout_ms);
 }
 
+static mt_err_t spi_cmd_set_isr_cb(struct device *pdev, void *arg, size_t arg_len,
+				   uint32_t timeout_ms)
+{
+	const struct spi_isr_cb_arg *cb_arg = (const struct spi_isr_cb_arg *)arg;
+	struct spi_vfs_client	    *priv;
+	struct hal_spi_bus_host	    *host;
+	MINI_IGNORE_RESULT(timeout_ms);
+
+	if (!pdev || !pdev->ops || !cb_arg || arg_len < sizeof(*cb_arg))
+		return MINI_ERR_INVAL;
+	priv = container_of(pdev->ops, struct spi_vfs_client, ops);
+	host = spi_bus_get_hal_host(priv->bus_cli);
+	return hal_spi_set_isr_callback(host, cb_arg->cb, cb_arg->user);
+}
+
+struct hal_spi_bus_host *vfs_spi_get_hal_host(struct device *pdev)
+{
+	struct spi_vfs_client *priv;
+	if (!pdev || !pdev->ops)
+		return NULL;
+	priv = container_of(pdev->ops, struct spi_vfs_client, ops);
+	return spi_bus_get_hal_host(priv->bus_cli);
+}
+
 static const struct spi_ioctl_map spi_ioctl_map[SPI_CMD_COUNT] = {
 	[SPI_CMD_TRANSFER - SPI_CMD_BASE - 1]	      = { spi_cmd_transfer },
 	[SPI_CMD_QUEUE_TX - SPI_CMD_BASE - 1]	      = { spi_cmd_queue_tx },
@@ -687,6 +716,7 @@ static const struct spi_ioctl_map spi_ioctl_map[SPI_CMD_COUNT] = {
 	[SPI_CMD_GET_XFER_MODE - SPI_CMD_BASE - 1]    = { spi_cmd_get_xfer_mode },
 	[SPI_CMD_TRANSFER_ASYNC - SPI_CMD_BASE - 1]   = { spi_cmd_transfer_async },
 	[SPI_CMD_ASYNC_WAIT - SPI_CMD_BASE - 1]	      = { spi_cmd_async_wait },
+	[SPI_CMD_SET_ISR_CB - SPI_CMD_BASE - 1]	      = { spi_cmd_set_isr_cb },
 };
 
 /**

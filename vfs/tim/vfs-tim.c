@@ -424,6 +424,14 @@ static mt_err_t tim_cmd_start(struct vfs_tim_priv *priv, void *arg, size_t arg_l
 	}
 }
 
+static mt_err_t tim_cmd_set_cb(struct vfs_tim_priv *priv, void *arg, size_t arg_len)
+{
+	const struct tim_cb_arg *cb_arg = (const struct tim_cb_arg *)arg;
+	if (!cb_arg || arg_len < sizeof(*cb_arg))
+		return MINI_ERR_INVAL;
+	return hal_tim_set_callback(&priv->tim, cb_arg->cb, cb_arg->user);
+}
+
 /* -------------------------------------------------------------------------- */
 /* ioctl 命令映射表 — index = (cmd & 0xFF) - 1, 与 TIM_CMD_* 编号一一对应 */
 /* -------------------------------------------------------------------------- */
@@ -453,6 +461,7 @@ static const tim_ioctl_map_t tim_ioctl_map[TIM_CMD_COUNT] = {
 	[TIM_CMD_ENCODER_START - TIM_CMD_BASE - 1]	 = { tim_cmd_encoder_start },
 	[TIM_CMD_HALL_START - TIM_CMD_BASE - 1]		 = { tim_cmd_hall_start },
 	[TIM_CMD_CLEAR_UPDATE_FLAG - TIM_CMD_BASE - 1]	 = { tim_cmd_clear_update_flag },
+	[TIM_CMD_SET_CB - TIM_CMD_BASE - 1]		 = { tim_cmd_set_cb },
 };
 
 /**

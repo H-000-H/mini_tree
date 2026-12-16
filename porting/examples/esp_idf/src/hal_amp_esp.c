@@ -83,6 +83,12 @@ void hal_irq_set_priority(int irq_num, int priority)
 
 int hal_irq_get_priority(int irq_num)
 {
+#if SOC_CPU_HAS_FLEXIBLE_INTC
+	if ((irq_num >= 0) && (irq_num < 32))
+		return (int)esp_cpu_intr_get_priority(irq_num);
+	return 0;
+#else
 	MINI_UNUSED_PARAM(irq_num);
 	return 0;
+#endif
 }

@@ -7,6 +7,7 @@
  * @note 轮询模式直接用 RXNE 标志；it_enable 打开时使能 RXNEIE
  */
 #include "compiler_compat.h"
+#include "hal_amp.h"
 #include "hal_uart.h"
 #include "status.h"
 
@@ -145,8 +146,8 @@ mt_err_t hal_uart_dev_hw_open(struct hal_uart_bus_host *host)
 
 	if ((cfg->it_enable != 0u) && (cfg->irqn >= 0)) {
 		cr1 |= CR1_RXNEIE;
-		/* NVIC 使能排在最后，避免中断先于硬件配置就绪到来 */
-		mini_reg_write32(0xE000E100u, (1u << (uint32_t)cfg->irqn));
+		/* NVIC 使能排在最后，避免中断先于硬件配置就绪到来 (支持 irqn >= 32 的 ISER[n]) */
+		hal_irq_enable((int)cfg->irqn);
 	}
 
 	*mini_reg_at(host->uart, USART_CR1) = cr1;
@@ -161,7 +162,9 @@ mt_err_t hal_uart_dev_hw_close(struct hal_uart_bus_host *host)
 		return MINI_ERR_INVAL;
 
 	*mini_reg_at(host->uart, USART_CR1) = 0u; /* 清 UE 让外设回到复位态 */
-	host->hw_inited			 = false;
+	if (host->cfg.irqn >= 0)
+		hal_irq_disable((int)host->cfg.irqn);
+	host->hw_inited = false;
 	return MINI_OK;
 }
 

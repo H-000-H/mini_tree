@@ -193,3 +193,9 @@ mt_err_t uart_bus_transfer(struct uart_bus_client *client, const uint8_t *tx, ui
 		return uart_bus_read(client, rx, rx_len, timeout_ms);
 	return ret;
 }
+
+struct hal_uart_bus_host *uart_bus_get_hal_host(struct uart_bus_client *client)
+{
+	struct uart_bus_host *host = uart_client_host(client);
+	return host ? &host->hal_host : NULL;
+}

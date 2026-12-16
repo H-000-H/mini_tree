@@ -447,8 +447,34 @@ static mt_err_t uart_cmd_transfer(struct device *pdev, void *arg, size_t arg_len
 				 transfer_arg->tx_len, transfer_arg->rx_len, timeout_ms);
 }
 
+static mt_err_t uart_cmd_set_rx_cb(struct device *pdev, void *arg, size_t arg_len,
+				   uint32_t timeout_ms)
+{
+	const struct vfs_uart_rx_cb_arg *cb_arg = (const struct vfs_uart_rx_cb_arg *)arg;
+	struct uart_vfs_client		*priv;
+	struct hal_uart_bus_host	*host;
+	MINI_IGNORE_RESULT(timeout_ms);
+
+	if (!pdev || !pdev->ops || !cb_arg || arg_len < sizeof(*cb_arg))
+		return MINI_ERR_INVAL;
+
+	priv = container_of(pdev->ops, struct uart_vfs_client, ops);
+	host = uart_bus_get_hal_host(priv->bus_cli);
+	return hal_uart_set_rx_callback(host, cb_arg->cb, cb_arg->user);
+}
+
+struct hal_uart_bus_host *vfs_uart_get_hal_host(struct device *pdev)
+{
+	struct uart_vfs_client *priv;
+	if (!pdev || !pdev->ops)
+		return NULL;
+	priv = container_of(pdev->ops, struct uart_vfs_client, ops);
+	return uart_bus_get_hal_host(priv->bus_cli);
+}
+
 static const struct uart_ioctl_map uart_ioctl_map[UART_CMD_COUNT] = {
-	[UART_CMD_TRANSFER - UART_CMD_BASE - 1] = { uart_cmd_transfer },
+	[UART_CMD_TRANSFER - UART_CMD_BASE - 1]	 = { uart_cmd_transfer },
+	[UART_CMD_SET_RX_CB - UART_CMD_BASE - 1] = { uart_cmd_set_rx_cb },
 };
 
 /**

@@ -85,6 +85,9 @@ struct hal_i2c_bus_config {
 	struct hal_i2c_pin_cfg	  sda;		   /**< SDA 引脚配置 */
 	struct hal_i2c_dma_config dma_tx;	   /**< TX DMA 配置 */
 	struct hal_i2c_dma_config dma_rx;	   /**< RX DMA 配置 */
+	int32_t			  irqn_err;	   /**< 错误中断号 (如 STM32 I2Cx_ER_IRQn; -1=无) */
+	int32_t			  dma_tx_irqn;	   /**< TX DMA 中断号 (-1=无) */
+	int32_t			  dma_rx_irqn;	   /**< RX DMA 中断号 (-1=无) */
 };
 
 /** @brief I2C 设备配置 (client 级, DTSI 直投) */
@@ -99,6 +102,11 @@ struct hal_i2c_device_config {
 	uint32_t pec_enable;	 /**< PEC 校验使能 */
 };
 
+struct hal_i2c_bus_host;
+
+/** @brief I2C 主机级 ISR 通知回调 (ISR 上下文) */
+typedef void (*hal_i2c_isr_cb_t)(struct hal_i2c_bus_host *host, void *user);
+
 /** @brief I2C host 运行时状态 (bus 层持有) */
 struct hal_i2c_bus_host {
 	struct hal_i2c_bus_config    cfg;	 /**< 总线配置 (DTSI 直投) */
@@ -108,6 +116,8 @@ struct hal_i2c_bus_host {
 	int			     ref_count;	 /**< 引用计数 */
 	bool			     bus_ready;	 /**< 总线就绪 */
 	bool			     hw_inited;	 /**< 硬件已初始化 */
+	hal_i2c_isr_cb_t	     isr_cb;	 /**< 可选主机级 ISR 通知回调 */
+	void			    *isr_user;	 /**< 回调用户数据 */
 };
 
 /** @brief I2C client 设备对象 (bus 层持有) */
@@ -269,6 +279,33 @@ mt_err_t hal_i2c_slave_queue_tx(struct hal_i2c_dev *pdev, const uint8_t *data, s
 mt_err_t hal_i2c_slave_get_trans_result(struct hal_i2c_dev *pdev, uint8_t *rx_data, size_t rx_cap,
 					size_t *trans_len,
 					uint32_t timeout_ms) MINI_WARN_UNUSED_RESULT;
+
+/**
+ * @brief 注册 I2C 主机级 ISR 通知回调
+ * @param[in] host I2C 主机对象指针
+ * @param[in] cb   回调函数 (ISR 上下文, NULL 表示清除)
+ * @param[in] user 回调用户数据
+ * @return 成功返回 MINI_OK, host 为空返回 MINI_ERR_INVAL
+ */
+MINI_STATIC_INLINE mt_err_t hal_i2c_set_isr_callback(struct hal_i2c_bus_host *host,
+						     hal_i2c_isr_cb_t cb, void *user)
+{
+	if (!host)
+		return MINI_ERR_INVAL;
+	host->isr_cb   = cb;
+	host->isr_user = user;
+	return MINI_OK;
+}
+
+/**
+ * @brief 供板级 I2Cx_EV/ER_IRQHandler / DMAx_IRQHandler 在清标志后调用
+ * @param[in] host I2C 主机对象指针
+ */
+MINI_STATIC_INLINE void hal_i2c_notify_isr(struct hal_i2c_bus_host *host)
+{
+	if (host && host->isr_cb)
+		host->isr_cb(host, host->isr_user);
+}
 
 #ifdef __cplusplus
 }

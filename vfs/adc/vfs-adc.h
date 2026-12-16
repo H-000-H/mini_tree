@@ -62,10 +62,17 @@ MINI_STATIC_INLINE mt_err_t vfs_read_dma_adc_value(hal_adc_device *pdev, uint16_
 #define ADC_CMD_POLL_FOR_CONVERSION (ADC_CMD_BASE + 4)
 #define ADC_CMD_CLOSE_CHANNEL (ADC_CMD_BASE + 5)
 #define ADC_CMD_READ_VALUE (ADC_CMD_BASE + 6)
-#define ADC_CMD_COUNT 6
+#define ADC_CMD_SET_DMA_CB (ADC_CMD_BASE + 7) /**< arg: struct vfs_adc_dma_cb_arg */
+#define ADC_CMD_COUNT 7
+
+struct vfs_adc_dma_cb_arg {
+	hal_adc_dma_cb_t cb;   /**< DMA 中断通知回调 (ISR 上下文) */
+	void		*user; /**< 回调用户数据 */
+};
 
 struct device;
-mt_err_t vfs_adc_probe(struct device *pdev) MINI_WARN_UNUSED_RESULT;
+hal_adc_device *vfs_adc_get_hal_dev(struct device *pdev);
+mt_err_t	vfs_adc_probe(struct device *pdev) MINI_WARN_UNUSED_RESULT;
 mt_err_t vfs_adc_remove(struct device *pdev) MINI_WARN_UNUSED_RESULT;
 
 /* -------------------------------------------------------------------------- */

@@ -42,7 +42,13 @@ extern "C" {
 #define TIM_CMD_ENCODER_START (TIM_CMD_BASE + 0x16)	  /* 21: 启动编码器 */
 #define TIM_CMD_HALL_START (TIM_CMD_BASE + 0x17)	  /* 22: 启动霍尔 */
 #define TIM_CMD_CLEAR_UPDATE_FLAG (TIM_CMD_BASE + 0x18)	  /* 23: 清更新标志 (ISR 用) */
-#define TIM_CMD_COUNT 24
+#define TIM_CMD_SET_CB (TIM_CMD_BASE + 0x19)		  /* 24: 注册 ISR 回调 (tim_cb_arg) */
+#define TIM_CMD_COUNT 25
+
+struct tim_cb_arg {
+	hal_tim_cb_t cb;   /**< 中断通知回调 (ISR 上下文) */
+	void	    *user; /**< 回调用户数据 */
+};
 struct tim_start_arg {
 	uint32_t frequency; /**< 目标频率 (Hz) */
 	uint32_t prescaler; /**< 预分频值 */

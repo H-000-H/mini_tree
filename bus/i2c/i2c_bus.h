@@ -56,6 +56,7 @@ mt_err_t i2c_bus_slave_queue_tx(struct i2c_bus_client *client, const uint8_t *da
 mt_err_t i2c_bus_slave_get_trans_result(struct i2c_bus_client *client, uint8_t *rx_data,
 					size_t rx_cap, size_t *trans_len,
 					uint32_t timeout_ms) MINI_WARN_UNUSED_RESULT;
+struct hal_i2c_bus_host *i2c_bus_get_hal_host(struct i2c_bus_client *client);
 
 #ifdef __cplusplus
 }

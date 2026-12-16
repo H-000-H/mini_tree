@@ -45,6 +45,7 @@ mt_err_t can_bus_filter_config(struct can_bus_client		  *client,
 			       const struct hal_can_filter_config *filter) MINI_WARN_UNUSED_RESULT;
 mt_err_t can_bus_get_state(struct can_bus_client *client,
 			   uint32_t		 *out_state) MINI_WARN_UNUSED_RESULT;
+struct hal_can_bus_host *can_bus_get_hal_host(struct can_bus_client *client);
 
 #ifdef __cplusplus
 }

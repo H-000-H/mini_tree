@@ -166,9 +166,20 @@ static mt_err_t vfs_eth_ioctl(struct device *pdev, int cmd, void *arg, size_t ar
 		const struct vfs_eth_rx_cb_arg *rx_arg = (const struct vfs_eth_rx_cb_arg *)arg;
 		return hal_eth_set_rx_callback(&priv->eth, rx_arg->cb, rx_arg->ctx);
 	}
+	case ETH_CMD_IRQ_ENABLE:
+		return hal_eth_irq_enable(&priv->eth, true);
+	case ETH_CMD_IRQ_DISABLE:
+		return hal_eth_irq_enable(&priv->eth, false);
 	default:
 		return MINI_ERR_NOTSUPP;
 	}
+}
+
+struct hal_eth_dev *vfs_eth_get_hal_dev(struct device *pdev)
+{
+	if (!pdev || !pdev->ops)
+		return NULL;
+	return &container_of(pdev->ops, struct vfs_eth_priv, ops)->eth;
 }
 
 static const struct file_operations eth_fops = {
@@ -209,6 +220,14 @@ static mt_err_t vfs_eth_parse_dts(struct device *pdev, struct hal_eth_config *cf
 	value = 0;
 	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "flags", &value));
 	cfg->flags = (uint32_t)value;
+
+	value = -1;
+	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "irqn", &value));
+	cfg->irqn = (int32_t)value;
+
+	value = 0;
+	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "irq-priority", &value));
+	cfg->irq_priority = (uint32_t)value;
 
 	/* 默认本地管理单播 MAC: 02:00:00:00:00:10, DTS 可通过 mac-addr 数组覆盖 */
 	cfg->mac[0] = 0x02U;

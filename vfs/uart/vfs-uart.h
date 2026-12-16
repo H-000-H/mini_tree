@@ -13,6 +13,7 @@
 
 #include "compiler_compat.h"
 #include "device.h"
+#include "hal_uart.h"
 #include <stddef.h>
 #include <stdint.h>
 
@@ -22,7 +23,14 @@ extern "C" {
 
 #define UART_CMD_BASE MINI_MAGIC_REGISTER(UART)
 #define UART_CMD_TRANSFER UART_CMD_BASE + 0x01
-#define UART_CMD_COUNT 1
+#define UART_CMD_SET_RX_CB (UART_CMD_BASE + 0x02) /**< arg: struct vfs_uart_rx_cb_arg */
+#define UART_CMD_COUNT 2
+
+/** @brief UART RX 中断通知回调参数 (ioctl SET_RX_CB) */
+struct vfs_uart_rx_cb_arg {
+	hal_uart_rx_isr_cb_t cb;   /**< ISR 接收通知回调 */
+	void		    *user; /**< 回调用户数据 */
+};
 
 /** @brief UART 收发参数 (ioctl TRANSFER) */
 struct uart_transfer_arg {
@@ -40,7 +48,8 @@ struct uart_transfer_arg {
 mt_err_t vfs_uart_priv_probe(struct device *pdev) MINI_WARN_UNUSED_RESULT;
 mt_err_t vfs_uart_priv_remove(struct device *pdev) MINI_WARN_UNUSED_RESULT;
 
-mt_err_t uart_vfs_probe(struct device *pdev) MINI_WARN_UNUSED_RESULT;
+struct hal_uart_bus_host *vfs_uart_get_hal_host(struct device *pdev);
+mt_err_t		  uart_vfs_probe(struct device *pdev) MINI_WARN_UNUSED_RESULT;
 
 /**
  * @brief UART Client 设备移除: 拒新 IO, 排空已有 IO, 注销 client, 释放池槽

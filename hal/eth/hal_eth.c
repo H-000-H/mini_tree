@@ -146,3 +146,16 @@ MINI_WEAK mt_err_t hal_eth_set_rx_callback(struct hal_eth_dev *pdev, hal_eth_rx_
 	pdev->rx_ctx = ctx;
 	return MINI_OK;
 }
+
+/**
+ * @note 平台内部约定:
+ *       - 应做: pdev==NULL 返回 MINI_ERR_INVAL; 使能或屏蔽 MAC RX DMA 中断及 NVIC。
+ *       - 不应做: 不得在 HAL 内部写死 ETH_IRQHandler。
+ */
+MINI_WEAK mt_err_t hal_eth_irq_enable(struct hal_eth_dev *pdev, bool enable)
+{
+	if (!pdev)
+		return MINI_ERR_INVAL;
+	(void)enable;
+	return MINI_ERR_NOTSUPP;
+}

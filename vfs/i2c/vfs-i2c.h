@@ -13,6 +13,7 @@
 
 #include "compiler_compat.h"
 #include "device.h"
+#include "hal_i2c.h"
 #include <stddef.h>
 #include <stdint.h>
 
@@ -28,7 +29,8 @@ extern "C" {
 	I2C_CMD_BASE + 0x04			  /**< 设置后续 write/read/transfer 的 xfer_mode \
 						   */
 #define I2C_CMD_GET_XFER_MODE I2C_CMD_BASE + 0x05 /**< 查询当前 xfer_mode */
-#define I2C_CMD_COUNT 5
+#define I2C_CMD_SET_ISR_CB (I2C_CMD_BASE + 0x06)  /**< 注册主机 ISR 通知回调 (i2c_isr_cb_arg) */
+#define I2C_CMD_COUNT 6
 
 /** 与 HAL_I2C_XFER_* 同值 */
 #define I2C_XFER_AUTO 0U /**< 隐式: DMA 可用则 DMA, 否则 poll */
@@ -61,7 +63,14 @@ struct i2c_trans_result_arg {
 	size_t	*trans_len; /**< 输出: 实际接收字节数 */
 };
 
-mt_err_t vfs_i2c_priv_probe_master(struct device *pdev) MINI_WARN_UNUSED_RESULT;
+/** @brief 主机级 ISR 通知回调参数 */
+struct i2c_isr_cb_arg {
+	hal_i2c_isr_cb_t cb;   /**< ISR 通知回调 */
+	void		*user; /**< 回调用户数据 */
+};
+
+struct hal_i2c_bus_host *vfs_i2c_get_hal_host(struct device *pdev);
+mt_err_t		 vfs_i2c_priv_probe_master(struct device *pdev) MINI_WARN_UNUSED_RESULT;
 mt_err_t vfs_i2c_priv_probe_slave(struct device *pdev) MINI_WARN_UNUSED_RESULT;
 mt_err_t vfs_i2c_priv_remove(struct device *pdev) MINI_WARN_UNUSED_RESULT;
 mt_err_t i2c_vfs_probe(struct device *pdev) MINI_WARN_UNUSED_RESULT;

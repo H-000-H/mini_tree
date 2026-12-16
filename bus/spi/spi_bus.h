@@ -59,6 +59,7 @@ mt_err_t spi_bus_transfer_async(struct spi_bus_client *client, const uint8_t *tx
 				void *userdata) MINI_WARN_UNUSED_RESULT;
 mt_err_t spi_bus_transfer_poll(struct spi_bus_client *client,
 			       uint32_t		      timeout_ms) MINI_WARN_UNUSED_RESULT;
+struct hal_spi_bus_host *spi_bus_get_hal_host(struct spi_bus_client *client);
 
 #ifdef __cplusplus
 }

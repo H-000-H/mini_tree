@@ -27,10 +27,26 @@ project(f103c8t6 VERSION 1.0.0 LANGUAGES C CXX ASM)
 # -----------------------------------------------------------------------------
 # 1. 接入 mini-tree (板级 DTS / Kconfig 必须在 add_subdirectory 之前注入)
 # -----------------------------------------------------------------------------
-set(MINI_TREE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../lib/mini_tree"
-    CACHE PATH "mini-tree 源码目录")
+# 自动探测 mini-tree 源码目录: 优先 -DMINI_TREE_DIR / 环境变量 MINI_TREE_DIR,
+# 其次工程内 lib/mini-tree 或当前仓库根目录 (../../..)
+if(NOT DEFINED MINI_TREE_DIR OR NOT EXISTS "${MINI_TREE_DIR}/CMakeLists.txt")
+    if(DEFINED ENV{MINI_TREE_DIR} AND EXISTS "$ENV{MINI_TREE_DIR}/CMakeLists.txt")
+        set(MINI_TREE_DIR "$ENV{MINI_TREE_DIR}" CACHE PATH "mini-tree 源码目录" FORCE)
+    else()
+        foreach(_mt_cand
+            "${CMAKE_CURRENT_SOURCE_DIR}/lib/mini-tree"
+            "${CMAKE_CURRENT_SOURCE_DIR}/lib/mini_tree"
+            "${CMAKE_CURRENT_SOURCE_DIR}/../../..")
+            if(EXISTS "${_mt_cand}/CMakeLists.txt")
+                get_filename_component(_mt_abs "${_mt_cand}" ABSOLUTE)
+                set(MINI_TREE_DIR "${_mt_abs}" CACHE PATH "mini-tree 源码目录" FORCE)
+                break()
+            endif()
+        endforeach()
+    endif()
+endif()
 if(NOT EXISTS "${MINI_TREE_DIR}/CMakeLists.txt")
-    message(FATAL_ERROR "找不到 mini-tree: ${MINI_TREE_DIR} (可用 -DMINI_TREE_DIR=<路径> 覆盖)")
+    message(FATAL_ERROR "找不到 mini-tree: 请通过 -DMINI_TREE_DIR=<路径> 或环境变量 MINI_TREE_DIR 指定")
 endif()
 
 set(MINI_TREE_BOARD_PORT "${CMAKE_CURRENT_SOURCE_DIR}/board/board_port.cmake"

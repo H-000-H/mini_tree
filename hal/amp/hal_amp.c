@@ -99,10 +99,12 @@ MINI_WEAK int hal_is_in_isr(void)
  */
 MINI_WEAK void hal_irq_enable(int irq_num)
 {
+	if (irq_num < 0)
+		return;
 #if defined(__ARM_ARCH_7M__) || defined(__ARM_ARCH_7EM__) || defined(__ARM_ARCH_6M__) || \
 	defined(__ARM_ARCH_8M_BASE__) || defined(__ARM_ARCH_8M_MAIN__)
-	uint32_t reg = (uint32_t)(irq_num >> 5) << 2;
-	mini_reg_write32(HAL_NVIC_ISER_BASE + reg, MINI_BIT(irq_num & 0x1F));
+	uint32_t reg = ((uint32_t)irq_num >> 5) << 2;
+	mini_reg_write32(HAL_NVIC_ISER_BASE + reg, MINI_BIT((uint32_t)irq_num & 0x1FU));
 #else
 	(void)irq_num;
 #endif
@@ -116,10 +118,12 @@ MINI_WEAK void hal_irq_enable(int irq_num)
  */
 MINI_WEAK void hal_irq_disable(int irq_num)
 {
+	if (irq_num < 0)
+		return;
 #if defined(__ARM_ARCH_7M__) || defined(__ARM_ARCH_7EM__) || defined(__ARM_ARCH_6M__) || \
 	defined(__ARM_ARCH_8M_BASE__) || defined(__ARM_ARCH_8M_MAIN__)
-	uint32_t reg = (uint32_t)(irq_num >> 5) << 2;
-	mini_reg_write32(HAL_NVIC_ICER_BASE + reg, MINI_BIT(irq_num & 0x1F));
+	uint32_t reg = ((uint32_t)irq_num >> 5) << 2;
+	mini_reg_write32(HAL_NVIC_ICER_BASE + reg, MINI_BIT((uint32_t)irq_num & 0x1FU));
 #else
 	(void)irq_num;
 #endif
@@ -128,14 +132,21 @@ MINI_WEAK void hal_irq_disable(int irq_num)
 /**
  * @brief 设置指定硬件中断优先级
  * @note  平台内部约定:
- *        - 应做: Cortex-M 默认写 NVIC IPR; RISC-V 等其它架构须由板级提供强实现覆盖。
+ *        - 应做: Cortex-M 默认按 32-bit 读改写 NVIC IPR (兼容 M0/M0+ 字对齐访问); RISC-V 等其它架构须由板级提供强实现覆盖。
  *        - 不应做: 不得在优先级设置中误触发中断使能。
  */
 MINI_WEAK void hal_irq_set_priority(int irq_num, int priority)
 {
+	if (irq_num < 0)
+		return;
 #if defined(__ARM_ARCH_7M__) || defined(__ARM_ARCH_7EM__) || defined(__ARM_ARCH_6M__) || \
 	defined(__ARM_ARCH_8M_BASE__) || defined(__ARM_ARCH_8M_MAIN__)
-	mini_reg_write8(HAL_NVIC_IPR_BASE + (uint32_t)irq_num, (uint8_t)(priority & 0xFF));
+	uint32_t addr  = HAL_NVIC_IPR_BASE + (((uint32_t)irq_num >> 2) << 2);
+	uint32_t shift = ((uint32_t)irq_num & 3U) * 8U;
+	uint32_t val   = mini_reg_read32(addr);
+	val &= ~(0xFFUL << shift);
+	val |= ((uint32_t)priority & 0xFFUL) << shift;
+	mini_reg_write32(addr, val);
 #else
 	(void)irq_num;
 	(void)priority;
@@ -145,14 +156,18 @@ MINI_WEAK void hal_irq_set_priority(int irq_num, int priority)
 /**
  * @brief 获取指定硬件中断优先级
  * @note  平台内部约定:
- *        - 应做: 读取对应中断控制器的优先级字段并返回; 未实现架构返回 0。
+ *        - 应做: 读取对应中断控制器的优先级字段并返回; 未实现架构或负数 irq_num 返回 0。
  *        - 不应做: 不得修改硬件状态。
  */
 MINI_WEAK int hal_irq_get_priority(int irq_num)
 {
+	if (irq_num < 0)
+		return 0;
 #if defined(__ARM_ARCH_7M__) || defined(__ARM_ARCH_7EM__) || defined(__ARM_ARCH_6M__) || \
 	defined(__ARM_ARCH_8M_BASE__) || defined(__ARM_ARCH_8M_MAIN__)
-	return mini_reg_read8(HAL_NVIC_IPR_BASE + (uint32_t)irq_num);
+	uint32_t addr  = HAL_NVIC_IPR_BASE + (((uint32_t)irq_num >> 2) << 2);
+	uint32_t shift = ((uint32_t)irq_num & 3U) * 8U;
+	return (int)((mini_reg_read32(addr) >> shift) & 0xFFUL);
 #else
 	(void)irq_num;
 	return 0;

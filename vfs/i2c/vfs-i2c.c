@@ -85,14 +85,21 @@ static mt_err_t vfs_i2c_priv_parse_dts(struct device *pdev, struct hal_i2c_bus_c
 	mini_mem_set(cfg, 0, sizeof(*cfg));
 	{
 		int irqn = -1, irq_priority = 0, it_enable = 0, mode = 0;
+		int irqn_err = -1, dma_tx_irqn = -1, dma_rx_irqn = -1;
 		MINI_IGNORE_RESULT(device_get_prop_int(pdev, "irqn", &irqn));
 		MINI_IGNORE_RESULT(device_get_prop_int(pdev, "irq-priority", &irq_priority));
 		MINI_IGNORE_RESULT(device_get_prop_int(pdev, "it-enable", &it_enable));
 		MINI_IGNORE_RESULT(device_get_prop_int(pdev, "i2c-mode", &mode));
+		MINI_IGNORE_RESULT(device_get_prop_int(pdev, "irqn-err", &irqn_err));
+		MINI_IGNORE_RESULT(device_get_prop_int(pdev, "dma-tx-irqn", &dma_tx_irqn));
+		MINI_IGNORE_RESULT(device_get_prop_int(pdev, "dma-rx-irqn", &dma_rx_irqn));
 		cfg->irqn	  = (int32_t)irqn;
 		cfg->irq_priority = (uint32_t)irq_priority;
 		cfg->it_enable	  = (uint32_t)it_enable;
 		cfg->mode	  = (uint32_t)mode;
+		cfg->irqn_err	  = (int32_t)irqn_err;
+		cfg->dma_tx_irqn  = (int32_t)dma_tx_irqn;
+		cfg->dma_rx_irqn  = (int32_t)dma_rx_irqn;
 	}
 
 	cfg->i2c	    = (uintptr_t)i2c_base;
@@ -575,12 +582,37 @@ static mt_err_t i2c_cmd_get_trans_result(struct device *pdev, void *arg, size_t 
 					      timeout_ms);
 }
 
+static mt_err_t i2c_cmd_set_isr_cb(struct device *pdev, void *arg, size_t arg_len,
+				   uint32_t timeout_ms)
+{
+	const struct i2c_isr_cb_arg *cb_arg = (const struct i2c_isr_cb_arg *)arg;
+	struct i2c_vfs_client	    *priv;
+	struct hal_i2c_bus_host	    *host;
+	MINI_IGNORE_RESULT(timeout_ms);
+
+	if (!pdev || !pdev->ops || !cb_arg || arg_len < sizeof(*cb_arg))
+		return MINI_ERR_INVAL;
+	priv = container_of(pdev->ops, struct i2c_vfs_client, ops);
+	host = i2c_bus_get_hal_host(priv->bus_cli);
+	return hal_i2c_set_isr_callback(host, cb_arg->cb, cb_arg->user);
+}
+
+struct hal_i2c_bus_host *vfs_i2c_get_hal_host(struct device *pdev)
+{
+	struct i2c_vfs_client *priv;
+	if (!pdev || !pdev->ops)
+		return NULL;
+	priv = container_of(pdev->ops, struct i2c_vfs_client, ops);
+	return i2c_bus_get_hal_host(priv->bus_cli);
+}
+
 static const struct i2c_ioctl_map i2c_ioctl_map[I2C_CMD_COUNT] = {
 	[I2C_CMD_TRANSFER - I2C_CMD_BASE - 1]	      = { i2c_cmd_transfer },
 	[I2C_CMD_QUEUE_TX - I2C_CMD_BASE - 1]	      = { i2c_cmd_queue_tx },
 	[I2C_CMD_GET_TRANS_RESULT - I2C_CMD_BASE - 1] = { i2c_cmd_get_trans_result },
 	[I2C_CMD_SET_XFER_MODE - I2C_CMD_BASE - 1]    = { i2c_cmd_set_xfer_mode },
 	[I2C_CMD_GET_XFER_MODE - I2C_CMD_BASE - 1]    = { i2c_cmd_get_xfer_mode },
+	[I2C_CMD_SET_ISR_CB - I2C_CMD_BASE - 1]	      = { i2c_cmd_set_isr_cb },
 };
 
 /**

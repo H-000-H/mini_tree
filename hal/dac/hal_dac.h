@@ -73,6 +73,8 @@ typedef struct hal_dac_dma_cfg {
 	uint32_t dma_mem_inc;	       /**< DMA 内存地址增量模式 (替代 LL_DMA_MEMORY_INCREMENT) */
 	uint32_t dma_periph_data_size; /**< DMA 外设数据宽度 */
 	uint32_t dma_fifo_threshold;   /**< DMA FIFO 阈值 */
+	int32_t	 dma_irqn;	       /**< DMA 中断号 (DTS dma-irqn; -1=无中断) */
+	uint32_t dma_irq_priority;     /**< DMA 中断优先级 (DTS dma-irq-priority) */
 } hal_dac_dma_config;
 
 /**
@@ -92,12 +94,19 @@ typedef struct hal_dac_platform_unique_cfg {
 	uintptr_t private_cfg; /**< 平台私有配置 */
 } hal_dac_platform_unique_config;
 
+struct hal_dac_dev;
+
+/** @brief DAC DMA 中断通知回调 (ISR 上下文) */
+typedef void (*hal_dac_dma_cb_t)(struct hal_dac_dev *pdev, void *user);
+
 /**
  * @brief DAC 设备
  */
 typedef struct hal_dac_dev {
-	hal_dac_host_config	       *host;	/**< 指向当前主机配置的指针 */
-	hal_dac_platform_unique_config *unique; /**< 指向底层芯片平台特性的不透明指针 */
+	hal_dac_host_config	       *host;	  /**< 指向当前主机配置的指针 */
+	hal_dac_platform_unique_config *unique;	  /**< 指向底层芯片平台特性的不透明指针 */
+	hal_dac_dma_cb_t		dma_cb;	  /**< 可选 DMA 通知回调 (ISR 上下文) */
+	void			       *dma_user; /**< 回调用户数据 */
 } hal_dac_device;
 
 /* -------------------------------------------------------------------------- */
@@ -219,6 +228,33 @@ mt_err_t MINI_WARN_UNUSED_RESULT hal_dac_base_stop(hal_dac_device *pdev);
  * @return 成功返回 MINI_OK, 失败返回 MINI_ERR_INVAL
  */
 mt_err_t MINI_WARN_UNUSED_RESULT hal_dac_force_stop(hal_dac_device *pdev);
+
+/**
+ * @brief 注册 DAC DMA 中断通知回调
+ * @param[in] pdev DAC 设备指针
+ * @param[in] cb   回调函数 (ISR 上下文, NULL 表示清除)
+ * @param[in] user 回调用户数据
+ * @return 成功返回 MINI_OK, pdev 为空返回 MINI_ERR_INVAL
+ */
+MINI_STATIC_INLINE mt_err_t hal_dac_set_dma_callback(hal_dac_device *pdev, hal_dac_dma_cb_t cb,
+						     void *user)
+{
+	if (!pdev)
+		return MINI_ERR_INVAL;
+	pdev->dma_cb   = cb;
+	pdev->dma_user = user;
+	return MINI_OK;
+}
+
+/**
+ * @brief 供板级 DMAx_IRQHandler 在清标志后调用
+ * @param[in] pdev DAC 设备指针
+ */
+MINI_STATIC_INLINE void hal_dac_dma_notify_isr(hal_dac_device *pdev)
+{
+	if (pdev && pdev->dma_cb)
+		pdev->dma_cb(pdev, pdev->dma_user);
+}
 
 #ifdef __cplusplus
 }
