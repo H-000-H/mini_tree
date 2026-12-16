@@ -17,7 +17,6 @@ extern "C" {
 #include <stdarg.h>
 #include <stddef.h>
 #include <stdint.h>
-#include <stdio.h>
 
 /*----------------------------------------------------------------------*/
 /* Flash 接口抽象                                                        */
@@ -283,7 +282,7 @@ static inline uint32_t mini_log_tick_value(void)
 #endif
 
 /**< 时间字段字符串缓冲长度 */
-#define MINI_LOG_TIME_LEN 24
+#define MINI_LOG_TIME_LEN 16
 
 /**
  * @brief 渲染时间字段: 已接入 -> "t=<tick>"; 未接入 -> "not support check time"
@@ -291,14 +290,7 @@ static inline uint32_t mini_log_tick_value(void)
  * @param[in]  n   缓冲大小
  * @return 时间字段字符串; 未接入时返回常量字符串 "not support check time"
  */
-static inline const char *mini_log_tick_str(char *buf, size_t n)
-{
-	int t = mini_log_get_tick();
-	if (t < 0)
-		return "not support check time";
-	(void)snprintf(buf, n, "t=%d", t);
-	return buf;
-}
+const char *mini_log_tick_str(char *buf, size_t n);
 
 /*----------------------------------------------------------------------*/
 /* 日志打印宏 (带编译期过滤与自动行号)                                    */

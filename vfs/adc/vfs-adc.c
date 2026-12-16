@@ -12,9 +12,9 @@
 #include "device.h"
 #include "driver.h"
 #include "dt_config_gen.h"
+#include "compiler_compat.h"
 #include "mini_slot.h"
 #include "system_log.h"
-#include <stdio.h>
 
 /* 池大小与字段宽度宏见 board_define_adc.h (数量由 DTS 节点数自动生成) */
 #define VFS_ADC_PIN_FIELD_COUNT DTS_ADC_PIN_FIELD_COUNT
@@ -335,7 +335,7 @@ static mt_err_t vfs_adc_priv_parse_dts(struct device *pdev, hal_adc_host_config 
 		char key[VFS_ADC_KEY_MAX];
 		int  ch_arr[VFS_ADC_CHANNEL_FIELD_COUNT];
 
-		snprintf(key, sizeof(key), "channel%d", chan_index);
+		mini_fmt_idx_key(key, sizeof(key), "channel%d", chan_index);
 		if (device_get_prop_int_array(pdev, key, ch_arr, VFS_ADC_CHANNEL_FIELD_COUNT) !=
 		    VFS_ADC_CHANNEL_FIELD_COUNT)
 			return MINI_ERR_INVAL;

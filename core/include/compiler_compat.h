@@ -1471,4 +1471,43 @@ static inline void *mini_atomic_ptr_exchange(void *p, void *v, int m)
 #define MINI_ATOMIC_CAS(p, e, d, ms, mf) MINI_ATOMIC_GENERIC_CAS((p), (e), (d), (ms), (mf))
 #define MINI_ATOMIC_EXCHANGE(p, v, m) MINI_ATOMIC_GENERIC_EXCHANGE((p), (v), (m))
 
+/**
+ * @brief 将含 `%d` 占位符的键名模板格式化到定长缓冲区 (避免链接 newlib stdio)
+ * @param[out] dst     输出缓冲区
+ * @param[in]  cap     缓冲区容量 (字节)
+ * @param[in]  pattern 含 `%d` 的模板字符串 (如 "channel%d", "oc%d-pin")
+ * @param[in]  idx     整数索引
+ */
+static inline void mini_fmt_idx_key(char *dst, size_t cap, const char *pattern, int idx)
+{
+	if (dst == NULL || cap == 0 || pattern == NULL)
+		return;
+	size_t pos = 0;
+	for (const char *p = pattern; *p != '\0' && pos + 1 < cap; p++) {
+		if (p[0] == '%' && p[1] == 'd') {
+			unsigned int u;
+			if (idx < 0) {
+				dst[pos++] = '-';
+				if (pos + 1 >= cap)
+					break;
+				u = (unsigned int)(-(idx + 1)) + 1U;
+			} else {
+				u = (unsigned int)idx;
+			}
+			char num[12];
+			int  n = 0;
+			do {
+				num[n++] = (char)('0' + (u % 10U));
+				u /= 10U;
+			} while (u != 0U);
+			while (n > 0 && pos + 1 < cap)
+				dst[pos++] = num[--n];
+			p++;
+		} else {
+			dst[pos++] = *p;
+		}
+	}
+	dst[pos] = '\0';
+}
+
 #endif /* COMPILER_COMPAT_H */

@@ -39,7 +39,7 @@
 #endif
 
 /* -------------------------------------------------------------------------- */
-/* 互斥锁 (忙等: 关中断保护状态 + 原子 CAS 的 AMP 变体)                        */
+/* 互斥锁 (单核裸机降级为轻量重入计数; AMP 多核保留 CAS 自旋锁)               */
 /* -------------------------------------------------------------------------- */
 typedef enum {
 	MINI_MUTEX_RECURSIVE = 0, /**< 可重入, 须显式 create_static_recursive */
@@ -48,10 +48,12 @@ typedef enum {
 
 struct mini_mutex {
 	mini_mutex_type_t type;	 /**< 创建期绑定, 运行期不变 */
+#if CONFIG_CPU_CORES > 1
 	MINI_ATOMIC_UINT  lock;	 /**< 持有标志 (0 = 空闲) */
 	MINI_ATOMIC_UINT  depth; /**< 递归深度 */
-#if CONFIG_CPU_CORES > 1
 	MINI_ATOMIC_UINT  owner; /**< 持锁核心 ID (UINT32_MAX = 无) */
+#else
+	uint32_t	  depth; /**< 递归深度 (0 = 空闲, 单核无抢占无需临界区) */
 #endif
 };
 
@@ -66,18 +68,20 @@ static mt_err_t mini_mutex_init(struct mini_mutex *mutex, mini_mutex_type_t type
 		return MINI_ERR_INVAL;
 
 	mutex->type = type;
+#if CONFIG_CPU_CORES > 1
 	MINI_ATOMIC_STORE(&mutex->lock, 0U, MINI_RELEASE);
 	MINI_ATOMIC_STORE(&mutex->depth, 0U, MINI_RELEASE);
-#if CONFIG_CPU_CORES > 1
 	MINI_ATOMIC_STORE(&mutex->owner, UINT32_MAX, MINI_RELEASE);
+#else
+	mutex->depth = 0U;
 #endif
 	return MINI_OK;
 }
 
-/* AMP: 原子 CAS + depth 递增, 支持跨核竞争; 普通: 关中断后判定, 单核下无竞争 */
+#if CONFIG_CPU_CORES > 1
+/* AMP: 原子 CAS + depth 递增, 支持跨核竞争 */
 static mt_err_t mini_mutex_try_acquire(struct mini_mutex *mutex)
 {
-#if CONFIG_CPU_CORES > 1
 	uint32_t core	  = (uint32_t)hal_cpu_get_id();
 	uint32_t expected = 0;
 	if (MINI_ATOMIC_CAS(&mutex->lock, &expected, 1, MINI_ACQUIRE, MINI_RELAXED)) {
@@ -97,25 +101,8 @@ static mt_err_t mini_mutex_try_acquire(struct mini_mutex *mutex)
 	}
 
 	return MINI_ERR_BUSY;
-#else
-	mini_irq_state_t irq = mini_critical_enter();
-	if (mutex->lock == 0U) {
-		mutex->lock  = 1U;
-		mutex->depth = 1U;
-		mini_critical_exit(irq);
-		return MINI_OK;
-	}
-
-	if (mutex->type == MINI_MUTEX_RECURSIVE && mutex->depth > 0U) {
-		mutex->depth++;
-		mini_critical_exit(irq);
-		return MINI_OK;
-	}
-
-	mini_critical_exit(irq);
-	return MINI_ERR_BUSY;
-#endif
 }
+#endif
 
 static mt_err_t mini_mutex_create_static_typed(mini_mutex_t **out, void *storage,
 					       size_t storage_size, mini_mutex_type_t type)
@@ -154,6 +141,7 @@ mt_err_t mini_mutex_lock(mini_mutex_t *mtx, uint32_t timeout_ms)
 
 	struct mini_mutex *mutex = (struct mini_mutex *)mtx;
 
+#if CONFIG_CPU_CORES > 1
 	if (mini_mutex_try_acquire(mutex) == MINI_OK)
 		return MINI_OK;
 
@@ -176,6 +164,18 @@ mt_err_t mini_mutex_lock(mini_mutex_t *mtx, uint32_t timeout_ms)
 		mini_wfi();
 #endif
 	}
+#else
+	/* 单核裸机无并发线程可等, 仅保留重入防呆 (不关中断/不忙等) */
+	if (mutex->depth == 0U) {
+		mutex->depth = 1U;
+		return MINI_OK;
+	}
+	if (mutex->type == MINI_MUTEX_RECURSIVE) {
+		mutex->depth++;
+		return MINI_OK;
+	}
+	return (timeout_ms == 0U) ? MINI_ERR_TIMEOUT : MINI_ERR_BUSY;
+#endif
 }
 
 mt_err_t mini_mutex_unlock(mini_mutex_t *mtx)
@@ -206,21 +206,10 @@ mt_err_t mini_mutex_unlock(mini_mutex_t *mtx)
 	MINI_ATOMIC_STORE(&mutex->lock, 0U, MINI_RELEASE);
 	return MINI_OK;
 #else
-	mini_irq_state_t irq = mini_critical_enter();
-	if (mutex->depth == 0U) {
-		mini_critical_exit(irq);
+	if (mutex->depth == 0U)
 		return MINI_ERR_IO;
-	}
 
-	if (mutex->depth > 1U) {
-		mutex->depth--;
-		mini_critical_exit(irq);
-		return MINI_OK;
-	}
-
-	mutex->depth = 0U;
-	mutex->lock  = 0U;
-	mini_critical_exit(irq);
+	mutex->depth--;
 	return MINI_OK;
 #endif
 }
@@ -232,13 +221,14 @@ void mini_mutex_destroy(mini_mutex_t *mtx)
 	if (hal_is_in_isr())
 		return;
 
-	/* 裸机忙等锁没有等待队列, 清状态即可 (对齐 mini-os 的 delete_static 语义) */
 	struct mini_mutex *mutex = (struct mini_mutex *)mtx;
-	MINI_ATOMIC_STORE(&mutex->depth, 0U, MINI_RELEASE);
 #if CONFIG_CPU_CORES > 1
+	MINI_ATOMIC_STORE(&mutex->depth, 0U, MINI_RELEASE);
 	MINI_ATOMIC_STORE(&mutex->owner, UINT32_MAX, MINI_RELEASE);
-#endif
 	MINI_ATOMIC_STORE(&mutex->lock, 0U, MINI_RELEASE);
+#else
+	mutex->depth = 0U;
+#endif
 }
 
 /* -------------------------------------------------------------------------- */

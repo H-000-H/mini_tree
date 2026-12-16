@@ -11,9 +11,9 @@
 #include "device.h"
 #include "driver.h"
 #include "dt_config_gen.h"
+#include "compiler_compat.h"
 #include "mini_slot.h"
 #include "system_log.h"
-#include <stdio.h>
 
 /* 池/字段宽度宏见 board_define_tim.h (数量由 DTS 节点数自动生成) */
 
@@ -542,11 +542,11 @@ static mt_err_t vfs_tim_priv_parse_dts(struct device *pdev, struct hal_tim_host_
 							     (int *)&ch->enable_complementary };
 			for (int field_index = 0; field_index < (int)(sizeof(fmt) / sizeof(fmt[0]));
 			     field_index++) {
-				snprintf(key, sizeof(key), fmt[field_index], chan_index);
+				mini_fmt_idx_key(key, sizeof(key), fmt[field_index], chan_index);
 				if (device_get_prop_int(pdev, key, dst[field_index]) != MINI_OK)
 					MT_LOG_WARN(tag, "missing DTS prop %s\n", key);
 			}
-			snprintf(key, sizeof(key), "oc%d-pin", chan_index);
+			mini_fmt_idx_key(key, sizeof(key), "oc%d-pin", chan_index);
 			if (device_get_prop_int_array(pdev, key, pin_arr,
 						      VFS_TIM_PIN_FIELD_COUNT) ==
 			    VFS_TIM_PIN_FIELD_COUNT) {
@@ -588,11 +588,11 @@ static mt_err_t vfs_tim_priv_parse_dts(struct device *pdev, struct hal_tim_host_
 			};
 			for (int field_index = 0; field_index < (int)(sizeof(fmt) / sizeof(fmt[0]));
 			     field_index++) {
-				snprintf(key, sizeof(key), fmt[field_index], chan_index);
+				mini_fmt_idx_key(key, sizeof(key), fmt[field_index], chan_index);
 				if (device_get_prop_int(pdev, key, dst[field_index]) != MINI_OK)
 					MT_LOG_WARN(tag, "missing DTS prop %s\n", key);
 			}
-			snprintf(key, sizeof(key), "ic%d-pin", chan_index);
+			mini_fmt_idx_key(key, sizeof(key), "ic%d-pin", chan_index);
 			if (device_get_prop_int_array(pdev, key, pin_arr,
 						      VFS_TIM_PIN_FIELD_COUNT) ==
 			    VFS_TIM_PIN_FIELD_COUNT) {
@@ -656,11 +656,11 @@ static mt_err_t vfs_tim_priv_parse_dts(struct device *pdev, struct hal_tim_host_
 			for (int field_index = 0;
 			     field_index < (int)(sizeof(ch_fmt) / sizeof(ch_fmt[0]));
 			     field_index++) {
-				snprintf(key, sizeof(key), ch_fmt[field_index], chan_index);
+				mini_fmt_idx_key(key, sizeof(key), ch_fmt[field_index], chan_index);
 				if (device_get_prop_int(pdev, key, dst[field_index]) != MINI_OK)
 					MT_LOG_WARN(tag, "missing DTS prop %s\n", key);
 			}
-			snprintf(key, sizeof(key), "encoder-ch%d-pin", chan_index);
+			mini_fmt_idx_key(key, sizeof(key), "encoder-ch%d-pin", chan_index);
 			if (device_get_prop_int_array(pdev, key, pin_arr,
 						      VFS_TIM_PIN_FIELD_COUNT) ==
 			    VFS_TIM_PIN_FIELD_COUNT) {
@@ -707,7 +707,7 @@ static mt_err_t vfs_tim_priv_parse_dts(struct device *pdev, struct hal_tim_host_
 			char		    key[VFS_TIM_KEY_MAX];
 			hal_tim_pin_config *pin_cfg = &cfg->hall_mode.phase_pins[chan_index];
 			int		    pin_arr[VFS_TIM_PIN_FIELD_COUNT];
-			snprintf(key, sizeof(key), "hall-phase%d-pin", chan_index);
+			mini_fmt_idx_key(key, sizeof(key), "hall-phase%d-pin", chan_index);
 			if (device_get_prop_int_array(pdev, key, pin_arr,
 						      VFS_TIM_PIN_FIELD_COUNT) ==
 			    VFS_TIM_PIN_FIELD_COUNT) {

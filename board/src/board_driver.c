@@ -17,8 +17,8 @@
 #include "hal_platform_safety.h"
 #include "mini_panic.h"
 #include "status.h"
+#include "compiler_compat.h"
 #include "system_log.h"
-#include <stdio.h>
 #include <string.h>
 
 static const char *tag = "board_drv";
@@ -83,8 +83,8 @@ static mt_err_t board_safety_hw_probe(struct device *pdev)
 	int  idx	= 0;
 	char pin_prop[16], level_prop[16];
 	while (idx < BOARD_MAX_SAFETY_PINS) {
-		snprintf(pin_prop, sizeof(pin_prop), "pin_%d", idx);
-		snprintf(level_prop, sizeof(level_prop), "safe_level_%d", idx);
+		mini_fmt_idx_key(pin_prop, sizeof(pin_prop), "pin_%d", idx);
+		mini_fmt_idx_key(level_prop, sizeof(level_prop), "safe_level_%d", idx);
 		if (device_get_prop_int(pdev, pin_prop, &pin) != MINI_OK)
 			break;
 		device_get_prop_int(pdev, level_prop, &safe_level);

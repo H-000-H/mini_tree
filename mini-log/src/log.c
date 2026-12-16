@@ -6,7 +6,12 @@
 #include "crc.h"
 #endif
 #include "string.h"
+#include <stdbool.h>
 #include <stdint.h>
+#if defined(__linux__) || defined(_WIN32) || defined(__APPLE__) || \
+	defined(MINI_LOG_USE_STDIO_FALLBACK)
+#include <stdio.h>
+#endif
 
 /** @brief 主日志环的底层存储 (静态分配, 容量为 2 的幂) */
 static uint8_t ring_buf[MINI_LOG_RING_SIZE];
@@ -28,8 +33,10 @@ typedef struct {
 /** @brief 单条记录最大长度 = 帧头 + 单行装配上限 (不再按整个 flash 环预留 256~512B) */
 #define MINI_LOG_FLASH_FRAME_MAX (sizeof(mini_log_frame_handle_check_t) + MINI_LOG_MAX_LEN)
 
-/** @brief 组帧/读回专用暂存 (独立于 flash_ring 的底层缓冲, 避免互相踩踏) */
+/** @brief 组帧/读回专用暂存 (独立于 flash_ring 的底层缓冲; 同时兼作整行装配区) */
 static uint8_t flash_frame_buf[MINI_LOG_FLASH_FRAME_MAX];
+/** @brief 当前已装配的字节数 (写在 flash_frame_buf + sizeof(header) 处) */
+static size_t flash_line_len = 0;
 
 /**
  * @brief flash 运行上下文 (文件内私有)
@@ -66,10 +73,6 @@ static struct fifo_uni_spsc flash_ring = {
 	.r_ptr	   = 0,
 };
 
-/** @brief 整行装配缓冲: 跨多次 flush 累积字节, 保证一帧 = 一条日志 */
-static char flash_line_buf[MINI_LOG_MAX_LEN];
-/** @brief 当前已装配的字节数 */
-static size_t flash_line_len = 0;
 /**
  * @brief 落盘故障后的 «重同步» 标志
  * @note 置位后 flush 丢弃输入直到下一个 '\n', 把记录边界重新对齐到行边界; 否则底层写失败
@@ -94,14 +97,262 @@ int mini_log_get_tick(void)
 	return (mini_log_tick != NULL) ? mini_log_tick() : -1;
 }
 
+/**
+ * @brief 无符号 32 位整数转十进制 (倒序写入 buf 尾部, 返回起始指针)
+ * @note  编译器在 -Os/-O2 下会自动将 /10 转为 0xCCCCCCCD 乘法移位, 无硬件除法器也不拖慢
+ */
+static char *u32_to_dec(uint32_t u, char *end)
+{
+	do {
+		uint32_t q = u / 10U;
+		*--end	   = (char)('0' + (u - q * 10U));
+		u	   = q;
+	} while (u != 0U);
+	return end;
+}
+
+const char *mini_log_tick_str(char *buf, size_t n)
+{
+	int t = mini_log_get_tick();
+	if (t < 0)
+		return "not support check time";
+	if (!buf || n < 4U)
+		return "";
+	char  tmp[12];
+	char *p	   = u32_to_dec((uint32_t)t, tmp + sizeof(tmp));
+	size_t pos = 0U;
+	buf[pos++] = 't';
+	buf[pos++] = '=';
+	while (p < tmp + sizeof(tmp) && pos + 1U < n)
+		buf[pos++] = *p++;
+	buf[pos] = '\0';
+	return buf;
+}
+
 void mini_log_set_output(mini_log_output_fn fn)
 {
 	mini_log_output = fn;
 }
 
+#define FMT_FLAG_LEFT 0x01U
+#define FMT_FLAG_ZERO 0x02U
+#define FMT_FLAG_NEG 0x04U
+
+static void log_putc(char *out, size_t cap, size_t *pos, char c)
+{
+	if (*pos + 1U < cap)
+		out[*pos] = c;
+	(*pos)++;
+}
+
+static int mini_vsnprintf(char *out, size_t cap, const char *fmt, va_list ap)
+{
+	size_t pos = 0U;
+	if (!out || cap == 0U || !fmt)
+		return 0;
+
+	while (*fmt != '\0') {
+		char c = *fmt++;
+		if (c != '%') {
+			log_putc(out, cap, &pos, c);
+			continue;
+		}
+		c = *fmt++;
+		if (c == '\0')
+			break;
+		if (c == '%') {
+			log_putc(out, cap, &pos, '%');
+			continue;
+		}
+
+		unsigned int flags = 0U;
+		int	     width = 0;
+		int	     prec  = -1;
+
+		for (;;) {
+			if (c == '-')
+				flags |= FMT_FLAG_LEFT;
+			else if (c == '0')
+				flags |= FMT_FLAG_ZERO;
+			else if (c != '+' && c != ' ')
+				break;
+			c = *fmt++;
+		}
+		while (c >= '0' && c <= '9') {
+			width = width * 10 + (c - '0');
+			c     = *fmt++;
+		}
+		if (c == '.') {
+			c    = *fmt++;
+			prec = 0;
+			if (c == '*') {
+				prec = va_arg(ap, int);
+				if (prec < 0)
+					prec = 0;
+				c = *fmt++;
+			} else {
+				while (c >= '0' && c <= '9') {
+					prec = prec * 10 + (c - '0');
+					c    = *fmt++;
+				}
+			}
+		}
+		while (c == 'l' || c == 'z' || c == 'h' || c == 't')
+			c = *fmt++;
+		if (c == '\0')
+			break;
+
+		char	    num[24];
+		const char *s	 = num;
+		int	    slen = 0;
+
+		if (c == 'c') {
+			num[0] = (char)va_arg(ap, int);
+			slen   = 1;
+		} else if (c == 's') {
+			s = va_arg(ap, const char *);
+			if (!s)
+				s = "(null)";
+			while (s[slen] != '\0' && (prec < 0 || slen < prec))
+				slen++;
+		} else if (c == 'f' || c == 'F') {
+			union {
+				double	 d;
+				uint64_t u;
+			} fv;
+			fv.d		 = va_arg(ap, double);
+			uint32_t raw_exp = (uint32_t)((fv.u >> 52) & 0x7FFU);
+			uint64_t frac52	 = fv.u & ((1ULL << 52) - 1ULL);
+			if ((fv.u >> 63) != 0ULL)
+				flags |= FMT_FLAG_NEG;
+
+			if (raw_exp == 0x7FFU) {
+				if (frac52 != 0ULL) {
+					flags &= ~FMT_FLAG_NEG;
+					s = (c == 'F') ? "NAN" : "nan";
+				} else {
+					s = (c == 'F') ? "INF" : "inf";
+				}
+				slen = 3;
+			} else {
+				int exp = (raw_exp == 0U) ? -1023 : ((int)raw_exp - 1023);
+				if (exp > 31) {
+					s    = "ovf";
+					slen = 3;
+				} else {
+					uint64_t mant	  = (raw_exp == 0U) ? 0ULL : (frac52 | (1ULL << 52));
+					uint32_t int_part = 0U;
+					uint32_t frac32	  = 0U;
+
+					if (exp >= 0) {
+						int_part = (uint32_t)(mant >> (52 - exp));
+						if (exp <= 20)
+							frac32 = (uint32_t)((mant << (12 + exp)) >> 32);
+						else
+							frac32 = (uint32_t)(mant << (exp - 20));
+					} else if (exp >= -32) {
+						frac32 = (uint32_t)(mant >> (20 - exp));
+					}
+
+					int p = (prec < 0) ? 6 : (prec > 9 ? 9 : prec);
+					char fdigits[9];
+					for (int i = 0; i < p; i++) {
+						uint64_t prod = (uint64_t)frac32 * 10ULL;
+						fdigits[i]    = (char)('0' + (uint32_t)(prod >> 32));
+						frac32	      = (uint32_t)prod;
+					}
+					if ((frac32 & 0x80000000U) != 0U) {
+						int carry = 1;
+						for (int i = p - 1; i >= 0 && carry; i--) {
+							if (fdigits[i] < '9') {
+								fdigits[i]++;
+								carry = 0;
+							} else {
+								fdigits[i] = '0';
+							}
+						}
+						if (carry)
+							int_part++;
+					}
+
+					char *end = num + sizeof(num);
+					char *dst = end;
+					if (p > 0) {
+						dst -= p;
+						memcpy(dst, fdigits, (size_t)p);
+						*--dst = '.';
+					}
+					dst  = u32_to_dec(int_part, dst);
+					s    = dst;
+					slen = (int)(end - dst);
+				}
+			}
+		} else if (c == 'd' || c == 'i' || c == 'u' || c == 'x' || c == 'X' || c == 'p') {
+			uintptr_t uval;
+			if (c == 'p') {
+				uval = (uintptr_t)va_arg(ap, void *);
+			} else if (c == 'd' || c == 'i') {
+				int sval = va_arg(ap, int);
+				if (sval < 0) {
+					flags |= FMT_FLAG_NEG;
+					uval = (uintptr_t)(-(sval + 1)) + 1U;
+				} else {
+					uval = (uintptr_t)sval;
+				}
+			} else {
+				uval = (uintptr_t)va_arg(ap, unsigned int);
+			}
+
+			char *end = num + sizeof(num);
+			char *p	  = end;
+			if (c == 'x' || c == 'X' || c == 'p') {
+				char base_ch = (c == 'X') ? 'A' : 'a';
+				do {
+					unsigned int d = (unsigned int)(uval & 0xFU);
+					*--p = (char)((d < 10U) ? ('0' + d) : (base_ch + (d - 10U)));
+					uval >>= 4;
+				} while (uval != 0U);
+				if (c == 'p') {
+					*--p = 'x';
+					*--p = '0';
+				}
+			} else {
+				p = u32_to_dec((uint32_t)uval, end);
+			}
+			s    = p;
+			slen = (int)(end - p);
+		} else {
+			continue;
+		}
+
+		/* 统一单尾路径: 处理左/右对齐、补空格/补零与负号 */
+		int neg = (flags & FMT_FLAG_NEG) ? 1 : 0;
+		int pad = width - slen - neg;
+		if ((flags & (FMT_FLAG_LEFT | FMT_FLAG_ZERO)) == 0U) {
+			while (pad-- > 0)
+				log_putc(out, cap, &pos, ' ');
+		}
+		if (neg)
+			log_putc(out, cap, &pos, '-');
+		if ((flags & (FMT_FLAG_LEFT | FMT_FLAG_ZERO)) == FMT_FLAG_ZERO) {
+			while (pad-- > 0)
+				log_putc(out, cap, &pos, '0');
+		}
+		for (int i = 0; i < slen; i++)
+			log_putc(out, cap, &pos, s[i]);
+		if ((flags & FMT_FLAG_LEFT) != 0U) {
+			while (pad-- > 0)
+				log_putc(out, cap, &pos, ' ');
+		}
+	}
+
+	out[(pos < cap) ? pos : (cap - 1U)] = '\0';
+	return (int)pos;
+}
+
 void mini_log_flush(void)
 {
-	uint8_t	 chunk[128];
+	uint8_t	 chunk[64];
 	uint16_t n;
 
 	for (;;) {
@@ -113,10 +364,14 @@ void mini_log_flush(void)
 
 		if (mini_log_output) {
 			mini_log_output((const char *)chunk, n);
-		} else {
+		}
+#if defined(__linux__) || defined(_WIN32) || defined(__APPLE__) || \
+	defined(MINI_LOG_USE_STDIO_FALLBACK)
+		else {
 			fwrite(chunk, 1, n, stdout);
 			fflush(stdout);
 		}
+#endif
 	}
 }
 
@@ -129,7 +384,7 @@ void mini_log_default_output(const char *str, ...)
 
 	va_list args;
 	va_start(args, str);
-	int n = vsnprintf(fmt, sizeof(fmt), str, args);
+	int n = mini_vsnprintf(fmt, sizeof(fmt), str, args);
 	va_end(args);
 
 	if (n <= 0)
@@ -139,6 +394,14 @@ void mini_log_default_output(const char *str, ...)
 
 	uint16_t used = 0;
 	(void)fifo_uni_get_count(&ring, &used);
+
+#if MINI_LOG_AUTO_FLUSH
+	if (mini_log_output != NULL && used == 0U) {
+		mini_log_output(fmt, len);
+		return;
+	}
+#endif
+
 	if ((uint16_t)(MINI_LOG_RING_SIZE - used) < len)
 		return;
 
@@ -160,7 +423,7 @@ void mini_log_flash_output(const char *str, ...)
 
 	va_list args;
 	va_start(args, str);
-	int n = vsnprintf(fmt, sizeof(fmt), str, args);
+	int n = mini_vsnprintf(fmt, sizeof(fmt), str, args);
 	va_end(args);
 
 	if (n <= 0)
@@ -267,9 +530,12 @@ int mini_log_flash_write_record(const char *data, size_t len)
 	crc_stream_feed(&cs, (const uint8_t *)data, len);
 	handle.crc = (uint16_t)crc_stream_finish(&cs);
 
-	memset(flash_frame_buf, 0xFF, sizeof(flash_frame_buf));
+	char *payload_dst = (char *)(flash_frame_buf + sizeof(handle));
+	if (data != payload_dst)
+		memcpy(payload_dst, data, len);
+	if (sizeof(flash_frame_buf) > total_len)
+		memset(flash_frame_buf + total_len, 0xFF, sizeof(flash_frame_buf) - total_len);
 	memcpy(flash_frame_buf, &handle, sizeof(handle));
-	memcpy(flash_frame_buf + sizeof(handle), data, len);
 
 	size_t sector_size = flash_ctx.info.sector_size;
 	size_t frame_end   = flash_ctx.write_offset + write_len;
@@ -305,12 +571,14 @@ int mini_log_flash_write_record(const char *data, size_t len)
 
 int mini_log_flash_flush(void)
 {
-	uint8_t	 chunk[128];
+	uint8_t	 chunk[64];
 	uint16_t n;
 	int	 ret = MINI_LOG_OK;
 
 	if (!flash_ctx.is_initialized)
 		return MINI_LOG_ERR_NOT_INIT;
+
+	char *line_buf = (char *)(flash_frame_buf + sizeof(mini_log_frame_handle_check_t));
 
 	for (;;) {
 		uint16_t got = 0;
@@ -327,10 +595,10 @@ int mini_log_flash_flush(void)
 				continue;
 			}
 
-			flash_line_buf[flash_line_len++] = (char)chunk[i];
+			line_buf[flash_line_len++] = (char)chunk[i];
 
-			if (chunk[i] == '\n' || flash_line_len == sizeof(flash_line_buf)) {
-				ret = mini_log_flash_write_record(flash_line_buf, flash_line_len);
+			if (chunk[i] == '\n' || flash_line_len == MINI_LOG_MAX_LEN) {
+				ret = mini_log_flash_write_record(line_buf, flash_line_len);
 				flash_line_len = 0;
 
 				if (ret != MINI_LOG_OK) {
