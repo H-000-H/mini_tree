@@ -74,6 +74,10 @@ python3 tools/gen_docs_html.py
 
 `docs/{en,cn}/memory_footprint.md` has measured Flash/RAM across four project sizes (minimal / basic / normal / large) and four optimization levels, built only from in-tree minimal applications.
 
+### Acknowledgments
+
+Thanks to **[RT-Thread](https://github.com/RT-Thread/rt-thread)** for its open-source RTOS ecosystem, BSPs, and reference implementation, which also serves as one of `mini-tree`'s supported OS backends and cross-comparison baselines.
+
 ---
 
 <a id="中文"></a>
@@ -143,3 +147,7 @@ python3 tools/gen_docs_html.py
 `test/TEST.md` 记录九套配置，全部通过：bare 931、bare-preempt 885、mini_os 880、FreeRTOS 881、RT-Thread 881、net 962、net-mini_os 911、net-freertos 912、net-rtthread 912（pass / 0 fail）。
 
 `docs/{cn,en}/memory_footprint.md` 是按最小 / 基础 / 正常 / 大项目四阶段、四档优化等级实测的 Flash/RAM 数据，来源仅为本仓自建的最小应用。
+
+### 致谢
+
+感谢 **[RT-Thread](https://github.com/RT-Thread/rt-thread)** 开源实时操作系统生态及完善的多平台 BSP / 驱动参考实现，同时也是 `mini-tree` 支持的 OS 后端与横向对比基准之一。

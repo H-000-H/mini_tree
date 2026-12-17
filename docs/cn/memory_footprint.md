@@ -314,3 +314,43 @@ pahole -H 1 fw.elf
 ```text
 !*[app] services started[telemetry] seq=1 T=0.00C avg=0.00C RH=0.00% lux=0 adc=0 V=0mV io=0x00 relay=0
 ```
+
+---
+
+## 10. STM32F407ZGT6 横向实测：`mini-os` vs `mini-tree + RT-Thread` vs 100% 原生 `RT-Thread`（含 LVGL UI + OTA）
+
+> 在相同业务载荷（`LVGL UI` 多页面 + `ST7789` + `mbedTLS` + Flash OTA + `led`/`button`/`uart` 通信 + 命令行）与 `-Os` 优化下，于 `/tmp` 独立工程中对三种形态直接编译链接并解析 `.map` 对比：
+> 1. **`mini-tree + mini-os`**（`/tmp/f407_minios_test/build_os`，Cortex-M4F，`MinSizeRel` `-Os`）
+> 2. **`mini-tree + RT-Thread`（经 OSAL 后端接入）**（`/tmp/f407_rtt_test/build_rtt`，接入本地 `rt-thread` 内核，应用层改用原生 `rt_thread_*` API）
+> 3. **100% 原生 `RT-Thread`**（`/tmp/f407_native_rtt`，零 `mini-tree` / `mini-os` / `mini-ota`，直接基于 `stm32f407-atk-explorer` BSP + `scons -Os` + 原生内核 + `components/drivers` + `FinSH/MSH` + `HAL_Drivers`，已关闭不使用的 DFS/lwIP/POSIX/Netdev）
+
+### 10.1 整包 ELF 占用总览（STM32F407ZGT6, 1 MB Flash / 128 KB RAM）
+
+| 对比方案 | FLASH 总计 | Flash 占比 | 静态 RAM (`.data + .bss`) | 链接脚本含栈/堆 RAM | 说明 |
+|---|---:|---:|---:|---:|---|
+| **`mini-tree + mini-os`（无 OTA 裁剪态）** | `491,280 B` | `46.85%` | `50,396 B` | `55,008 B` (`41.97%`) | OTA 未拉起、`mbedTLS` 被 `--gc-sections` 裁剪 |
+| **`mini-tree + mini-os`（全量含 OTA）** | **`506,452 B`** | **`48.30%`** | **`61,284 B`** | **`65,896 B` (`50.27%`)** | 完整 `mini-ota` + `mbedTLS` + UI + 全业务 |
+| **`mini-tree + RT-Thread`（OSAL 接入）** | **`510,952 B`** | **`48.73%`** | **`69,748 B`** | **`74,368 B` (`56.74%`)** | 含 `mini_backend_rtthread.c` 静态 `rtt_heap` `8,192 B` |
+| **100% 原生 `RT-Thread`（全套原生）** | **`547,068 B`** | **`52.17%`** | **`50,132 B`** | *`link.lds` 不计栈/堆* | 启动时从堆动态分配 `main 2K + tshell 4K + sys_work 2K` 等栈 |
+
+### 10.2 按模块 `.map` 精确拆解对比（全量含 OTA + LVGL UI）
+
+| 模块分类 | `mini-tree + mini-os` (Flash / RAM) | `mini-tree + RT-Thread` (Flash / RAM) | 100% 原生 `RT-Thread` (Flash / RAM) |
+|---|---:|---:|---:|
+| **OS 内核 / OSAL 后端** | `mini-os`: `6,914 B` / `634 B` | `rtthread_kernel`: `9,086 B` / `9,270 B` *(含 `8,192 B` 堆)* | `rtt_kernel`: `31,393 B` / `2,082 B` |
+| **中间件 / 设备框架 / Shell** | `mini-tree`: `23,711 B` / `8,167 B` | `mini-tree`: `23,741 B` / `8,019 B` | `rtt_dev_framework` (`8,030 B` / `92 B`) + `rtt_finsh_msh` (`6,168 B` / `269 B`) |
+| **板级驱动 + ST HAL** | `15,104 B` / `3,140 B` | `15,104 B` / `3,140 B` | `rtt_hal_drivers` + `stm32_hal_board`: `15,154 B` / `1,376 B` |
+| **`mini-ota` + `mbedtls`** | `12,329 B` / `10,858 B` | `12,329 B` / `10,858 B` | `mbedtls`: `5,704 B` / `8,748 B` |
+| **`lvgl_lib` + `app_ui_screens`** | `422,909 B` / `33,488 B` | `422,921 B` / `33,488 B` | `418,887 B` / `33,488 B` |
+| **应用业务 (`main` / `cmd` / `led` / `btn` / `comm` / `ota`)** | `22,087 B` / `4,065 B` | `22,535 B` / `4,065 B` | `1,161 B` / `1,542 B` *(业务已由 FinSH/原生接口承接)* |
+| **工具链 (`newlib` / `libgcc`)** | `2,204 B` / `847 B` | `4,088 B` / `847 B` | `59,595 B` / `1,488 B` *(未加 `--specs=nano.specs`)* |
+| **对齐填充 / 预留栈堆** | `320 B` / `4,697 B` | `335 B` / `4,673 B` | `432 B` / `23 B` |
+
+### 10.3 对比结论
+
+1. **大资源 + LVGL UI 场景下整包差距有限**：`LVGL + UI 页面 + mbedTLS` 本身占据 **~430 KB Flash、~42 KB RAM**；因此 F407 整包下 `mini-tree + mini-os`（`506.5 KB`）与 100% 原生 `RT-Thread`（`547.1 KB`）处于同一量级。
+2. **纯底座（「OS + 驱动框架 + HAL」，不含 UI/mbedTLS/工具链）对比**：
+   - **`mini-tree + mini-os` 底座**：**`45,729 B` Flash / `11,941 B` 静态 RAM**（其中 `mini-os` 内核仅 `6,914 B` Flash / `634 B` 静态 RAM）；
+   - **100% 原生 `RT-Thread` 底座**：**`60,745 B` Flash / `3,819 B` 静态 RAM**（Flash 多 **`15,016 B`**，主要来自完整内核 `31.4 KB` + 设备框架 `8.0 KB` + FinSH `6.2 KB`）。
+3. **静态 vs 动态 RAM 账面差异**：`mini-tree` 将 `uart_hosts`、`mini-log` 环、设备锁槽等缓冲显式静态分配在 `.bss` 中，编译期即可精确看到 RAM 上限；原生 `RT-Thread` 的 `tshell`（`4 KB`）、`sys_work`（`2 KB`）、`main`（`2 KB`）等线程栈及设备对象在启动时从堆动态申请，`.bss` 账面更小，但上电后实际消耗的 SRAM 与 `mini-tree` 相近（均约 `12 KB` 底座开销）。
+4. **跨后端切换代价**：在同套工程中仅把 OS 从 `mini-os` 切到 `RT-Thread`（未改上层架构），Flash 仅增加 `4,500 B`，RAM 差异几乎完全来自 `mini_backend_rtthread.c` 默认预留的 `RTT_HEAP_SIZE = 8,192 B` 静态堆。
