@@ -309,65 +309,54 @@ mini_pre_execution(MINI_PRE_EXEC_PRIO_SEM_POOL) static void vfs_dac_priv_pool_in
  */
 static mt_err_t vfs_dac_priv_parse_dts(struct device *pdev, struct hal_dac_host_cfg *cfg)
 {
-	int dac_base = 0;
-	int tmp	     = 0;
 	int pin_arr[VFS_DAC_PIN_FIELD_COUNT];
 	int dma_arr[VFS_DAC_DMA_FIELD_COUNT];
+
+	static const struct device_int_prop_desc dac_props[] = {
+		{ "dac-base", offsetof(struct hal_dac_host_cfg, dac_handle),
+		  sizeof(((struct hal_dac_host_cfg *)0)->dac_handle), 1U },
+		{ "dac-clk", offsetof(struct hal_dac_host_cfg, config.dac_clk_periph),
+		  sizeof(((struct hal_dac_host_cfg *)0)->config.dac_clk_periph), 1U },
+		{ "channel", offsetof(struct hal_dac_host_cfg, config.channel),
+		  sizeof(((struct hal_dac_host_cfg *)0)->config.channel), 1U },
+		{ "trigger-source", offsetof(struct hal_dac_host_cfg, config.trigger_source),
+		  sizeof(((struct hal_dac_host_cfg *)0)->config.trigger_source), 1U },
+		{ "data-align", offsetof(struct hal_dac_host_cfg, config.data_align),
+		  sizeof(((struct hal_dac_host_cfg *)0)->config.data_align), 0U },
+		{ "output-buf", offsetof(struct hal_dac_host_cfg, config.output_buf),
+		  sizeof(((struct hal_dac_host_cfg *)0)->config.output_buf), 0U },
+		{ "dma-enable", offsetof(struct hal_dac_host_cfg, config.dma_enable),
+		  sizeof(((struct hal_dac_host_cfg *)0)->config.dma_enable), 0U },
+		{ "it-enable", offsetof(struct hal_dac_host_cfg, config.it_enable),
+		  sizeof(((struct hal_dac_host_cfg *)0)->config.it_enable), 0U },
+		{ "wave-auto-generation-mode",
+		  offsetof(struct hal_dac_host_cfg, config.wave_auto_generation_mode),
+		  sizeof(((struct hal_dac_host_cfg *)0)->config.wave_auto_generation_mode), 0U },
+		{ "wave-auto-generation-config",
+		  offsetof(struct hal_dac_host_cfg, config.wave_auto_generation_config),
+		  sizeof(((struct hal_dac_host_cfg *)0)->config.wave_auto_generation_config), 0U },
+		{ "sw-trigger", offsetof(struct hal_dac_host_cfg, config.dac_sw_trigger),
+		  sizeof(((struct hal_dac_host_cfg *)0)->config.dac_sw_trigger), 0U },
+		{ "dma-data-align", offsetof(struct hal_dac_host_cfg, config.dma_data_align),
+		  sizeof(((struct hal_dac_host_cfg *)0)->config.dma_data_align), 0U },
+		{ "irqn", offsetof(struct hal_dac_host_cfg, config.irqn),
+		  sizeof(((struct hal_dac_host_cfg *)0)->config.irqn), 0U },
+		{ "irq-priority", offsetof(struct hal_dac_host_cfg, config.irq_priority),
+		  sizeof(((struct hal_dac_host_cfg *)0)->config.irq_priority), 0U },
+		{ "dma-irqn", offsetof(struct hal_dac_host_cfg, dma_cfg.dma_irqn),
+		  sizeof(((struct hal_dac_host_cfg *)0)->dma_cfg.dma_irqn), 0U },
+		{ "dma-irq-priority", offsetof(struct hal_dac_host_cfg, dma_cfg.dma_irq_priority),
+		  sizeof(((struct hal_dac_host_cfg *)0)->dma_cfg.dma_irq_priority), 0U },
+	};
 
 	if (!pdev || !cfg)
 		return MINI_ERR_INVAL;
 
-	if (device_get_prop_int(pdev, "dac-base", &dac_base) != MINI_OK)
+	cfg->config.irqn      = -1;
+	cfg->dma_cfg.dma_irqn = -1;
+	if (device_read_int_props(pdev, dac_props, sizeof(dac_props) / sizeof(dac_props[0]), cfg) !=
+	    MINI_OK)
 		return MINI_ERR_INVAL;
-	cfg->dac_handle = (uintptr_t)dac_base;
-
-	if (device_get_prop_int(pdev, "dac-clk", &tmp) != MINI_OK)
-		return MINI_ERR_INVAL;
-	cfg->config.dac_clk_periph = (uint32_t)tmp;
-
-	if (device_get_prop_int(pdev, "channel", &tmp) != MINI_OK)
-		return MINI_ERR_INVAL;
-	cfg->config.channel = (uint32_t)tmp;
-
-	if (device_get_prop_int(pdev, "trigger-source", &tmp) != MINI_OK)
-		return MINI_ERR_INVAL;
-	cfg->config.trigger_source = (uint32_t)tmp;
-
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "data-align", &tmp));
-	cfg->config.data_align = (uint32_t)tmp;
-
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "output-buf", &tmp));
-	cfg->config.output_buf = (uint32_t)tmp;
-
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "dma-enable", &tmp));
-	cfg->config.dma_enable = (uint32_t)tmp;
-
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "it-enable", &tmp));
-	cfg->config.it_enable = (uint32_t)tmp;
-
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "wave-auto-generation-mode", &tmp));
-	cfg->config.wave_auto_generation_mode = (uint32_t)tmp;
-
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "wave-auto-generation-config", &tmp));
-	cfg->config.wave_auto_generation_config = (uint32_t)tmp;
-
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "sw-trigger", &tmp));
-	cfg->config.dac_sw_trigger = (uint32_t)tmp;
-
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "dma-data-align", &tmp));
-	cfg->config.dma_data_align = (uint32_t)tmp;
-
-	{
-		int irqn = -1, irq_prio = 0, dma_irqn = -1, dma_irq_prio = 0;
-		MINI_IGNORE_RESULT(device_get_prop_int(pdev, "irqn", &irqn));
-		MINI_IGNORE_RESULT(device_get_prop_int(pdev, "irq-priority", &irq_prio));
-		MINI_IGNORE_RESULT(device_get_prop_int(pdev, "dma-irqn", &dma_irqn));
-		MINI_IGNORE_RESULT(device_get_prop_int(pdev, "dma-irq-priority", &dma_irq_prio));
-		cfg->config.irqn	      = (int32_t)irqn;
-		cfg->config.irq_priority      = (uint32_t)irq_prio;
-		cfg->dma_cfg.dma_irqn	      = (int32_t)dma_irqn;
-		cfg->dma_cfg.dma_irq_priority = (uint32_t)dma_irq_prio;
-	}
 
 	if (device_get_prop_int_array(pdev, "gpio-pin", pin_arr, VFS_DAC_PIN_FIELD_COUNT) ==
 	    VFS_DAC_PIN_FIELD_COUNT) {
@@ -382,7 +371,36 @@ static mt_err_t vfs_dac_priv_parse_dts(struct device *pdev, struct hal_dac_host_
 	} else
 		return MINI_ERR_INVAL;
 
+#if !defined(DTC_GEN_DAC_DMA_USED) || DTC_GEN_DAC_DMA_USED
 	if (cfg->config.dma_enable) {
+		static const struct device_int_prop_desc dac_dma_props[] = {
+			{ "dma-mode", offsetof(struct hal_dac_host_cfg, dma_cfg.dma_mode),
+			  sizeof(((struct hal_dac_host_cfg *)0)->dma_cfg.dma_mode), 0U },
+			{ "dma-fifo-mode",
+			  offsetof(struct hal_dac_host_cfg, dma_cfg.dma_fifo_mode),
+			  sizeof(((struct hal_dac_host_cfg *)0)->dma_cfg.dma_fifo_mode), 0U },
+			{ "dma-mem-burst",
+			  offsetof(struct hal_dac_host_cfg, dma_cfg.dma_mem_burst),
+			  sizeof(((struct hal_dac_host_cfg *)0)->dma_cfg.dma_mem_burst), 0U },
+			{ "dma-periph-burst",
+			  offsetof(struct hal_dac_host_cfg, dma_cfg.dma_periph_burst),
+			  sizeof(((struct hal_dac_host_cfg *)0)->dma_cfg.dma_periph_burst), 0U },
+			{ "dma-direction",
+			  offsetof(struct hal_dac_host_cfg, dma_cfg.dma_direction),
+			  sizeof(((struct hal_dac_host_cfg *)0)->dma_cfg.dma_direction), 0U },
+			{ "dma-periph-inc",
+			  offsetof(struct hal_dac_host_cfg, dma_cfg.dma_periph_inc),
+			  sizeof(((struct hal_dac_host_cfg *)0)->dma_cfg.dma_periph_inc), 0U },
+			{ "dma-mem-inc", offsetof(struct hal_dac_host_cfg, dma_cfg.dma_mem_inc),
+			  sizeof(((struct hal_dac_host_cfg *)0)->dma_cfg.dma_mem_inc), 0U },
+			{ "dma-periph-data-size",
+			  offsetof(struct hal_dac_host_cfg, dma_cfg.dma_periph_data_size),
+			  sizeof(((struct hal_dac_host_cfg *)0)->dma_cfg.dma_periph_data_size),
+			  0U },
+			{ "dma-fifo-threshold",
+			  offsetof(struct hal_dac_host_cfg, dma_cfg.dma_fifo_threshold),
+			  sizeof(((struct hal_dac_host_cfg *)0)->dma_cfg.dma_fifo_threshold), 0U },
+		};
 		if (device_get_prop_int_array(pdev, "dma-cfg", dma_arr, VFS_DAC_DMA_FIELD_COUNT) !=
 		    VFS_DAC_DMA_FIELD_COUNT)
 			return MINI_ERR_INVAL;
@@ -395,33 +413,11 @@ static mt_err_t vfs_dac_priv_parse_dts(struct device *pdev, struct hal_dac_host_
 		cfg->dma_cfg.dma_data_size	= (uint32_t)dma_arr[5];
 		cfg->dma_cfg.dma_fifo_is_enable = (uint32_t)dma_arr[6];
 
-		MINI_IGNORE_RESULT(device_get_prop_int(pdev, "dma-mode", &tmp));
-		cfg->dma_cfg.dma_mode = (uint32_t)tmp;
-
-		MINI_IGNORE_RESULT(device_get_prop_int(pdev, "dma-fifo-mode", &tmp));
-		cfg->dma_cfg.dma_fifo_mode = (uint32_t)tmp;
-
-		MINI_IGNORE_RESULT(device_get_prop_int(pdev, "dma-mem-burst", &tmp));
-		cfg->dma_cfg.dma_mem_burst = (uint32_t)tmp;
-
-		MINI_IGNORE_RESULT(device_get_prop_int(pdev, "dma-periph-burst", &tmp));
-		cfg->dma_cfg.dma_periph_burst = (uint32_t)tmp;
-
-		MINI_IGNORE_RESULT(device_get_prop_int(pdev, "dma-direction", &tmp));
-		cfg->dma_cfg.dma_direction = (uint32_t)tmp;
-
-		MINI_IGNORE_RESULT(device_get_prop_int(pdev, "dma-periph-inc", &tmp));
-		cfg->dma_cfg.dma_periph_inc = (uint32_t)tmp;
-
-		MINI_IGNORE_RESULT(device_get_prop_int(pdev, "dma-mem-inc", &tmp));
-		cfg->dma_cfg.dma_mem_inc = (uint32_t)tmp;
-
-		MINI_IGNORE_RESULT(device_get_prop_int(pdev, "dma-periph-data-size", &tmp));
-		cfg->dma_cfg.dma_periph_data_size = (uint32_t)tmp;
-
-		MINI_IGNORE_RESULT(device_get_prop_int(pdev, "dma-fifo-threshold", &tmp));
-		cfg->dma_cfg.dma_fifo_threshold = (uint32_t)tmp;
+		MINI_IGNORE_RESULT(device_read_int_props(
+			pdev, dac_dma_props, sizeof(dac_dma_props) / sizeof(dac_dma_props[0]),
+			cfg));
 	}
+#endif
 
 	return MINI_OK;
 }
@@ -695,17 +691,11 @@ MINI_WEAK mt_err_t vfs_dac_probe(struct device *pdev)
 	int		     ret;
 	int		     private_cfg = 0;
 
-	if (!pdev)
-		return MINI_ERR_INVAL;
-
-	MINI_IGNORE_RESULT(MINI_TREE_DEVICE_MAGIC_CREATE(dac, pdev));
-
-	pool_idx = mini_slot_claim(&dac_priv_pool_ctrl);
-	if (pool_idx < 0)
-		return MINI_ERR_NOMEM;
-
-	priv = &dac_priv_pool[pool_idx];
-	mini_mem_set(priv, 0, sizeof(*priv));
+	priv = (struct vfs_dac_priv *)device_pool_claim(pdev, MINI_TREE_DEVICE_MAGIC_OF(dac),
+						       &dac_priv_pool_ctrl, dac_priv_pool,
+						       sizeof(dac_priv_pool[0]), &pool_idx);
+	if (!priv)
+		return pdev ? MINI_ERR_NOMEM : MINI_ERR_INVAL;
 	priv->pool_idx = pool_idx;
 
 	if (vfs_dac_priv_parse_dts(pdev, &priv->cfg) != MINI_OK) {
@@ -773,38 +763,27 @@ err_pool:
  * @param[in] pdev 设备对象指针
  * @return 成功返回 MINI_OK, 失败返回负数错误码
  */
+static mt_err_t vfs_dac_deinit_cb(struct device *pdev, void *ctx)
+{
+	struct vfs_dac_priv *priv = (struct vfs_dac_priv *)ctx;
+	(void)pdev;
+
+	MINI_IGNORE_RESULT(hal_dac_force_stop(&priv->dac));
+	MINI_IGNORE_RESULT(hal_dac_close(&priv->dac));
+	return MINI_OK;
+}
+
 MINI_WEAK mt_err_t vfs_dac_remove(struct device *pdev)
 {
-	struct vfs_dac_priv  *priv;
-	struct dev_lifecycle *lc;
-	int		      pool_idx;
+	struct vfs_dac_priv *priv;
 
 	if (!pdev || !pdev->ops)
 		return MINI_ERR_INVAL;
 
 	priv = container_of(pdev->ops, struct vfs_dac_priv, ops);
-	lc   = device_lc(pdev);
-	if (IS_ERR(lc))
-		return PTR_ERR(lc);
-
-	pool_idx = priv->pool_idx;
-
-	dev_lc_remove_start(lc);
-	device_ops_unregister(pdev);
-
-	if (dev_lc_remove_drain(lc, MINI_WAIT_FOREVER) != MINI_OK) {
-		dev_lc_remove_finish(lc);
-		return MINI_ERR_IO;
-	}
-
-	MINI_IGNORE_RESULT(hal_dac_force_stop(&priv->dac));
-	MINI_IGNORE_RESULT(hal_dac_close(&priv->dac));
-
-	mini_mem_set(priv, 0, sizeof(*priv));
-	MINI_IGNORE_RESULT(mini_slot_release(&dac_priv_pool_ctrl, pool_idx));
-
-	dev_lc_remove_finish(lc);
-	return MINI_OK;
+	return device_pool_remove(pdev, &dac_priv_pool_ctrl, dac_priv_pool,
+				  sizeof(struct vfs_dac_priv), priv->pool_idx,
+				  vfs_dac_deinit_cb);
 }
 
 DRIVER_REGISTER_WEAK(vfs_dac_priv, "mt-dac", vfs_dac_probe, vfs_dac_remove)

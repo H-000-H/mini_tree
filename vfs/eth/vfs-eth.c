@@ -192,42 +192,33 @@ static const struct file_operations eth_fops = {
 
 static mt_err_t vfs_eth_parse_dts(struct device *pdev, struct hal_eth_config *cfg)
 {
-	int value = 0;
+	static const struct device_int_prop_desc eth_props[] = {
+		{ "eth-base", offsetof(struct hal_eth_config, base_addr),
+		  sizeof(((struct hal_eth_config *)0)->base_addr), 1U },
+		{ "eth-clk", offsetof(struct hal_eth_config, clk_reg),
+		  sizeof(((struct hal_eth_config *)0)->clk_reg), 0U },
+		{ "phy-addr", offsetof(struct hal_eth_config, phy_addr),
+		  sizeof(((struct hal_eth_config *)0)->phy_addr), 0U },
+		{ "phy-mode", offsetof(struct hal_eth_config, mode),
+		  sizeof(((struct hal_eth_config *)0)->mode), 0U },
+		{ "mtu", offsetof(struct hal_eth_config, mtu),
+		  sizeof(((struct hal_eth_config *)0)->mtu), 0U },
+		{ "flags", offsetof(struct hal_eth_config, flags),
+		  sizeof(((struct hal_eth_config *)0)->flags), 0U },
+		{ "irqn", offsetof(struct hal_eth_config, irqn),
+		  sizeof(((struct hal_eth_config *)0)->irqn), 0U },
+		{ "irq-priority", offsetof(struct hal_eth_config, irq_priority),
+		  sizeof(((struct hal_eth_config *)0)->irq_priority), 0U },
+	};
 
 	mini_mem_set(cfg, 0, sizeof(*cfg));
-	if (device_get_prop_int(pdev, "eth-base", &value) != MINI_OK || value == 0)
+	cfg->mtu  = (uint16_t)HAL_ETH_DEFAULT_MTU;
+	cfg->irqn = -1;
+
+	if (device_read_int_props(pdev, eth_props, sizeof(eth_props) / sizeof(eth_props[0]), cfg) !=
+		    MINI_OK ||
+	    cfg->base_addr == 0U || cfg->mtu <= 64U || cfg->mtu > 2048U)
 		return MINI_ERR_INVAL;
-	cfg->base_addr = (uintptr_t)(uint32_t)value;
-
-	value = 0;
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "eth-clk", &value));
-	cfg->clk_reg = (uintptr_t)(uint32_t)value;
-
-	value = 0;
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "phy-addr", &value));
-	cfg->phy_addr = (uint8_t)value;
-
-	value = 0;
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "phy-mode", &value));
-	cfg->mode = (uint8_t)value;
-
-	value = (int)HAL_ETH_DEFAULT_MTU;
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "mtu", &value));
-	if (value <= 64 || value > 2048)
-		return MINI_ERR_INVAL;
-	cfg->mtu = (uint16_t)value;
-
-	value = 0;
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "flags", &value));
-	cfg->flags = (uint32_t)value;
-
-	value = -1;
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "irqn", &value));
-	cfg->irqn = (int32_t)value;
-
-	value = 0;
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "irq-priority", &value));
-	cfg->irq_priority = (uint32_t)value;
 
 	/* 默认本地管理单播 MAC: 02:00:00:00:00:10, DTS 可通过 mac-addr 数组覆盖 */
 	cfg->mac[0] = 0x02U;
@@ -248,17 +239,10 @@ MINI_WEAK mt_err_t vfs_eth_probe(struct device *pdev)
 	struct hal_eth_config cfg;
 	int		      idx, ret;
 
-	if (!pdev)
-		return MINI_ERR_INVAL;
-
-	MINI_IGNORE_RESULT(MINI_TREE_DEVICE_MAGIC_CREATE(eth, pdev));
-
-	idx = mini_slot_claim(&pool_ctrl);
-	if (idx < 0)
-		return MINI_ERR_NOMEM;
-
-	priv = &pool[idx];
-	mini_mem_set(priv, 0, sizeof(*priv));
+	priv = (struct vfs_eth_priv *)device_pool_claim(pdev, MINI_TREE_DEVICE_MAGIC_OF(eth),
+						       &pool_ctrl, pool, sizeof(pool[0]), &idx);
+	if (!priv)
+		return pdev ? MINI_ERR_NOMEM : MINI_ERR_INVAL;
 	priv->pool_idx = idx;
 
 	ret = vfs_eth_parse_dts(pdev, &cfg);
@@ -279,6 +263,17 @@ err:
 	return ret;
 }
 
+static mt_err_t vfs_eth_deinit_cb(struct device *pdev, void *ctx)
+{
+	struct vfs_eth_priv *priv = (struct vfs_eth_priv *)ctx;
+	(void)pdev;
+
+	if (priv->eth.is_open)
+		MINI_IGNORE_RESULT(hal_eth_close(&priv->eth));
+	MINI_IGNORE_RESULT(hal_eth_deinit(&priv->eth));
+	return MINI_OK;
+}
+
 MINI_WEAK mt_err_t vfs_eth_remove(struct device *pdev)
 {
 	if (!pdev)
@@ -288,27 +283,11 @@ MINI_WEAK mt_err_t vfs_eth_remove(struct device *pdev)
 	if (IS_ERR_OR_NULL(priv))
 		return IS_ERR(priv) ? PTR_ERR(priv) : MINI_ERR_NODEV;
 
-	struct dev_lifecycle *lc = device_lc(pdev);
-	if (IS_ERR(lc))
-		return PTR_ERR(lc);
-
-	int idx = priv->pool_idx;
-	dev_lc_remove_start(lc);
-	device_ops_unregister(pdev);
-	if (dev_lc_remove_drain(lc, MINI_WAIT_FOREVER) != MINI_OK) {
-		dev_lc_remove_finish(lc);
-		return MINI_ERR_IO;
-	}
-
-	if (priv->eth.is_open)
-		MINI_IGNORE_RESULT(hal_eth_close(&priv->eth));
-	MINI_IGNORE_RESULT(hal_eth_deinit(&priv->eth));
-
-	mini_mem_set(priv, 0, sizeof(*priv));
-	MINI_IGNORE_RESULT(mini_slot_release(&pool_ctrl, idx));
-	dev_lc_remove_finish(lc);
-	MT_DRV_LOG_INFO(tag, "removed '%s'", device_get_name(pdev));
-	return MINI_OK;
+	mt_err_t ret = device_pool_remove(pdev, &pool_ctrl, pool, sizeof(struct vfs_eth_priv),
+					  priv->pool_idx, vfs_eth_deinit_cb);
+	if (ret == MINI_OK)
+		MT_DRV_LOG_INFO(tag, "removed '%s'", device_get_name(pdev));
+	return ret;
 }
 
 DRIVER_REGISTER_WEAK(vfs_eth, "mt-eth", vfs_eth_probe, vfs_eth_remove)

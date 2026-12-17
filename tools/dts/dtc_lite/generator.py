@@ -203,7 +203,10 @@ class CGenerator:
     def _gen_board_devtable_c(self) -> None:
         devs = self.compiler.device_list
         path = self.output_dir / 'board_devtable.c'
-        excluded_props: Tuple[str, ...] = ('compatible', 'depends-on', 'depends_on', 'status', 'criticality', 'direct')
+        excluded_props: Tuple[str, ...] = (
+            'compatible', 'depends-on', 'depends_on', 'status', 'criticality', 'direct',
+            '#address-cells', '#size-cells', '#interrupt-cells', 'ranges',
+        )
 
         prop_arrays: List[str] = []
         dep_arrays: List[str] = []
@@ -213,16 +216,26 @@ class CGenerator:
             prop_list = [p for p in dev.props if p.name not in excluded_props]
             if prop_list:
                 prop_arrays.append(f'/* {dev.path} */')
+                for idx, p in enumerate(prop_list):
+                    if p.ints and len(p.ints) > 1:
+                        vals = ', '.join(f'(int32_t){hex(v & 0xFFFFFFFF)}u' for v in p.ints)
+                        prop_arrays.append(f'static const int32_t DEV_{safe}_arr_{idx}[] = {{ {vals} }};')
                 prop_arrays.append(f'static const struct device_property DEV_{safe}_props[] = {{')
-                for p in prop_list:
-                    val = ''
-                    if p.ints:
-                        val = ' '.join(hex(v) for v in p.ints)
-                    elif p.strings:
-                        val = p.strings[0]
-                    elif p.phandles:
-                        val = p.phandles[0]
-                    prop_arrays.append(f'    {{"{_c_escape(p.name)}", "{_c_escape(val)}"}},')
+                for idx, p in enumerate(prop_list):
+                    k = _c_escape(p.name)
+                    if p.ints and len(p.ints) == 1:
+                        prop_arrays.append(
+                            f'    {{"{k}", DEVICE_PROP_INT, 1U, {{ .int_val = (int32_t){hex(p.ints[0] & 0xFFFFFFFF)}u }}}},'
+                        )
+                    elif p.ints and len(p.ints) > 1:
+                        prop_arrays.append(
+                            f'    {{"{k}", DEVICE_PROP_INT_ARRAY, {len(p.ints)}U, {{ .int_arr = DEV_{safe}_arr_{idx} }}}},'
+                        )
+                    else:
+                        val = p.strings[0] if p.strings else (p.phandles[0] if p.phandles else '')
+                        prop_arrays.append(
+                            f'    {{"{k}", DEVICE_PROP_STR, 0U, {{ .str = "{_c_escape(val)}" }}}},'
+                        )
                 prop_arrays.append('};')
                 prop_arrays.append('')
 
@@ -746,6 +759,43 @@ class CGenerator:
                     continue
                 macro = f'DTC_GEN_{prefix}_{prop.name.replace("-", "_").upper()}'
                 lines.append(f'#define {macro}  {prop.ints[0]}')
+
+        tim_mode_mask = 0
+        spi_dma_used = 0
+        i2c_dma_used = 0
+        uart_dma_used = 0
+        adc_dma_used = 0
+        dac_dma_used = 0
+        for dev in devs:
+            compat = self.compiler.resolve_compatible(dev)
+            if compat == 'mt-tim':
+                tm = dev.get_prop('tim-mode')
+                if tm and tm.ints:
+                    tim_mode_mask |= (1 << tm.ints[0])
+            elif compat in ('mt-spi-master', 'mt-spi-slave'):
+                if dev.get_prop('dma-tx-cfg') or dev.get_prop('dma-rx-cfg'):
+                    spi_dma_used = 1
+            elif compat in ('mt-i2c-master', 'mt-i2c-slave'):
+                if dev.get_prop('dma-tx-cfg') or dev.get_prop('dma-rx-cfg'):
+                    i2c_dma_used = 1
+            elif compat == 'mt-uart':
+                if dev.get_prop('dma-cfg'):
+                    uart_dma_used = 1
+            elif compat == 'mt-adc':
+                dm = dev.get_prop('dma-mode')
+                if (dm and dm.ints and dm.ints[0] > 0) or dev.get_prop('dma-cfg'):
+                    adc_dma_used = 1
+            elif compat == 'mt-dac':
+                de = dev.get_prop('dma-enable')
+                if (de and de.ints and de.ints[0] > 0) or dev.get_prop('dma-cfg'):
+                    dac_dma_used = 1
+
+        lines.append(f'#define DTC_GEN_TIM_MODE_MASK  0x{tim_mode_mask:X}u')
+        lines.append(f'#define DTC_GEN_SPI_DMA_USED   {spi_dma_used}')
+        lines.append(f'#define DTC_GEN_I2C_DMA_USED   {i2c_dma_used}')
+        lines.append(f'#define DTC_GEN_UART_DMA_USED  {uart_dma_used}')
+        lines.append(f'#define DTC_GEN_ADC_DMA_USED   {adc_dma_used}')
+        lines.append(f'#define DTC_GEN_DAC_DMA_USED   {dac_dma_used}')
 
         lines.extend(('', '#endif /* DT_CONFIG_GEN_H */', ''))
         self._write_if_changed(path, '\n'.join(lines))

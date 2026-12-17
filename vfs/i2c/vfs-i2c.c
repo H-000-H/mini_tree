@@ -52,108 +52,100 @@ mini_pre_execution(MINI_PRE_EXEC_PRIO_RES_POOL) static void vfs_i2c_priv_pool_in
  * @param[in] bus_role 总线角色 (MASTER/SLAVE)
  * @return 成功返回 MINI_OK, 失败返回负数错误码
  */
+#if !defined(DTC_GEN_I2C_DMA_USED) || DTC_GEN_I2C_DMA_USED
+static void i2c_parse_dma_cfg(struct device *pdev, const char *key, struct hal_i2c_dma_config *dma)
+{
+	int dma_arr[14];
+	if (device_get_prop_int_array(pdev, key, dma_arr, 14) < 6)
+		return;
+	dma->dma_handle	     = (uintptr_t)dma_arr[0];
+	dma->dma_stream	     = (uint32_t)dma_arr[1];
+	dma->dma_channel     = (uint32_t)dma_arr[2];
+	dma->dma_priority    = (uint32_t)dma_arr[3];
+	dma->dma_memory_size = (uint32_t)dma_arr[4];
+	dma->dma_enable	     = (uint32_t)dma_arr[5];
+}
+#endif
+
 static mt_err_t vfs_i2c_priv_parse_dts(struct device *pdev, struct hal_i2c_bus_config *cfg,
 				       int bus_role)
 {
-	int i2c_base = 0, i2c_clk = 0;
-	int scl_port = 0, scl_pin = 0, scl_clk = 0, scl_af = 0;
-	int sda_port = 0, sda_pin = 0, sda_clk = 0, sda_af = 0;
-	int scl_output_type = 0, scl_speed = 0, scl_mode = 0, scl_pull = 0;
-	int sda_output_type = 0, sda_speed = 0, sda_mode = 0, sda_pull = 0;
-
-	if (device_get_prop_int(pdev, "i2c-base", &i2c_base) != MINI_OK ||
-	    device_get_prop_int(pdev, "i2c-clk", &i2c_clk) != MINI_OK ||
-	    device_get_prop_int(pdev, "scl-port", &scl_port) != MINI_OK ||
-	    device_get_prop_int(pdev, "scl-pin", &scl_pin) != MINI_OK ||
-	    device_get_prop_int(pdev, "scl-clk", &scl_clk) != MINI_OK ||
-	    device_get_prop_int(pdev, "scl-af", &scl_af) != MINI_OK ||
-	    device_get_prop_int(pdev, "sda-port", &sda_port) != MINI_OK ||
-	    device_get_prop_int(pdev, "sda-pin", &sda_pin) != MINI_OK ||
-	    device_get_prop_int(pdev, "sda-clk", &sda_clk) != MINI_OK ||
-	    device_get_prop_int(pdev, "sda-af", &sda_af) != MINI_OK)
-		return MINI_ERR_INVAL;
-
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "scl-output-type", &scl_output_type));
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "scl-speed", &scl_speed));
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "scl-mode", &scl_mode));
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "scl-pull", &scl_pull));
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "sda-output-type", &sda_output_type));
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "sda-speed", &sda_speed));
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "sda-mode", &sda_mode));
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "sda-pull", &sda_pull));
+	static const struct device_int_prop_desc i2c_props[] = {
+		{ "i2c-base", offsetof(struct hal_i2c_bus_config, i2c),
+		  sizeof(((struct hal_i2c_bus_config *)0)->i2c), 1U },
+		{ "i2c-clk", offsetof(struct hal_i2c_bus_config, i2c_clk_periph),
+		  sizeof(((struct hal_i2c_bus_config *)0)->i2c_clk_periph), 1U },
+		{ "scl-port", offsetof(struct hal_i2c_bus_config, scl.port),
+		  sizeof(((struct hal_i2c_bus_config *)0)->scl.port), 1U },
+		{ "scl-pin", offsetof(struct hal_i2c_bus_config, scl.pin),
+		  sizeof(((struct hal_i2c_bus_config *)0)->scl.pin), 1U },
+		{ "scl-clk", offsetof(struct hal_i2c_bus_config, scl.clk_bus),
+		  sizeof(((struct hal_i2c_bus_config *)0)->scl.clk_bus), 1U },
+		{ "scl-af", offsetof(struct hal_i2c_bus_config, scl.af),
+		  sizeof(((struct hal_i2c_bus_config *)0)->scl.af), 1U },
+		{ "sda-port", offsetof(struct hal_i2c_bus_config, sda.port),
+		  sizeof(((struct hal_i2c_bus_config *)0)->sda.port), 1U },
+		{ "sda-pin", offsetof(struct hal_i2c_bus_config, sda.pin),
+		  sizeof(((struct hal_i2c_bus_config *)0)->sda.pin), 1U },
+		{ "sda-clk", offsetof(struct hal_i2c_bus_config, sda.clk_bus),
+		  sizeof(((struct hal_i2c_bus_config *)0)->sda.clk_bus), 1U },
+		{ "sda-af", offsetof(struct hal_i2c_bus_config, sda.af),
+		  sizeof(((struct hal_i2c_bus_config *)0)->sda.af), 1U },
+		{ "scl-output-type", offsetof(struct hal_i2c_bus_config, scl.output_type),
+		  sizeof(((struct hal_i2c_bus_config *)0)->scl.output_type), 0U },
+		{ "scl-speed", offsetof(struct hal_i2c_bus_config, scl.speed),
+		  sizeof(((struct hal_i2c_bus_config *)0)->scl.speed), 0U },
+		{ "scl-mode", offsetof(struct hal_i2c_bus_config, scl.mode),
+		  sizeof(((struct hal_i2c_bus_config *)0)->scl.mode), 0U },
+		{ "scl-pull", offsetof(struct hal_i2c_bus_config, scl.pull),
+		  sizeof(((struct hal_i2c_bus_config *)0)->scl.pull), 0U },
+		{ "sda-output-type", offsetof(struct hal_i2c_bus_config, sda.output_type),
+		  sizeof(((struct hal_i2c_bus_config *)0)->sda.output_type), 0U },
+		{ "sda-speed", offsetof(struct hal_i2c_bus_config, sda.speed),
+		  sizeof(((struct hal_i2c_bus_config *)0)->sda.speed), 0U },
+		{ "sda-mode", offsetof(struct hal_i2c_bus_config, sda.mode),
+		  sizeof(((struct hal_i2c_bus_config *)0)->sda.mode), 0U },
+		{ "sda-pull", offsetof(struct hal_i2c_bus_config, sda.pull),
+		  sizeof(((struct hal_i2c_bus_config *)0)->sda.pull), 0U },
+		{ "irqn", offsetof(struct hal_i2c_bus_config, irqn),
+		  sizeof(((struct hal_i2c_bus_config *)0)->irqn), 0U },
+		{ "irq-priority", offsetof(struct hal_i2c_bus_config, irq_priority),
+		  sizeof(((struct hal_i2c_bus_config *)0)->irq_priority), 0U },
+		{ "it-enable", offsetof(struct hal_i2c_bus_config, it_enable),
+		  sizeof(((struct hal_i2c_bus_config *)0)->it_enable), 0U },
+		{ "i2c-mode", offsetof(struct hal_i2c_bus_config, mode),
+		  sizeof(((struct hal_i2c_bus_config *)0)->mode), 0U },
+		{ "irqn-err", offsetof(struct hal_i2c_bus_config, irqn_err),
+		  sizeof(((struct hal_i2c_bus_config *)0)->irqn_err), 0U },
+		{ "dma-tx-irqn", offsetof(struct hal_i2c_bus_config, dma_tx_irqn),
+		  sizeof(((struct hal_i2c_bus_config *)0)->dma_tx_irqn), 0U },
+		{ "dma-rx-irqn", offsetof(struct hal_i2c_bus_config, dma_rx_irqn),
+		  sizeof(((struct hal_i2c_bus_config *)0)->dma_rx_irqn), 0U },
+	};
 
 	mini_mem_set(cfg, 0, sizeof(*cfg));
-	{
-		int irqn = -1, irq_priority = 0, it_enable = 0, mode = 0;
-		int irqn_err = -1, dma_tx_irqn = -1, dma_rx_irqn = -1;
-		MINI_IGNORE_RESULT(device_get_prop_int(pdev, "irqn", &irqn));
-		MINI_IGNORE_RESULT(device_get_prop_int(pdev, "irq-priority", &irq_priority));
-		MINI_IGNORE_RESULT(device_get_prop_int(pdev, "it-enable", &it_enable));
-		MINI_IGNORE_RESULT(device_get_prop_int(pdev, "i2c-mode", &mode));
-		MINI_IGNORE_RESULT(device_get_prop_int(pdev, "irqn-err", &irqn_err));
-		MINI_IGNORE_RESULT(device_get_prop_int(pdev, "dma-tx-irqn", &dma_tx_irqn));
-		MINI_IGNORE_RESULT(device_get_prop_int(pdev, "dma-rx-irqn", &dma_rx_irqn));
-		cfg->irqn	  = (int32_t)irqn;
-		cfg->irq_priority = (uint32_t)irq_priority;
-		cfg->it_enable	  = (uint32_t)it_enable;
-		cfg->mode	  = (uint32_t)mode;
-		cfg->irqn_err	  = (int32_t)irqn_err;
-		cfg->dma_tx_irqn  = (int32_t)dma_tx_irqn;
-		cfg->dma_rx_irqn  = (int32_t)dma_rx_irqn;
-	}
+	cfg->irqn	 = -1;
+	cfg->irqn_err	 = -1;
+	cfg->dma_tx_irqn = -1;
+	cfg->dma_rx_irqn = -1;
 
-	cfg->i2c	    = (uintptr_t)i2c_base;
-	cfg->i2c_clk_periph = (uint32_t)i2c_clk;
-	cfg->bus_role	    = (uint32_t)bus_role;
-	cfg->scl	    = (struct hal_i2c_pin_cfg){
-		.port	     = (uintptr_t)scl_port,
-		.pin	     = (uint16_t)scl_pin,
-		.clk_bus     = (uint32_t)scl_clk,
-		.af	     = (uint32_t)scl_af,
-		.output_type = (uint32_t)scl_output_type,
-		.speed	     = (uint32_t)scl_speed,
-		.mode	     = (uint32_t)scl_mode,
-		.pull	     = (uint32_t)scl_pull,
-	};
-	cfg->sda = (struct hal_i2c_pin_cfg){
-		.port	     = (uintptr_t)sda_port,
-		.pin	     = (uint16_t)sda_pin,
-		.clk_bus     = (uint32_t)sda_clk,
-		.af	     = (uint32_t)sda_af,
-		.output_type = (uint32_t)sda_output_type,
-		.speed	     = (uint32_t)sda_speed,
-		.mode	     = (uint32_t)sda_mode,
-		.pull	     = (uint32_t)sda_pull,
-	};
+	if (device_read_int_props(pdev, i2c_props, sizeof(i2c_props) / sizeof(i2c_props[0]), cfg) !=
+	    MINI_OK)
+		return MINI_ERR_INVAL;
+
+	cfg->bus_role = (uint32_t)bus_role;
 
 	{
 		int max_transfer_sz = 0;
-		int dma_arr[14];
-		int result;
-
 		MINI_IGNORE_RESULT(
 			device_get_prop_int(pdev, "max-transfer-buffer", &max_transfer_sz));
 		cfg->max_transfer_sz = (size_t)(max_transfer_sz > 0 ? max_transfer_sz : 0);
-
-		result = device_get_prop_int_array(pdev, "dma-tx-cfg", dma_arr, 14);
-		if (result >= 6) {
-			cfg->dma_tx.dma_handle	    = (uintptr_t)dma_arr[0];
-			cfg->dma_tx.dma_stream	    = (uint32_t)dma_arr[1];
-			cfg->dma_tx.dma_channel	    = (uint32_t)dma_arr[2];
-			cfg->dma_tx.dma_priority    = (uint32_t)dma_arr[3];
-			cfg->dma_tx.dma_memory_size = (uint32_t)dma_arr[4];
-			cfg->dma_tx.dma_enable	    = (uint32_t)dma_arr[5];
-		}
-		result = device_get_prop_int_array(pdev, "dma-rx-cfg", dma_arr, 14);
-		if (result >= 6) {
-			cfg->dma_rx.dma_handle	    = (uintptr_t)dma_arr[0];
-			cfg->dma_rx.dma_stream	    = (uint32_t)dma_arr[1];
-			cfg->dma_rx.dma_channel	    = (uint32_t)dma_arr[2];
-			cfg->dma_rx.dma_priority    = (uint32_t)dma_arr[3];
-			cfg->dma_rx.dma_memory_size = (uint32_t)dma_arr[4];
-			cfg->dma_rx.dma_enable	    = (uint32_t)dma_arr[5];
-		}
 	}
+
+#if !defined(DTC_GEN_I2C_DMA_USED) || DTC_GEN_I2C_DMA_USED
+	i2c_parse_dma_cfg(pdev, "dma-tx-cfg", &cfg->dma_tx);
+	i2c_parse_dma_cfg(pdev, "dma-rx-cfg", &cfg->dma_rx);
+#endif
 
 	return MINI_OK;
 }
@@ -166,22 +158,16 @@ static mt_err_t vfs_i2c_priv_parse_dts(struct device *pdev, struct hal_i2c_bus_c
  */
 static mt_err_t vfs_i2c_priv_probe_impl(struct device *pdev, int bus_role)
 {
-	struct vfs_i2c_priv *priv;
+	struct vfs_i2c_priv	 *priv;
 	struct hal_i2c_bus_config cfg;
-	int		     pool_idx;
-	int		     ret;
+	int			  pool_idx;
+	int			  ret;
 
-	if (!pdev)
-		return MINI_ERR_INVAL;
-
-	MINI_IGNORE_RESULT(MINI_TREE_DEVICE_MAGIC_CREATE(i2c, pdev));
-
-	pool_idx = mini_slot_claim(&i2c_priv_pool_ctrl);
-	if (pool_idx < 0)
-		return MINI_ERR_NOMEM;
-
-	priv = &i2c_priv_pool[pool_idx];
-	mini_mem_set(priv, 0, sizeof(*priv));
+	priv = (struct vfs_i2c_priv *)device_pool_claim(pdev, MINI_TREE_DEVICE_MAGIC_OF(i2c),
+						       &i2c_priv_pool_ctrl, i2c_priv_pool,
+						       sizeof(i2c_priv_pool[0]), &pool_idx);
+	if (!priv)
+		return pdev ? MINI_ERR_NOMEM : MINI_ERR_INVAL;
 	priv->pool_idx = pool_idx;
 
 	ret = vfs_i2c_priv_parse_dts(pdev, &cfg, bus_role);
@@ -713,12 +699,10 @@ MINI_WEAK mt_err_t i2c_vfs_probe(struct device *pdev)
 		return MINI_ERR_INVAL;
 	}
 
-	pool_idx = mini_slot_claim(&client_pool_ctrl);
-	if (pool_idx < 0)
+	priv = (struct i2c_vfs_client *)device_pool_claim(pdev, NULL, &client_pool_ctrl, client_pool,
+							   sizeof(client_pool[0]), &pool_idx);
+	if (!priv)
 		return MINI_ERR_NOMEM;
-
-	priv = &client_pool[pool_idx];
-	mini_mem_set(priv, 0, sizeof(*priv));
 	priv->pool_idx	= pool_idx;
 	priv->role	= role;
 	priv->xfer_mode = I2C_XFER_AUTO;
@@ -758,34 +742,26 @@ err_pool:
  * @param[in] pdev 设备对象指针
  * @return 成功返回 MINI_OK, 失败返回负数错误码
  */
+static mt_err_t i2c_vfs_deinit_cb(struct device *pdev, void *ctx)
+{
+	struct i2c_vfs_client *priv = (struct i2c_vfs_client *)ctx;
+	(void)pdev;
+
+	i2c_bus_client_unregister(priv->bus_cli);
+	return MINI_OK;
+}
+
 MINI_WEAK mt_err_t i2c_vfs_remove(struct device *pdev)
 {
 	struct i2c_vfs_client *priv;
-	struct dev_lifecycle  *lc;
-	int		       pool_idx;
 
 	if (!pdev || !pdev->ops)
 		return MINI_ERR_INVAL;
 
 	priv = container_of(pdev->ops, struct i2c_vfs_client, ops);
-	lc   = device_lc(pdev);
-	if (IS_ERR(lc))
-		return PTR_ERR(lc);
-
-	pool_idx = priv->pool_idx;
-	dev_lc_remove_start(lc);
-	device_ops_unregister(pdev);
-
-	if (dev_lc_remove_drain(lc, MINI_WAIT_FOREVER) != MINI_OK) {
-		dev_lc_remove_finish(lc);
-		return MINI_ERR_IO;
-	}
-
-	i2c_bus_client_unregister(priv->bus_cli);
-	mini_mem_set(priv, 0, sizeof(*priv));
-	MINI_IGNORE_RESULT(mini_slot_release(&client_pool_ctrl, pool_idx));
-	dev_lc_remove_finish(lc);
-	return MINI_OK;
+	return device_pool_remove(pdev, &client_pool_ctrl, client_pool,
+				  sizeof(struct i2c_vfs_client), priv->pool_idx,
+				  i2c_vfs_deinit_cb);
 }
 
 DRIVER_REGISTER_WEAK(i2c_host_master, "mt-i2c-master", vfs_i2c_priv_probe_master,

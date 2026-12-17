@@ -230,16 +230,12 @@ static mt_err_t relay_probe(struct device *pdev)
 {
 	struct relay_device *dev;
 	int		     pool_idx, ret;
-	if (!pdev)
-		return MINI_ERR_INVAL;
 
-	MINI_IGNORE_RESULT(MINI_TREE_DEVICE_MAGIC_CREATE(relay, pdev));
-
-	pool_idx = mini_slot_claim(&relay_pool_ctrl);
-	if (pool_idx < 0)
-		return MINI_ERR_NOMEM;
-	dev = &relay_pool[pool_idx];
-	mini_mem_set(dev, 0, sizeof(*dev));
+	dev = (struct relay_device *)device_pool_claim(pdev, MINI_TREE_DEVICE_MAGIC_OF(relay),
+						       &relay_pool_ctrl, relay_pool,
+						       sizeof(relay_pool[0]), &pool_idx);
+	if (!dev)
+		return pdev ? MINI_ERR_NOMEM : MINI_ERR_INVAL;
 	dev->gdev = device_get_phandle_dev(pdev, "ctl-gpio");
 	if (IS_ERR(dev->gdev)) {
 		ret = (int)PTR_ERR(dev->gdev);
@@ -264,31 +260,24 @@ err:
 /**
  * @brief remove：排空在途 io、释放硬件并归还池项
  */
+static mt_err_t relay_remove_deinit(struct device *pdev, void *priv)
+{
+	struct relay_device *d = (struct relay_device *)priv;
+	(void)pdev;
+	relay_hw_destroy(d);
+	return MINI_OK;
+}
+
 static mt_err_t relay_remove(struct device *pdev)
 {
-	struct relay_device  *dev;
-	struct dev_lifecycle *lc;
-	int		      idx;
+	struct relay_device *dev;
 	if (!pdev)
 		return MINI_ERR_INVAL;
 	dev = relay_get_drvdata(pdev);
 	if (IS_ERR(dev))
 		return PTR_ERR(dev);
-	lc = device_lc(pdev);
-	if (IS_ERR(lc))
-		return PTR_ERR(lc);
-	idx = (int)(dev - relay_pool);
-	dev_lc_remove_start(lc);
-	device_ops_unregister(pdev);
-	if (dev_lc_remove_drain(lc, MINI_WAIT_FOREVER) != MINI_OK) {
-		dev_lc_remove_finish(lc);
-		return MINI_ERR_IO;
-	}
-	relay_hw_destroy(dev);
-	mini_mem_set(dev, 0, sizeof(*dev));
-	MINI_IGNORE_RESULT(mini_slot_release(&relay_pool_ctrl, idx));
-	dev_lc_remove_finish(lc);
-	return MINI_OK;
+	return device_pool_remove(pdev, &relay_pool_ctrl, relay_pool, sizeof(*dev),
+				  (int)(dev - relay_pool), relay_remove_deinit);
 }
 
 DRIVER_REGISTER(relay, "mt-relay", relay_probe, relay_remove)

@@ -371,16 +371,11 @@ static mt_err_t sh1106_probe(struct device *pdev)
 {
 	struct sh1106_device *dev;
 	int		      pool_idx, ret;
-	if (!pdev)
-		return MINI_ERR_INVAL;
-
-	MINI_IGNORE_RESULT(MINI_TREE_DEVICE_MAGIC_CREATE(sh1106, pdev));
-
-	pool_idx = mini_slot_claim(&sh1106_pool_ctrl);
-	if (pool_idx < 0)
-		return MINI_ERR_NOMEM;
-	dev = &sh1106_pool[pool_idx];
-	mini_mem_set(dev, 0, sizeof(*dev));
+	dev = device_pool_claim(pdev, MINI_TREE_DEVICE_MAGIC_OF(sh1106),
+	                        &sh1106_pool_ctrl, sh1106_pool,
+	                        sizeof(sh1106_pool[0]), &pool_idx);
+	if (!dev)
+		return pdev ? MINI_ERR_NOMEM : MINI_ERR_INVAL;
 	dev->i2c_dev = device_get_parent(pdev);
 	if (!dev->i2c_dev) {
 		ret = MINI_ERR_NODEV;
@@ -405,31 +400,24 @@ err:
 /**
  * @brief remove：排空在途 io、释放硬件并归还池项
  */
+static mt_err_t sh1106_remove_deinit(struct device *pdev, void *priv)
+{
+	struct sh1106_device *d = (struct sh1106_device *)priv;
+	(void)pdev;
+	sh1106_hw_destroy(d);
+	return MINI_OK;
+}
+
 static mt_err_t sh1106_remove(struct device *pdev)
 {
 	struct sh1106_device *dev;
-	struct dev_lifecycle *lc;
-	int		      idx;
 	if (!pdev)
 		return MINI_ERR_INVAL;
 	dev = sh1106_get_drvdata(pdev);
 	if (IS_ERR(dev))
 		return PTR_ERR(dev);
-	lc = device_lc(pdev);
-	if (IS_ERR(lc))
-		return PTR_ERR(lc);
-	idx = (int)(dev - sh1106_pool);
-	dev_lc_remove_start(lc);
-	device_ops_unregister(pdev);
-	if (dev_lc_remove_drain(lc, MINI_WAIT_FOREVER) != MINI_OK) {
-		dev_lc_remove_finish(lc);
-		return MINI_ERR_IO;
-	}
-	sh1106_hw_destroy(dev);
-	mini_mem_set(dev, 0, sizeof(*dev));
-	MINI_IGNORE_RESULT(mini_slot_release(&sh1106_pool_ctrl, idx));
-	dev_lc_remove_finish(lc);
-	return MINI_OK;
+	return device_pool_remove(pdev, &sh1106_pool_ctrl, sh1106_pool, sizeof(*dev),
+				  (int)(dev - sh1106_pool), sh1106_remove_deinit);
 }
 
 DRIVER_REGISTER(sh1106, "mt-sh1106", sh1106_probe, sh1106_remove)

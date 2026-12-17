@@ -247,16 +247,11 @@ static mt_err_t drv8833_probe(struct device *pdev)
 {
 	struct drv8833_device *dev;
 	int		       pool_idx, ret;
-	if (!pdev)
-		return MINI_ERR_INVAL;
-
-	MINI_IGNORE_RESULT(MINI_TREE_DEVICE_MAGIC_CREATE(drv8833, pdev));
-
-	pool_idx = mini_slot_claim(&drv8833_pool_ctrl);
-	if (pool_idx < 0)
-		return MINI_ERR_NOMEM;
-	dev = &drv8833_pool[pool_idx];
-	mini_mem_set(dev, 0, sizeof(*dev));
+	dev = device_pool_claim(pdev, MINI_TREE_DEVICE_MAGIC_OF(drv8833),
+	                        &drv8833_pool_ctrl, drv8833_pool,
+	                        sizeof(drv8833_pool[0]), &pool_idx);
+	if (!dev)
+		return pdev ? MINI_ERR_NOMEM : MINI_ERR_INVAL;
 	dev->ain1_dev = device_get_phandle_dev(pdev, "ain1-gpio");
 	dev->ain2_dev = device_get_phandle_dev(pdev, "ain2-gpio");
 	dev->bin1_dev = device_get_phandle_dev(pdev, "bin1-gpio");
@@ -285,31 +280,24 @@ err:
 /**
  * @brief remove：排空在途 io、释放硬件并归还池项
  */
+static mt_err_t drv8833_remove_deinit(struct device *pdev, void *priv)
+{
+	struct drv8833_device *d = (struct drv8833_device *)priv;
+	(void)pdev;
+	drv8833_hw_destroy(d);
+	return MINI_OK;
+}
+
 static mt_err_t drv8833_remove(struct device *pdev)
 {
 	struct drv8833_device *dev;
-	struct dev_lifecycle  *lc;
-	int		       idx;
 	if (!pdev)
 		return MINI_ERR_INVAL;
 	dev = drv8833_get_drvdata(pdev);
 	if (IS_ERR(dev))
 		return PTR_ERR(dev);
-	lc = device_lc(pdev);
-	if (IS_ERR(lc))
-		return PTR_ERR(lc);
-	idx = (int)(dev - drv8833_pool);
-	dev_lc_remove_start(lc);
-	device_ops_unregister(pdev);
-	if (dev_lc_remove_drain(lc, MINI_WAIT_FOREVER) != MINI_OK) {
-		dev_lc_remove_finish(lc);
-		return MINI_ERR_IO;
-	}
-	drv8833_hw_destroy(dev);
-	mini_mem_set(dev, 0, sizeof(*dev));
-	MINI_IGNORE_RESULT(mini_slot_release(&drv8833_pool_ctrl, idx));
-	dev_lc_remove_finish(lc);
-	return MINI_OK;
+	return device_pool_remove(pdev, &drv8833_pool_ctrl, drv8833_pool, sizeof(*dev),
+				  (int)(dev - drv8833_pool), drv8833_remove_deinit);
 }
 
 DRIVER_REGISTER(drv8833, "mt-drv8833", drv8833_probe, drv8833_remove)

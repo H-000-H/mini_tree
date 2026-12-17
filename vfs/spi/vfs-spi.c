@@ -52,96 +52,110 @@ mini_pre_execution(MINI_PRE_EXEC_PRIO_RES_POOL) static void vfs_spi_priv_pool_in
  * @param[in] bus_role 总线角色 (MASTER/SLAVE)
  * @return 成功返回 MINI_OK, 失败返回负数错误码
  */
+#if !defined(DTC_GEN_SPI_DMA_USED) || DTC_GEN_SPI_DMA_USED
+static void spi_parse_dma_cfg(struct device *pdev, const char *key, struct hal_spi_dma_config *dma)
+{
+	int dma_arr[14];
+	int result = device_get_prop_int_array(pdev, key, dma_arr, 14);
+	if (result < 6)
+		return;
+	dma->dma_handle	     = (uintptr_t)dma_arr[0];
+	dma->dma_stream	     = (uint32_t)dma_arr[1];
+	dma->dma_channel     = (uint32_t)dma_arr[2];
+	dma->dma_priority    = (uint32_t)dma_arr[3];
+	dma->dma_memory_size = (uint32_t)dma_arr[4];
+	dma->dma_enable	     = (uint32_t)dma_arr[5];
+	if (result >= 14) {
+		dma->dma_mode		  = (uint32_t)dma_arr[6];
+		dma->dma_periph_inc	  = (uint32_t)dma_arr[7];
+		dma->dma_mem_inc	  = (uint32_t)dma_arr[8];
+		dma->dma_periph_data_size = (uint32_t)dma_arr[9];
+		dma->dma_fifo_mode	  = (uint32_t)dma_arr[10];
+		dma->dma_fifo_threshold	  = (uint32_t)dma_arr[11];
+		dma->dma_mem_burst	  = (uint32_t)dma_arr[12];
+		dma->dma_periph_burst	  = (uint32_t)dma_arr[13];
+	}
+}
+#endif
+
 static mt_err_t vfs_spi_priv_parse_dts(struct device *pdev, struct hal_spi_bus_config *cfg,
 				       int bus_role)
 {
-	int spi_base = 0, spi_clk = 0;
-	int mosi_port = 0, mosi_pin = 0, mosi_clk = 0, mosi_af = 0;
-	int miso_port = 0, miso_pin = 0, miso_clk = 0, miso_af = 0;
-	int mosi_output_type = 0, mosi_speed = 0, mosi_mode = 0, mosi_pull = 0;
-	int miso_output_type = 0, miso_speed = 0, miso_mode = 0, miso_pull = 0;
-	int sclk_port = 0, sclk_pin = 0, sclk_clk = 0, sclk_af = 0;
-	int sclk_output_type = 0, sclk_speed = 0, sclk_mode = 0, sclk_pull = 0;
+	static const struct device_int_prop_desc spi_props[] = {
+		{ "spi-base", offsetof(struct hal_spi_bus_config, spi),
+		  sizeof(((struct hal_spi_bus_config *)0)->spi), 1U },
+		{ "spi-clk", offsetof(struct hal_spi_bus_config, spi_clk_periph),
+		  sizeof(((struct hal_spi_bus_config *)0)->spi_clk_periph), 1U },
+		{ "mosi-port", offsetof(struct hal_spi_bus_config, mosi.port),
+		  sizeof(((struct hal_spi_bus_config *)0)->mosi.port), 1U },
+		{ "mosi-pin", offsetof(struct hal_spi_bus_config, mosi.pin),
+		  sizeof(((struct hal_spi_bus_config *)0)->mosi.pin), 1U },
+		{ "mosi-clk", offsetof(struct hal_spi_bus_config, mosi.clk_bus),
+		  sizeof(((struct hal_spi_bus_config *)0)->mosi.clk_bus), 1U },
+		{ "mosi-af", offsetof(struct hal_spi_bus_config, mosi.af),
+		  sizeof(((struct hal_spi_bus_config *)0)->mosi.af), 1U },
+		{ "miso-port", offsetof(struct hal_spi_bus_config, miso.port),
+		  sizeof(((struct hal_spi_bus_config *)0)->miso.port), 1U },
+		{ "miso-pin", offsetof(struct hal_spi_bus_config, miso.pin),
+		  sizeof(((struct hal_spi_bus_config *)0)->miso.pin), 1U },
+		{ "miso-clk", offsetof(struct hal_spi_bus_config, miso.clk_bus),
+		  sizeof(((struct hal_spi_bus_config *)0)->miso.clk_bus), 1U },
+		{ "miso-af", offsetof(struct hal_spi_bus_config, miso.af),
+		  sizeof(((struct hal_spi_bus_config *)0)->miso.af), 1U },
+		{ "sclk-port", offsetof(struct hal_spi_bus_config, sclk.port),
+		  sizeof(((struct hal_spi_bus_config *)0)->sclk.port), 1U },
+		{ "sclk-pin", offsetof(struct hal_spi_bus_config, sclk.pin),
+		  sizeof(((struct hal_spi_bus_config *)0)->sclk.pin), 1U },
+		{ "sclk-clk", offsetof(struct hal_spi_bus_config, sclk.clk_bus),
+		  sizeof(((struct hal_spi_bus_config *)0)->sclk.clk_bus), 1U },
+		{ "sclk-af", offsetof(struct hal_spi_bus_config, sclk.af),
+		  sizeof(((struct hal_spi_bus_config *)0)->sclk.af), 1U },
+		{ "mosi-output-type", offsetof(struct hal_spi_bus_config, mosi.output_type),
+		  sizeof(((struct hal_spi_bus_config *)0)->mosi.output_type), 0U },
+		{ "mosi-speed", offsetof(struct hal_spi_bus_config, mosi.speed),
+		  sizeof(((struct hal_spi_bus_config *)0)->mosi.speed), 0U },
+		{ "mosi-mode", offsetof(struct hal_spi_bus_config, mosi.mode),
+		  sizeof(((struct hal_spi_bus_config *)0)->mosi.mode), 0U },
+		{ "mosi-pull", offsetof(struct hal_spi_bus_config, mosi.pull),
+		  sizeof(((struct hal_spi_bus_config *)0)->mosi.pull), 0U },
+		{ "miso-output-type", offsetof(struct hal_spi_bus_config, miso.output_type),
+		  sizeof(((struct hal_spi_bus_config *)0)->miso.output_type), 0U },
+		{ "miso-speed", offsetof(struct hal_spi_bus_config, miso.speed),
+		  sizeof(((struct hal_spi_bus_config *)0)->miso.speed), 0U },
+		{ "miso-mode", offsetof(struct hal_spi_bus_config, miso.mode),
+		  sizeof(((struct hal_spi_bus_config *)0)->miso.mode), 0U },
+		{ "miso-pull", offsetof(struct hal_spi_bus_config, miso.pull),
+		  sizeof(((struct hal_spi_bus_config *)0)->miso.pull), 0U },
+		{ "sclk-output-type", offsetof(struct hal_spi_bus_config, sclk.output_type),
+		  sizeof(((struct hal_spi_bus_config *)0)->sclk.output_type), 0U },
+		{ "sclk-speed", offsetof(struct hal_spi_bus_config, sclk.speed),
+		  sizeof(((struct hal_spi_bus_config *)0)->sclk.speed), 0U },
+		{ "sclk-mode", offsetof(struct hal_spi_bus_config, sclk.mode),
+		  sizeof(((struct hal_spi_bus_config *)0)->sclk.mode), 0U },
+		{ "sclk-pull", offsetof(struct hal_spi_bus_config, sclk.pull),
+		  sizeof(((struct hal_spi_bus_config *)0)->sclk.pull), 0U },
+		{ "irqn", offsetof(struct hal_spi_bus_config, irqn),
+		  sizeof(((struct hal_spi_bus_config *)0)->irqn), 0U },
+		{ "irq-priority", offsetof(struct hal_spi_bus_config, irq_priority),
+		  sizeof(((struct hal_spi_bus_config *)0)->irq_priority), 0U },
+		{ "it-enable", offsetof(struct hal_spi_bus_config, it_enable),
+		  sizeof(((struct hal_spi_bus_config *)0)->it_enable), 0U },
+		{ "dma-tx-irqn", offsetof(struct hal_spi_bus_config, dma_tx_irqn),
+		  sizeof(((struct hal_spi_bus_config *)0)->dma_tx_irqn), 0U },
+		{ "dma-rx-irqn", offsetof(struct hal_spi_bus_config, dma_rx_irqn),
+		  sizeof(((struct hal_spi_bus_config *)0)->dma_rx_irqn), 0U },
+	};
 
-	if (device_get_prop_int(pdev, "spi-base", &spi_base) != MINI_OK ||
-	    device_get_prop_int(pdev, "spi-clk", &spi_clk) != MINI_OK ||
-	    device_get_prop_int(pdev, "mosi-port", &mosi_port) != MINI_OK ||
-	    device_get_prop_int(pdev, "mosi-pin", &mosi_pin) != MINI_OK ||
-	    device_get_prop_int(pdev, "mosi-clk", &mosi_clk) != MINI_OK ||
-	    device_get_prop_int(pdev, "mosi-af", &mosi_af) != MINI_OK ||
-	    device_get_prop_int(pdev, "miso-port", &miso_port) != MINI_OK ||
-	    device_get_prop_int(pdev, "miso-pin", &miso_pin) != MINI_OK ||
-	    device_get_prop_int(pdev, "miso-clk", &miso_clk) != MINI_OK ||
-	    device_get_prop_int(pdev, "miso-af", &miso_af) != MINI_OK ||
-	    device_get_prop_int(pdev, "sclk-port", &sclk_port) != MINI_OK ||
-	    device_get_prop_int(pdev, "sclk-pin", &sclk_pin) != MINI_OK ||
-	    device_get_prop_int(pdev, "sclk-clk", &sclk_clk) != MINI_OK ||
-	    device_get_prop_int(pdev, "sclk-af", &sclk_af) != MINI_OK) {
+	mini_mem_set(cfg, 0, sizeof(*cfg));
+	cfg->irqn	 = -1;
+	cfg->dma_tx_irqn = -1;
+	cfg->dma_rx_irqn = -1;
+
+	if (device_read_int_props(pdev, spi_props, sizeof(spi_props) / sizeof(spi_props[0]), cfg) !=
+	    MINI_OK)
 		return MINI_ERR_INVAL;
-	}
-	/** pin_cfg 扩展字段: DTS 未定义时 LL_GPIO_Init 取 0 */
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "mosi-output-type", &mosi_output_type));
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "mosi-speed", &mosi_speed));
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "mosi-mode", &mosi_mode));
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "mosi-pull", &mosi_pull));
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "miso-output-type", &miso_output_type));
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "miso-speed", &miso_speed));
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "miso-mode", &miso_mode));
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "miso-pull", &miso_pull));
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "sclk-output-type", &sclk_output_type));
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "sclk-speed", &sclk_speed));
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "sclk-mode", &sclk_mode));
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "sclk-pull", &sclk_pull));
 
-	{
-		int irqn = -1, irq_priority = 0, it_enable = 0;
-		int dma_tx_irqn = -1, dma_rx_irqn = -1;
-		MINI_IGNORE_RESULT(device_get_prop_int(pdev, "irqn", &irqn));
-		MINI_IGNORE_RESULT(device_get_prop_int(pdev, "irq-priority", &irq_priority));
-		MINI_IGNORE_RESULT(device_get_prop_int(pdev, "it-enable", &it_enable));
-		MINI_IGNORE_RESULT(device_get_prop_int(pdev, "dma-tx-irqn", &dma_tx_irqn));
-		MINI_IGNORE_RESULT(device_get_prop_int(pdev, "dma-rx-irqn", &dma_rx_irqn));
-		mini_mem_set(cfg, 0, sizeof(*cfg));
-		cfg->irqn	  = (int32_t)irqn;
-		cfg->irq_priority = (uint32_t)irq_priority;
-		cfg->it_enable	  = (uint32_t)it_enable;
-		cfg->dma_tx_irqn  = (int32_t)dma_tx_irqn;
-		cfg->dma_rx_irqn  = (int32_t)dma_rx_irqn;
-	}
-	cfg->spi	    = (uintptr_t)spi_base;
-	cfg->spi_clk_periph = (uint32_t)spi_clk;
-	cfg->mosi	    = (struct hal_spi_pin_cfg){
-		.port	     = (uintptr_t)mosi_port,
-		.pin	     = (uint16_t)mosi_pin,
-		.clk_bus     = (uint32_t)mosi_clk,
-		.af	     = (uint32_t)mosi_af,
-		.output_type = (uint32_t)mosi_output_type,
-		.speed	     = (uint32_t)mosi_speed,
-		.mode	     = (uint32_t)mosi_mode,
-		.pull	     = (uint32_t)mosi_pull,
-	};
-	cfg->miso = (struct hal_spi_pin_cfg){
-		.port	     = (uintptr_t)miso_port,
-		.pin	     = (uint16_t)miso_pin,
-		.clk_bus     = (uint32_t)miso_clk,
-		.af	     = (uint32_t)miso_af,
-		.output_type = (uint32_t)miso_output_type,
-		.speed	     = (uint32_t)miso_speed,
-		.mode	     = (uint32_t)miso_mode,
-		.pull	     = (uint32_t)miso_pull,
-	};
-	cfg->sclk = (struct hal_spi_pin_cfg){
-		.port	     = (uintptr_t)sclk_port,
-		.pin	     = (uint16_t)sclk_pin,
-		.clk_bus     = (uint32_t)sclk_clk,
-		.af	     = (uint32_t)sclk_af,
-		.output_type = (uint32_t)sclk_output_type,
-		.speed	     = (uint32_t)sclk_speed,
-		.mode	     = (uint32_t)sclk_mode,
-		.pull	     = (uint32_t)sclk_pull,
-	};
-	cfg->max_transfer_sz = 0;
-	cfg->bus_role	     = bus_role;
+	cfg->bus_role = bus_role;
 
 	{
 		int max_transfer_sz = 0;
@@ -152,53 +166,10 @@ static mt_err_t vfs_spi_priv_parse_dts(struct device *pdev, struct hal_spi_bus_c
 		cfg->max_transfer_sz = (size_t)(max_transfer_sz > 0 ? max_transfer_sz : 0);
 	}
 
-	/** DMA 短元组 (≥6): <handle stream channel priority memory_size enable>
-	 *  长元组 (≥14): 其后接 mode/inc/... (缺省由 HAL 补默认) */
-	{
-		int dma_arr[14];
-		int result;
-
-		result = device_get_prop_int_array(pdev, "dma-tx-cfg", dma_arr, 14);
-		if (result >= 6) {
-			cfg->dma_tx.dma_handle	    = (uintptr_t)dma_arr[0];
-			cfg->dma_tx.dma_stream	    = (uint32_t)dma_arr[1];
-			cfg->dma_tx.dma_channel	    = (uint32_t)dma_arr[2];
-			cfg->dma_tx.dma_priority    = (uint32_t)dma_arr[3];
-			cfg->dma_tx.dma_memory_size = (uint32_t)dma_arr[4];
-			cfg->dma_tx.dma_enable	    = (uint32_t)dma_arr[5];
-			if (result >= 14) {
-				cfg->dma_tx.dma_mode		 = (uint32_t)dma_arr[6];
-				cfg->dma_tx.dma_periph_inc	 = (uint32_t)dma_arr[7];
-				cfg->dma_tx.dma_mem_inc		 = (uint32_t)dma_arr[8];
-				cfg->dma_tx.dma_periph_data_size = (uint32_t)dma_arr[9];
-				cfg->dma_tx.dma_fifo_mode	 = (uint32_t)dma_arr[10];
-				cfg->dma_tx.dma_fifo_threshold	 = (uint32_t)dma_arr[11];
-				cfg->dma_tx.dma_mem_burst	 = (uint32_t)dma_arr[12];
-				cfg->dma_tx.dma_periph_burst	 = (uint32_t)dma_arr[13];
-			}
-		}
-		result = device_get_prop_int_array(pdev, "dma-rx-cfg", dma_arr, 14);
-		if (result >= 6) {
-			cfg->dma_rx.dma_handle	    = (uintptr_t)dma_arr[0];
-			cfg->dma_rx.dma_stream	    = (uint32_t)dma_arr[1];
-			cfg->dma_rx.dma_channel	    = (uint32_t)dma_arr[2];
-			cfg->dma_rx.dma_priority    = (uint32_t)dma_arr[3];
-			cfg->dma_rx.dma_memory_size = (uint32_t)dma_arr[4];
-			cfg->dma_rx.dma_enable	    = (uint32_t)dma_arr[5];
-			if (result >= 14) {
-				cfg->dma_rx.dma_mode		 = (uint32_t)dma_arr[6];
-				cfg->dma_rx.dma_periph_inc	 = (uint32_t)dma_arr[7];
-				cfg->dma_rx.dma_mem_inc		 = (uint32_t)dma_arr[8];
-				cfg->dma_rx.dma_periph_data_size = (uint32_t)dma_arr[9];
-				cfg->dma_rx.dma_fifo_mode	 = (uint32_t)dma_arr[10];
-				cfg->dma_rx.dma_fifo_threshold	 = (uint32_t)dma_arr[11];
-				cfg->dma_rx.dma_mem_burst	 = (uint32_t)dma_arr[12];
-				cfg->dma_rx.dma_periph_burst	 = (uint32_t)dma_arr[13];
-			}
-		}
-	}
-
-	/* ceiling 由 spi_bus 层 clamp (HAL 静态缓冲区上限) */
+#if !defined(DTC_GEN_SPI_DMA_USED) || DTC_GEN_SPI_DMA_USED
+	spi_parse_dma_cfg(pdev, "dma-tx-cfg", &cfg->dma_tx);
+	spi_parse_dma_cfg(pdev, "dma-rx-cfg", &cfg->dma_rx);
+#endif
 
 	return MINI_OK;
 }
@@ -211,22 +182,16 @@ static mt_err_t vfs_spi_priv_parse_dts(struct device *pdev, struct hal_spi_bus_c
  */
 static mt_err_t vfs_spi_priv_probe_impl(struct device *pdev, int bus_role)
 {
-	struct vfs_spi_priv *priv;
+	struct vfs_spi_priv	 *priv;
 	struct hal_spi_bus_config cfg;
-	int		     pool_idx;
-	int		     ret;
+	int			  pool_idx;
+	int			  ret;
 
-	if (!pdev)
-		return MINI_ERR_INVAL;
-
-	MINI_IGNORE_RESULT(MINI_TREE_DEVICE_MAGIC_CREATE(spi, pdev));
-
-	pool_idx = mini_slot_claim(&spi_priv_pool_ctrl);
-	if (pool_idx < 0)
-		return MINI_ERR_NOMEM;
-
-	priv = &spi_priv_pool[pool_idx];
-	mini_mem_set(priv, 0, sizeof(*priv));
+	priv = (struct vfs_spi_priv *)device_pool_claim(pdev, MINI_TREE_DEVICE_MAGIC_OF(spi),
+						       &spi_priv_pool_ctrl, spi_priv_pool,
+						       sizeof(spi_priv_pool[0]), &pool_idx);
+	if (!priv)
+		return pdev ? MINI_ERR_NOMEM : MINI_ERR_INVAL;
 	priv->pool_idx = pool_idx;
 
 	ret = vfs_spi_priv_parse_dts(pdev, &cfg, bus_role);
@@ -846,12 +811,10 @@ MINI_WEAK mt_err_t spi_vfs_probe(struct device *pdev)
 		return MINI_ERR_INVAL;
 	}
 
-	pool_idx = mini_slot_claim(&client_pool_ctrl);
-	if (pool_idx < 0)
+	priv = (struct spi_vfs_client *)device_pool_claim(pdev, NULL, &client_pool_ctrl, client_pool,
+							   sizeof(client_pool[0]), &pool_idx);
+	if (!priv)
 		return MINI_ERR_NOMEM;
-
-	priv = &client_pool[pool_idx];
-	mini_mem_set(priv, 0, sizeof(*priv));
 	priv->pool_idx	= pool_idx;
 	priv->role	= role;
 	priv->xfer_mode = SPI_XFER_AUTO; /* write/read 默认隐式 */
@@ -895,36 +858,26 @@ err_pool:
  * @param[in] pdev 设备对象指针
  * @return 成功返回 MINI_OK, 失败返回负数错误码
  */
+static mt_err_t spi_vfs_deinit_cb(struct device *pdev, void *ctx)
+{
+	struct spi_vfs_client *priv = (struct spi_vfs_client *)ctx;
+	(void)pdev;
+
+	spi_bus_client_unregister(priv->bus_cli);
+	return MINI_OK;
+}
+
 MINI_WEAK mt_err_t spi_vfs_remove(struct device *pdev)
 {
 	struct spi_vfs_client *priv;
-	struct dev_lifecycle  *lc;
-	int		       pool_idx;
 
 	if (!pdev || !pdev->ops)
 		return MINI_ERR_INVAL;
 
 	priv = container_of(pdev->ops, struct spi_vfs_client, ops);
-	lc   = device_lc(pdev);
-	if (IS_ERR(lc))
-		return PTR_ERR(lc);
-
-	pool_idx = priv->pool_idx;
-
-	dev_lc_remove_start(lc);
-	device_ops_unregister(pdev);
-
-	if (dev_lc_remove_drain(lc, MINI_WAIT_FOREVER) != MINI_OK) {
-		dev_lc_remove_finish(lc);
-		return MINI_ERR_IO;
-	}
-
-	spi_bus_client_unregister(priv->bus_cli);
-	mini_mem_set(priv, 0, sizeof(*priv));
-	MINI_IGNORE_RESULT(mini_slot_release(&client_pool_ctrl, pool_idx));
-
-	dev_lc_remove_finish(lc);
-	return MINI_OK;
+	return device_pool_remove(pdev, &client_pool_ctrl, client_pool,
+				  sizeof(struct spi_vfs_client), priv->pool_idx,
+				  spi_vfs_deinit_cb);
 }
 /* -------------------------------------------------------------------------- */
 /*Driver Registration*/

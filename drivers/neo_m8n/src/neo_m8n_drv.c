@@ -247,16 +247,11 @@ static mt_err_t neo_m8n_probe(struct device *pdev)
 {
 	struct neo_m8n_device *dev;
 	int		       pool_idx, ret;
-	if (!pdev)
-		return MINI_ERR_INVAL;
-
-	MINI_IGNORE_RESULT(MINI_TREE_DEVICE_MAGIC_CREATE(neo_m8n, pdev));
-
-	pool_idx = mini_slot_claim(&neo_m8n_pool_ctrl);
-	if (pool_idx < 0)
-		return MINI_ERR_NOMEM;
-	dev = &neo_m8n_pool[pool_idx];
-	mini_mem_set(dev, 0, sizeof(*dev));
+	dev = device_pool_claim(pdev, MINI_TREE_DEVICE_MAGIC_OF(neo_m8n),
+	                        &neo_m8n_pool_ctrl, neo_m8n_pool,
+	                        sizeof(neo_m8n_pool[0]), &pool_idx);
+	if (!dev)
+		return pdev ? MINI_ERR_NOMEM : MINI_ERR_INVAL;
 	dev->uart_dev = device_get_parent(pdev);
 	if (!dev->uart_dev) {
 		ret = MINI_ERR_NODEV;
@@ -281,31 +276,24 @@ err:
 /**
  * @brief remove：排空在途 io、释放硬件并归还池项
  */
+static mt_err_t neo_m8n_remove_deinit(struct device *pdev, void *priv)
+{
+	struct neo_m8n_device *d = (struct neo_m8n_device *)priv;
+	(void)pdev;
+	neo_m8n_hw_destroy(d);
+	return MINI_OK;
+}
+
 static mt_err_t neo_m8n_remove(struct device *pdev)
 {
 	struct neo_m8n_device *dev;
-	struct dev_lifecycle  *lc;
-	int		       idx;
 	if (!pdev)
 		return MINI_ERR_INVAL;
 	dev = neo_m8n_get_drvdata(pdev);
 	if (IS_ERR(dev))
 		return PTR_ERR(dev);
-	lc = device_lc(pdev);
-	if (IS_ERR(lc))
-		return PTR_ERR(lc);
-	idx = (int)(dev - neo_m8n_pool);
-	dev_lc_remove_start(lc);
-	device_ops_unregister(pdev);
-	if (dev_lc_remove_drain(lc, MINI_WAIT_FOREVER) != MINI_OK) {
-		dev_lc_remove_finish(lc);
-		return MINI_ERR_IO;
-	}
-	neo_m8n_hw_destroy(dev);
-	mini_mem_set(dev, 0, sizeof(*dev));
-	MINI_IGNORE_RESULT(mini_slot_release(&neo_m8n_pool_ctrl, idx));
-	dev_lc_remove_finish(lc);
-	return MINI_OK;
+	return device_pool_remove(pdev, &neo_m8n_pool_ctrl, neo_m8n_pool, sizeof(*dev),
+				  (int)(dev - neo_m8n_pool), neo_m8n_remove_deinit);
 }
 
 DRIVER_REGISTER(neo_m8n, "mt-neo-m8n", neo_m8n_probe, neo_m8n_remove)

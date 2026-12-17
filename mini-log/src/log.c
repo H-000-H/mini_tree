@@ -216,6 +216,7 @@ static int mini_vsnprintf(char *out, size_t cap, const char *fmt, va_list ap)
 			while (s[slen] != '\0' && (prec < 0 || slen < prec))
 				slen++;
 		} else if (c == 'f' || c == 'F') {
+#if MINI_LOG_FLOAT_ENABLE
 			union {
 				double	 d;
 				uint64_t u;
@@ -287,6 +288,11 @@ static int mini_vsnprintf(char *out, size_t cap, const char *fmt, va_list ap)
 					slen = (int)(end - dst);
 				}
 			}
+#else
+			(void)va_arg(ap, double);
+			s    = "?";
+			slen = 1;
+#endif
 		} else if (c == 'd' || c == 'i' || c == 'u' || c == 'x' || c == 'X' || c == 'p') {
 			uintptr_t uval;
 			if (c == 'p') {

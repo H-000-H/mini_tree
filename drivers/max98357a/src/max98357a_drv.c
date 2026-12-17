@@ -307,12 +307,11 @@ static mt_err_t max98357a_probe(struct device *pdev)
 	if (IS_ERR(sdn_dev))
 		return PTR_ERR(sdn_dev);
 
-	pool_idx = mini_slot_claim(&max98357a_pool_ctrl);
-	if (pool_idx < 0)
+	amp = (struct max98357a_device *)device_pool_claim(pdev, NULL, &max98357a_pool_ctrl,
+							   max98357a_pool,
+							   sizeof(max98357a_pool[0]), &pool_idx);
+	if (!amp)
 		return MINI_ERR_NOMEM;
-
-	amp = &max98357a_pool[pool_idx];
-	mini_mem_set(amp, 0, sizeof(*amp));
 
 	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "active-level", &active));
 	amp->sdn_dev	  = sdn_dev;
@@ -341,11 +340,18 @@ err_pool:
 /**
  * @brief remove：排空在途 io、释放硬件并归还池项
  */
+static mt_err_t max98357a_remove_deinit(struct device *pdev, void *priv)
+{
+	struct max98357a_device *amp = (struct max98357a_device *)priv;
+	(void)pdev;
+
+	max98357a_hw_destroy(amp);
+	return MINI_OK;
+}
+
 static mt_err_t max98357a_remove(struct device *pdev)
 {
 	struct max98357a_device *amp;
-	struct dev_lifecycle	*lc;
-	int			 pool_idx;
 
 	if (!pdev)
 		return MINI_ERR_INVAL;
@@ -354,25 +360,8 @@ static mt_err_t max98357a_remove(struct device *pdev)
 	if (IS_ERR(amp))
 		return PTR_ERR(amp);
 
-	lc = device_lc(pdev);
-	if (IS_ERR(lc))
-		return PTR_ERR(lc);
-
-	pool_idx = (int)(amp - max98357a_pool);
-
-	dev_lc_remove_start(lc);
-	device_ops_unregister(pdev);
-
-	if (dev_lc_remove_drain(lc, MINI_WAIT_FOREVER) != MINI_OK) {
-		dev_lc_remove_finish(lc);
-		return MINI_ERR_IO;
-	}
-
-	max98357a_hw_destroy(amp);
-	mini_mem_set(amp, 0, sizeof(*amp));
-	MINI_IGNORE_RESULT(mini_slot_release(&max98357a_pool_ctrl, pool_idx));
-	dev_lc_remove_finish(lc);
-	return MINI_OK;
+	return device_pool_remove(pdev, &max98357a_pool_ctrl, max98357a_pool, sizeof(*amp),
+				  (int)(amp - max98357a_pool), max98357a_remove_deinit);
 }
 
 DRIVER_REGISTER(max98357a, "mt-max98357a", max98357a_probe, max98357a_remove)

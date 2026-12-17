@@ -27,6 +27,11 @@ struct TelemetrySnapshot {
 	std::int16_t  ay{0};
 	std::int16_t  az{0};
 	std::int16_t  avg_temp_c_x100{0};
+	std::uint16_t lux{0};
+	std::int16_t  ext_adc_raw{0};
+	std::int16_t  bus_mv{0};
+	std::int16_t  current_ma{0};
+	std::uint8_t  io_state{0};
 	std::uint8_t  nor_jedec[3]{};
 	std::uint32_t sample_seq{0};
 	bool          relay_on{false};

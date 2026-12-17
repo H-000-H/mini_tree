@@ -15,3 +15,7 @@ i2cEcho: Mocks.EchoI2CDevice @ i2c1 0x50
 i2cImu: Mocks.EchoI2CDevice @ i2c1 0x68
 i2cEnv: Mocks.EchoI2CDevice @ i2c1 0x44
 i2cOled: Mocks.EchoI2CDevice @ i2c1 0x3C
+i2cLux: Mocks.EchoI2CDevice @ i2c1 0x23
+i2cAdc: Mocks.EchoI2CDevice @ i2c1 0x48
+i2cPwr: Mocks.EchoI2CDevice @ i2c1 0x40
+i2cIo: Mocks.EchoI2CDevice @ i2c1 0x20

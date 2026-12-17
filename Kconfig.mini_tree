@@ -1214,6 +1214,15 @@ config MINI_LOG_COLOR_ENABLE
 
       Enable ANSI color codes.
 
+config MINI_LOG_FLOAT_ENABLE
+    bool "mini-log: enable %f/%F floating-point formatting"
+    default y
+    help
+      启用 mini_vsnprintf 中的 %f/%F IEEE-754 浮点格式化支持。
+      默认开启以保留完整日志功能; 资源受限 MCU (如 64KB Flash) 可关闭以节省 ~1KB Flash。
+
+      Enable %f/%F floating-point formatting in mini-log (enabled by default).
+
 config MINI_LOG_USE_FLASH
     bool "mini-log: flash sink"
     default n

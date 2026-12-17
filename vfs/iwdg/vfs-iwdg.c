@@ -153,17 +153,11 @@ MINI_WEAK mt_err_t vfs_iwdg_probe(struct device *pdev)
 					 .prer	     = 0xFFFFFFFFU,
 					 .rlr	     = 0xFFFFFFFFU };
 	int		       value = 0, idx, ret;
-	if (!pdev)
-		return MINI_ERR_INVAL;
-
-	MINI_IGNORE_RESULT(MINI_TREE_DEVICE_MAGIC_CREATE(iwdg, pdev));
-
-	idx = mini_slot_claim(&pool);
-	if (idx < 0)
-		return MINI_ERR_NOMEM;
+	if (!device_pool_claim(pdev, MINI_TREE_DEVICE_MAGIC_OF(iwdg), &pool, &iwdg_priv,
+			       sizeof(iwdg_priv), &idx))
+		return pdev ? MINI_ERR_NOMEM : MINI_ERR_INVAL;
 	if ((device_get_prop_int(pdev, "timeout-ms", &value) == MINI_OK) && (value > 0))
 		cfg.timeout_ms = (uint32_t)value;
-	mini_mem_set(&iwdg_priv, 0, sizeof(iwdg_priv));
 	iwdg_priv.pool_idx = idx;
 	ret		   = hal_iwdg_init(&iwdg_priv.iwdg, &cfg);
 	if (ret != MINI_OK) {

@@ -230,16 +230,11 @@ static mt_err_t sn65hvd230_probe(struct device *pdev)
 {
 	struct sn65hvd230_device *dev;
 	int			  pool_idx, ret;
-	if (!pdev)
-		return MINI_ERR_INVAL;
-
-	MINI_IGNORE_RESULT(MINI_TREE_DEVICE_MAGIC_CREATE(sn65hvd230, pdev));
-
-	pool_idx = mini_slot_claim(&sn65hvd230_pool_ctrl);
-	if (pool_idx < 0)
-		return MINI_ERR_NOMEM;
-	dev = &sn65hvd230_pool[pool_idx];
-	mini_mem_set(dev, 0, sizeof(*dev));
+	dev = device_pool_claim(pdev, MINI_TREE_DEVICE_MAGIC_OF(sn65hvd230),
+	                        &sn65hvd230_pool_ctrl, sn65hvd230_pool,
+	                        sizeof(sn65hvd230_pool[0]), &pool_idx);
+	if (!dev)
+		return pdev ? MINI_ERR_NOMEM : MINI_ERR_INVAL;
 	dev->gdev = device_get_phandle_dev(pdev, "stb-gpio");
 	if (IS_ERR(dev->gdev)) {
 		ret = (int)PTR_ERR(dev->gdev);
@@ -264,31 +259,24 @@ err:
 /**
  * @brief remove：排空在途 io、释放硬件并归还池项
  */
+static mt_err_t sn65hvd230_remove_deinit(struct device *pdev, void *priv)
+{
+	struct sn65hvd230_device *d = (struct sn65hvd230_device *)priv;
+	(void)pdev;
+	sn65hvd230_hw_destroy(d);
+	return MINI_OK;
+}
+
 static mt_err_t sn65hvd230_remove(struct device *pdev)
 {
 	struct sn65hvd230_device *dev;
-	struct dev_lifecycle	 *lc;
-	int			  idx;
 	if (!pdev)
 		return MINI_ERR_INVAL;
 	dev = sn65hvd230_get_drvdata(pdev);
 	if (IS_ERR(dev))
 		return PTR_ERR(dev);
-	lc = device_lc(pdev);
-	if (IS_ERR(lc))
-		return PTR_ERR(lc);
-	idx = (int)(dev - sn65hvd230_pool);
-	dev_lc_remove_start(lc);
-	device_ops_unregister(pdev);
-	if (dev_lc_remove_drain(lc, MINI_WAIT_FOREVER) != MINI_OK) {
-		dev_lc_remove_finish(lc);
-		return MINI_ERR_IO;
-	}
-	sn65hvd230_hw_destroy(dev);
-	mini_mem_set(dev, 0, sizeof(*dev));
-	MINI_IGNORE_RESULT(mini_slot_release(&sn65hvd230_pool_ctrl, idx));
-	dev_lc_remove_finish(lc);
-	return MINI_OK;
+	return device_pool_remove(pdev, &sn65hvd230_pool_ctrl, sn65hvd230_pool, sizeof(*dev),
+				  (int)(dev - sn65hvd230_pool), sn65hvd230_remove_deinit);
 }
 
 DRIVER_REGISTER(sn65hvd230, "mt-sn65hvd230", sn65hvd230_probe, sn65hvd230_remove)

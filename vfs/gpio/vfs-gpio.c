@@ -287,59 +287,51 @@ static const struct file_operations gpio_fops = {
 MINI_WEAK mt_err_t vfs_gpio_probe(struct device *pdev)
 {
 	struct vfs_gpio_priv *priv;
-	int		      port_val = 0, pin_val = 0, clk_val = 0;
-	int		      mode_val = 0, pull_val = 0, speed_val = 0;
-	int		      otype_val = 0, af_val = 0, intr_val = 0, default_level = 0;
-	int		      deinit_mode_val = 0, deinit_pull_val = 0;
-	int		      pool_idx;
-	int		      ret;
+	static const struct device_int_prop_desc gpio_props[] = {
+		{ "gpio-port", offsetof(struct vfs_gpio_priv, obj.port),
+		  sizeof(((struct vfs_gpio_priv *)0)->obj.port), 1U },
+		{ "gpio-pin", offsetof(struct vfs_gpio_priv, obj.pin),
+		  sizeof(((struct vfs_gpio_priv *)0)->obj.pin), 1U },
+		{ "gpio-clk", offsetof(struct vfs_gpio_priv, obj.clk_bus),
+		  sizeof(((struct vfs_gpio_priv *)0)->obj.clk_bus), 1U },
+		{ "gpio-mode", offsetof(struct vfs_gpio_priv, obj.cfg.mode),
+		  sizeof(((struct vfs_gpio_priv *)0)->obj.cfg.mode), 1U },
+		{ "gpio-pull", offsetof(struct vfs_gpio_priv, obj.cfg.pull),
+		  sizeof(((struct vfs_gpio_priv *)0)->obj.cfg.pull), 1U },
+		{ "gpio-speed", offsetof(struct vfs_gpio_priv, obj.cfg.speed),
+		  sizeof(((struct vfs_gpio_priv *)0)->obj.cfg.speed), 0U },
+		{ "gpio-otype", offsetof(struct vfs_gpio_priv, obj.cfg.output_type),
+		  sizeof(((struct vfs_gpio_priv *)0)->obj.cfg.output_type), 0U },
+		{ "gpio-af", offsetof(struct vfs_gpio_priv, obj.cfg.af),
+		  sizeof(((struct vfs_gpio_priv *)0)->obj.cfg.af), 0U },
+		{ "gpio-intr", offsetof(struct vfs_gpio_priv, obj.cfg.intr),
+		  sizeof(((struct vfs_gpio_priv *)0)->obj.cfg.intr), 0U },
+		{ "gpio-deinit-mode", offsetof(struct vfs_gpio_priv, obj.cfg.deinit_mode),
+		  sizeof(((struct vfs_gpio_priv *)0)->obj.cfg.deinit_mode), 0U },
+		{ "gpio-deinit-pull", offsetof(struct vfs_gpio_priv, obj.cfg.deinit_pull),
+		  sizeof(((struct vfs_gpio_priv *)0)->obj.cfg.deinit_pull), 0U },
+		{ "default-level", offsetof(struct vfs_gpio_priv, default_level),
+		  sizeof(((struct vfs_gpio_priv *)0)->default_level), 0U },
+	};
+	int pool_idx;
+	int ret;
 
-	if (!pdev)
-		return MINI_ERR_INVAL;
-
-	MINI_IGNORE_RESULT(MINI_TREE_DEVICE_MAGIC_CREATE(gpio, pdev));
-
-	pool_idx = mini_slot_claim(&gpio_priv_pool_ctrl);
-	if (pool_idx < 0) {
-		MT_LOG_ERROR(tag, "Failed to claim gpio pool");
-		return MINI_ERR_NOMEM;
+	priv = (struct vfs_gpio_priv *)device_pool_claim(pdev, MINI_TREE_DEVICE_MAGIC_OF(gpio),
+							 &gpio_priv_pool_ctrl, gpio_priv_pool,
+							 sizeof(gpio_priv_pool[0]), &pool_idx);
+	if (!priv) {
+		if (pdev)
+			MT_LOG_ERROR(tag, "Failed to claim gpio pool");
+		return pdev ? MINI_ERR_NOMEM : MINI_ERR_INVAL;
 	}
-
-	priv = &gpio_priv_pool[pool_idx];
-	mini_mem_set(priv, 0, sizeof(*priv));
 	priv->pool_idx = pool_idx;
 
-	if (device_get_prop_int(pdev, "gpio-port", &port_val) != MINI_OK ||
-	    device_get_prop_int(pdev, "gpio-pin", &pin_val) != MINI_OK ||
-	    device_get_prop_int(pdev, "gpio-clk", &clk_val) != MINI_OK ||
-	    device_get_prop_int(pdev, "gpio-mode", &mode_val) != MINI_OK ||
-	    device_get_prop_int(pdev, "gpio-pull", &pull_val) != MINI_OK) {
+	if (device_read_int_props(pdev, gpio_props, sizeof(gpio_props) / sizeof(gpio_props[0]),
+				  priv) != MINI_OK) {
 		ret = MINI_ERR_INVAL;
 		goto err_pool;
 	}
-
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "gpio-speed", &speed_val));
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "gpio-otype", &otype_val));
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "gpio-af", &af_val));
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "gpio-intr", &intr_val));
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "gpio-deinit-mode", &deinit_mode_val));
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "gpio-deinit-pull", &deinit_pull_val));
-
-	priv->obj.port		  = (uintptr_t)port_val;
-	priv->obj.pin		  = (uint32_t)pin_val;
-	priv->obj.clk_bus	  = (uint32_t)clk_val;
-	priv->obj.is_used	  = true;
-	priv->obj.cfg.mode	  = (uint32_t)mode_val;
-	priv->obj.cfg.pull	  = (uint32_t)pull_val;
-	priv->obj.cfg.speed	  = (uint32_t)speed_val;
-	priv->obj.cfg.output_type = (uint32_t)otype_val;
-	priv->obj.cfg.af	  = (uint32_t)af_val;
-	priv->obj.cfg.intr	  = (uint32_t)intr_val;
-	priv->obj.cfg.deinit_mode = (uint32_t)deinit_mode_val;
-	priv->obj.cfg.deinit_pull = (uint32_t)deinit_pull_val;
-
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "default-level", &default_level));
-	priv->default_level = default_level;
+	priv->obj.is_used = true;
 
 	device_lc_bind(pdev);
 	priv->ops = gpio_fops;
@@ -351,8 +343,9 @@ MINI_WEAK mt_err_t vfs_gpio_probe(struct device *pdev)
 	}
 
 	/* mode 为 uint32_t: Xtensa 上 uint32_t == unsigned long, %d 会触发 -Wformat */
-	MT_LOG_INFO(tag, "probe OK: port=0x%x pin=0x%x clk=0x%x mode=%u", (unsigned)port_val,
-		    (unsigned)pin_val, (unsigned)clk_val, (unsigned)priv->obj.cfg.mode);
+	MT_LOG_INFO(tag, "probe OK: port=0x%x pin=0x%x clk=0x%x mode=%u",
+		    (unsigned)priv->obj.port, (unsigned)priv->obj.pin,
+		    (unsigned)priv->obj.clk_bus, (unsigned)priv->obj.cfg.mode);
 	return MINI_OK;
 
 /* 回滚 device_lc_bind + pdev->ops (原 err_mutex 因 io_mutex 存在而得名, 现按其实际职责改名) */
@@ -373,32 +366,13 @@ err_pool:
 MINI_WEAK mt_err_t vfs_gpio_remove(struct device *pdev)
 {
 	struct vfs_gpio_priv *priv;
-	struct dev_lifecycle *lc;
-	int		      pool_idx;
 
 	if (!pdev || !pdev->ops)
 		return MINI_ERR_INVAL;
 
 	priv = container_of(pdev->ops, struct vfs_gpio_priv, ops);
-	lc   = device_lc(pdev);
-	if (IS_ERR(lc))
-		return PTR_ERR(lc);
-
-	pool_idx = priv->pool_idx;
-
-	dev_lc_remove_start(lc);
-	device_ops_unregister(pdev);
-
-	if (dev_lc_remove_drain(lc, MINI_WAIT_FOREVER) != MINI_OK) {
-		MT_LOG_ERROR(tag, "remove drain failed");
-		dev_lc_remove_finish(lc);
-		return MINI_ERR_IO;
-	}
-
-	mini_mem_set(priv, 0, sizeof(*priv));
-	MINI_IGNORE_RESULT(mini_slot_release(&gpio_priv_pool_ctrl, pool_idx));
-	dev_lc_remove_finish(lc);
-	return MINI_OK;
+	return device_pool_remove(pdev, &gpio_priv_pool_ctrl, gpio_priv_pool,
+				  sizeof(gpio_priv_pool[0]), priv->pool_idx, NULL);
 }
 
 DRIVER_REGISTER_WEAK(gpios, "mt-gpios", vfs_gpio_probe, vfs_gpio_remove)

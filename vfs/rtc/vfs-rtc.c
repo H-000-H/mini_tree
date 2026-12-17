@@ -320,24 +320,25 @@ static const struct file_operations rtc_fops = {
  */
 static mt_err_t vfs_rtc_parse_dts(struct device *pdev, struct hal_rtc_config *cfg)
 {
-	int value = 0;
+	static const struct device_int_prop_desc rtc_props[] = {
+		{ "hw-instance", offsetof(struct hal_rtc_config, rtc),
+		  sizeof(((struct hal_rtc_config *)0)->rtc), 1U },
+		{ "clk-source", offsetof(struct hal_rtc_config, clk_source),
+		  sizeof(((struct hal_rtc_config *)0)->clk_source), 0U },
+		{ "async-prediv", offsetof(struct hal_rtc_config, async_prediv),
+		  sizeof(((struct hal_rtc_config *)0)->async_prediv), 0U },
+		{ "sync-prediv", offsetof(struct hal_rtc_config, sync_prediv),
+		  sizeof(((struct hal_rtc_config *)0)->sync_prediv), 0U },
+		{ "format-24h", offsetof(struct hal_rtc_config, format_24h),
+		  sizeof(((struct hal_rtc_config *)0)->format_24h), 0U },
+		{ "irqn", offsetof(struct hal_rtc_config, irqn),
+		  sizeof(((struct hal_rtc_config *)0)->irqn), 0U },
+	};
 	mini_mem_set(cfg, 0, sizeof(*cfg));
-	if (device_get_prop_int(pdev, "hw-instance", &value) != MINI_OK)
-		return MINI_ERR_INVAL;
-	cfg->rtc = (uintptr_t)value;
-	if (device_get_prop_int(pdev, "clk-source", &value) == MINI_OK)
-		cfg->clk_source = (uint32_t)value;
-	if (device_get_prop_int(pdev, "async-prediv", &value) == MINI_OK)
-		cfg->async_prediv = (uint32_t)value;
-	if (device_get_prop_int(pdev, "sync-prediv", &value) == MINI_OK)
-		cfg->sync_prediv = (uint32_t)value;
-	value = 1;
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "format-24h", &value));
-	cfg->format_24h = (uint32_t)value;
-	value		= -1;
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "irqn", &value));
-	cfg->irqn = value;
-	return MINI_OK;
+	cfg->format_24h = 1U;
+	cfg->irqn	= -1;
+	return device_read_int_props(pdev, rtc_props, sizeof(rtc_props) / sizeof(rtc_props[0]),
+				     cfg);
 }
 
 /**
@@ -350,16 +351,10 @@ MINI_WEAK mt_err_t vfs_rtc_probe(struct device *pdev)
 	struct vfs_rtc_priv *priv;
 	int		     idx, ret;
 
-	if (!pdev)
-		return MINI_ERR_INVAL;
-
-	MINI_IGNORE_RESULT(MINI_TREE_DEVICE_MAGIC_CREATE(rtc, pdev));
-
-	idx = mini_slot_claim(&pool_ctrl);
-	if (idx < 0)
-		return MINI_ERR_NOMEM;
-	priv = &pool[idx];
-	mini_mem_set(priv, 0, sizeof(*priv));
+	priv = (struct vfs_rtc_priv *)device_pool_claim(pdev, MINI_TREE_DEVICE_MAGIC_OF(rtc),
+						       &pool_ctrl, pool, sizeof(pool[0]), &idx);
+	if (!priv)
+		return pdev ? MINI_ERR_NOMEM : MINI_ERR_INVAL;
 	priv->pool_idx = idx;
 	ret	       = vfs_rtc_parse_dts(pdev, &priv->rtc.cfg);
 	if (ret != MINI_OK)
@@ -388,32 +383,26 @@ err:
  * @param[in] pdev 设备对象指针
  * @return 成功返回 MINI_OK, 失败返回负数错误码
  */
+static mt_err_t vfs_rtc_deinit_cb(struct device *pdev, void *ctx)
+{
+	struct vfs_rtc_priv *priv = (struct vfs_rtc_priv *)ctx;
+	(void)pdev;
+
+	MINI_IGNORE_RESULT(hal_rtc_deinit(&priv->rtc));
+	return MINI_OK;
+}
+
 MINI_WEAK mt_err_t vfs_rtc_remove(struct device *pdev)
 {
-	struct vfs_rtc_priv  *priv;
-	struct dev_lifecycle *lc;
-	int		      idx;
+	struct vfs_rtc_priv *priv;
 
 	if (!pdev)
 		return MINI_ERR_INVAL;
 	priv = (struct vfs_rtc_priv *)device_get_priv(pdev);
 	if (IS_ERR(priv))
 		return PTR_ERR(priv);
-	lc = device_lc(pdev);
-	if (IS_ERR(lc))
-		return PTR_ERR(lc);
-	idx = priv->pool_idx;
-	dev_lc_remove_start(lc);
-	device_ops_unregister(pdev);
-	if (dev_lc_remove_drain(lc, MINI_WAIT_FOREVER) != MINI_OK) {
-		dev_lc_remove_finish(lc);
-		return MINI_ERR_IO;
-	}
-	MINI_IGNORE_RESULT(hal_rtc_deinit(&priv->rtc));
-	mini_mem_set(priv, 0, sizeof(*priv));
-	MINI_IGNORE_RESULT(mini_slot_release(&pool_ctrl, idx));
-	dev_lc_remove_finish(lc);
-	return MINI_OK;
+	return device_pool_remove(pdev, &pool_ctrl, pool, sizeof(struct vfs_rtc_priv),
+				  priv->pool_idx, vfs_rtc_deinit_cb);
 }
 
 DRIVER_REGISTER_WEAK(vfs_rtc, "mt-rtc", vfs_rtc_probe, vfs_rtc_remove)

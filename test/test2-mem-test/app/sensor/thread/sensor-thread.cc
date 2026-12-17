@@ -85,6 +85,26 @@ void SensorThread::thread(x_task* task)
 				bus_->data.az = imu.az;
 			}
 
+			std::uint16_t lux{};
+			if (hub_.read_lux(lux))
+				bus_->data.lux = lux;
+
+			std::int16_t adc_raw{};
+			if (hub_.read_ext_adc(0, adc_raw))
+				bus_->data.ext_adc_raw = adc_raw;
+
+			ina219_sample pwr{};
+			if (hub_.read_power(pwr)) {
+				bus_->data.bus_mv     = pwr.bus_mV;
+				bus_->data.current_ma = pwr.current_mA;
+			}
+
+			std::uint8_t io_rb{};
+			if (hub_.update_ioext(static_cast<std::uint8_t>(bus_->data.sample_seq & 0xFFU), io_rb))
+				bus_->data.io_state = io_rb;
+
+			(void)hub_.set_buzzer((bus_->data.sample_seq & 1U) != 0U);
+
 			auto& slot        = bus_->history[bus_->history_head];
 			slot.temp_c_x100  = bus_->data.temp_c_x100;
 			slot.rh_x100      = bus_->data.rh_x100;

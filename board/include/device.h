@@ -29,10 +29,23 @@ extern "C" {
 #endif
 #define MINI_MAX_DEVICES DEV_ID_COUNT
 
+/* 编译期属性类型 */
+enum device_prop_type {
+	DEVICE_PROP_INT	      = 0, /**< 单个 32 位整型 / 布尔值 */
+	DEVICE_PROP_INT_ARRAY = 1, /**< 32 位整型数组 (int_arr + count) */
+	DEVICE_PROP_STR	      = 2, /**< 字符串 (str) */
+};
+
 /* 编译期属性 (dtc-lite 展开, runtime 只读) */
 struct device_property {
 	const char *key;   /**< 属性键名 */
-	const char *value; /**< 属性值字符串 */
+	uint8_t	    type;  /**< enum device_prop_type */
+	uint8_t	    count; /**< 数组元素个数 (INT_ARRAY 时有效) */
+	union {
+		int32_t	       int_val; /**< DEVICE_PROP_INT */
+		const int32_t *int_arr; /**< DEVICE_PROP_INT_ARRAY */
+		const char    *str;	/**< DEVICE_PROP_STR */
+	} u;
 };
 
 enum device_criticality {
@@ -124,7 +137,9 @@ struct device {
 	enum device_status	      status;	 /**< 运行时状态 */
 	void			     *priv_data; /**< 驱动私有数据 (VFS 层) */
 	const struct file_operations *ops;	 /**< 操作函数表 */
+#if !(defined(CONFIG_OS_BARE) && !defined(CONFIG_XTASK_PREEMPT))
 	mini_mutex_t	    *lock; /**< per-device 递归锁 (mini_mutex_create_static_recursive) */
+#endif
 	struct dev_lifecycle lc;   /**< 驱动 I/O 生命周期 (probe 时 device_lc_bind) */
 	void		    *platform_data; /**< board 层注入的静态数据, probe 前设置 */
 	void		    *bus_host;	    /**< 控制器设备挂接的总线 host 描述符 (O(1) 绑定) */
@@ -272,6 +287,55 @@ mt_err_t device_get_prop_str(const struct device *pdev, const char *key,
  */
 mt_err_t device_get_prop_bool(const struct device *pdev, const char *key,
 			      int *val) DEVICE_WARN_UNUSED_RESULT;
+
+/** @brief 批量整型 DTS 属性描述符 (用于表驱动解析, 缩减 VFS probe 代码体积) */
+struct device_int_prop_desc {
+	const char *name;     /**< DTS 属性键名 */
+	uint16_t    offset;   /**< 目标结构体字段偏移 (offsetof) */
+	uint8_t	    size;     /**< 字段字节宽度 (1 / 2 / 4) */
+	uint8_t	    required; /**< 1 = 缺失返回 MINI_ERR_INVAL; 0 = 缺失保持原值 */
+};
+
+/**
+ * @brief 按描述符表批量读取整型 DTS 属性到目标结构体
+ * @param[in]  pdev       设备对象指针
+ * @param[in]  descs      属性描述符数组
+ * @param[in]  count      描述符个数
+ * @param[out] dst_struct 目标配置结构体指针
+ * @return 成功返回 MINI_OK; 参数非法或必填属性缺失返回 MINI_ERR_INVAL
+ */
+struct mini_slot;
+
+/**
+ * @brief VFS/驱动通用池槽位申请: 校验 pdev、写入设备魔数、申请槽位并清零对象内存
+ * @param[in,out] pdev      设备对象指针
+ * @param[in]     magic     设备魔数字符串 (可为 NULL)
+ * @param[in,out] ctrl      mini_slot 池控制器
+ * @param[in,out] pool_base 静态对象池首地址
+ * @param[in]     elem_size 单个对象字节数
+ * @param[out]    out_idx   可选输出已申请到的槽位下标
+ * @return 成功返回清零后的对象指针; pdev 非法或池满返回 NULL
+ */
+void *device_pool_claim(struct device *pdev, const char *magic, struct mini_slot *ctrl,
+			void *pool_base, size_t elem_size, int *out_idx);
+
+/**
+ * @brief VFS/驱动通用设备移除: remove_start -> ops_unregister -> drain -> hw_deinit -> 归还池槽 -> finish
+ * @param[in,out] pdev      设备对象指针
+ * @param[in,out] ctrl      mini_slot 池控制器
+ * @param[in,out] pool_base 静态对象池首地址
+ * @param[in]     elem_size 单个对象字节数
+ * @param[in]     pool_idx  池槽位下标
+ * @param[in]     hw_deinit 可选硬件反初始化回调 (返回非 MINI_OK 时中止并 finish 生命周期)
+ * @return 成功返回 MINI_OK, 失败返回负数错误码
+ */
+mt_err_t device_pool_remove(struct device *pdev, struct mini_slot *ctrl, void *pool_base,
+			    size_t elem_size, int pool_idx,
+			    mt_err_t (*hw_deinit)(struct device *pdev, void *priv));
+
+mt_err_t device_read_int_props(const struct device		 *pdev,
+			       const struct device_int_prop_desc *descs, size_t count,
+			       void *dst_struct);
 
 /**
  * @brief 获取设备名称

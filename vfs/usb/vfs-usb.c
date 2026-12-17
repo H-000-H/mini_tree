@@ -78,12 +78,36 @@ mini_pre_execution(MINI_PRE_EXEC_PRIO_RES_POOL) static void vfs_usb_pools_boot(v
 /* -------------------------------------------------------------------------- */
 static mt_err_t vfs_usb_ctrl_parse_dts(struct device *pdev, struct hal_usb_config *cfg)
 {
-	int usb_base = 0, rhport = 0, irqn = 0;
-	int high_speed = 0, vbus = 0, dma_en = 0;
-	int dp_port = 0, dp_pin = 0, dp_af = 0;
-	int dm_port = 0, dm_pin = 0, dm_af = 0;
+	int rhport = 0;
 
-	if (device_get_prop_int(pdev, "usb-base", &usb_base) != MINI_OK)
+	static const struct device_int_prop_desc usb_props[] = {
+		{ "usb-base", offsetof(struct hal_usb_config, usb_base),
+		  sizeof(((struct hal_usb_config *)0)->usb_base), 1U },
+		{ "irqn", offsetof(struct hal_usb_config, irqn),
+		  sizeof(((struct hal_usb_config *)0)->irqn), 0U },
+		{ "high-speed", offsetof(struct hal_usb_config, high_speed),
+		  sizeof(((struct hal_usb_config *)0)->high_speed), 0U },
+		{ "vbus-sense", offsetof(struct hal_usb_config, vbus_sense),
+		  sizeof(((struct hal_usb_config *)0)->vbus_sense), 0U },
+		{ "dma-enable", offsetof(struct hal_usb_config, dma_enable),
+		  sizeof(((struct hal_usb_config *)0)->dma_enable), 0U },
+		{ "dp-port", offsetof(struct hal_usb_config, dp.port),
+		  sizeof(((struct hal_usb_config *)0)->dp.port), 0U },
+		{ "dp-pin", offsetof(struct hal_usb_config, dp.pin),
+		  sizeof(((struct hal_usb_config *)0)->dp.pin), 0U },
+		{ "dp-af", offsetof(struct hal_usb_config, dp.af),
+		  sizeof(((struct hal_usb_config *)0)->dp.af), 0U },
+		{ "dm-port", offsetof(struct hal_usb_config, dm.port),
+		  sizeof(((struct hal_usb_config *)0)->dm.port), 0U },
+		{ "dm-pin", offsetof(struct hal_usb_config, dm.pin),
+		  sizeof(((struct hal_usb_config *)0)->dm.pin), 0U },
+		{ "dm-af", offsetof(struct hal_usb_config, dm.af),
+		  sizeof(((struct hal_usb_config *)0)->dm.af), 0U },
+	};
+
+	mini_mem_set(cfg, 0, sizeof(*cfg));
+	if (device_read_int_props(pdev, usb_props, sizeof(usb_props) / sizeof(usb_props[0]), cfg) !=
+	    MINI_OK)
 		return MINI_ERR_INVAL;
 
 	/* rhport / irqn / speed / vbus / dma 与 DP/DM 引脚全部可选 (专用 USB PHY 芯片无需填假 GPIO) */
@@ -94,30 +118,10 @@ static mt_err_t vfs_usb_ctrl_parse_dts(struct device *pdev, struct hal_usb_confi
 	if (rhport < 0 || rhport >= (int)HAL_USB_MAX_RHPORTS)
 		return MINI_ERR_INVAL;
 
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "irqn", &irqn));
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "high-speed", &high_speed));
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "vbus-sense", &vbus));
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "dma-enable", &dma_en));
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "dp-port", &dp_port));
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "dp-pin", &dp_pin));
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "dp-af", &dp_af));
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "dm-port", &dm_port));
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "dm-pin", &dm_pin));
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "dm-af", &dm_af));
-
-	mini_mem_set(cfg, 0, sizeof(*cfg));
-	cfg->usb_base	= (uintptr_t)(uint32_t)usb_base;
 	cfg->rhport	= (uint8_t)rhport;
-	cfg->irqn	= irqn;
-	cfg->high_speed = (uint8_t)(high_speed ? 1U : 0U);
-	cfg->vbus_sense = (uint8_t)(vbus ? 1U : 0U);
-	cfg->dma_enable = (uint8_t)(dma_en ? 1U : 0U);
-	cfg->dp.port	= (uintptr_t)(uint32_t)dp_port;
-	cfg->dp.pin	= (uint32_t)dp_pin;
-	cfg->dp.af	= (uint32_t)dp_af;
-	cfg->dm.port	= (uintptr_t)(uint32_t)dm_port;
-	cfg->dm.pin	= (uint32_t)dm_pin;
-	cfg->dm.af	= (uint32_t)dm_af;
+	cfg->high_speed = (uint8_t)(cfg->high_speed ? 1U : 0U);
+	cfg->vbus_sense = (uint8_t)(cfg->vbus_sense ? 1U : 0U);
+	cfg->dma_enable = (uint8_t)(cfg->dma_enable ? 1U : 0U);
 	return MINI_OK;
 }
 

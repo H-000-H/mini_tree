@@ -147,19 +147,22 @@ MINI_WEAK mt_err_t vfs_wwdg_probe(struct device *pdev)
 
 	MINI_IGNORE_RESULT(MINI_TREE_DEVICE_MAGIC_CREATE(wwdg, pdev));
 
-	/* 0 也是合法档位（WDGTB=0 → /1），所以按"取到没有"判断，不看真假 */
-	if (device_get_prop_int(pdev, "window", &value) == MINI_OK)
-		cfg.window = (uint32_t)value;
-	if (device_get_prop_int(pdev, "counter", &value) == MINI_OK)
-		cfg.counter = (uint32_t)value;
-	if (device_get_prop_int(pdev, "prescaler", &value) == MINI_OK)
-		cfg.prescaler = (uint32_t)value;
-	if (device_get_prop_int(pdev, "ewi-enable", &value) == MINI_OK)
-		cfg.ewi_enable = (uint32_t)value;
-	if (device_get_prop_int(pdev, "irqn", &value) == MINI_OK)
-		cfg.irqn = (int32_t)value;
-	if (device_get_prop_int(pdev, "irq-priority", &value) == MINI_OK)
-		cfg.irq_priority = (uint32_t)value;
+	static const struct device_int_prop_desc wwdg_props[] = {
+		{ "window", offsetof(struct hal_wwdg_config, window),
+		  sizeof(((struct hal_wwdg_config *)0)->window), 0U },
+		{ "counter", offsetof(struct hal_wwdg_config, counter),
+		  sizeof(((struct hal_wwdg_config *)0)->counter), 0U },
+		{ "prescaler", offsetof(struct hal_wwdg_config, prescaler),
+		  sizeof(((struct hal_wwdg_config *)0)->prescaler), 0U },
+		{ "ewi-enable", offsetof(struct hal_wwdg_config, ewi_enable),
+		  sizeof(((struct hal_wwdg_config *)0)->ewi_enable), 0U },
+		{ "irqn", offsetof(struct hal_wwdg_config, irqn),
+		  sizeof(((struct hal_wwdg_config *)0)->irqn), 0U },
+		{ "irq-priority", offsetof(struct hal_wwdg_config, irq_priority),
+		  sizeof(((struct hal_wwdg_config *)0)->irq_priority), 0U },
+	};
+	MINI_IGNORE_RESULT(device_read_int_props(
+		pdev, wwdg_props, sizeof(wwdg_props) / sizeof(wwdg_props[0]), &cfg));
 	mini_mem_set(&wwdg_priv, 0, sizeof(wwdg_priv));
 	ret = hal_wwdg_init(&wwdg_priv.wwdg, &cfg);
 	if (ret != MINI_OK)

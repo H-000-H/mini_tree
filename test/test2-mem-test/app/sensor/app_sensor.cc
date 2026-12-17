@@ -28,6 +28,11 @@ void SensorHub::close_dev(struct device*& dev, bool& open_flag)
 
 SensorHub::~SensorHub()
 {
+	close_dev(buz_, buz_open_);
+	close_dev(ioext_, ioext_open_);
+	close_dev(pwr_, pwr_open_);
+	close_dev(extadc_, extadc_open_);
+	close_dev(lux_, lux_open_);
 	close_dev(eeprom_, eeprom_open_);
 	close_dev(nor_, nor_open_);
 	close_dev(imu_, imu_open_);
@@ -40,7 +45,12 @@ bool SensorHub::init(const Config& cfg)
 	const bool i_ok   = open_dev(cfg.imu_label, imu_, imu_open_);
 	const bool n_ok   = open_dev(cfg.nor_label, nor_, nor_open_);
 	const bool eep_ok = open_dev(cfg.eeprom_label, eeprom_, eeprom_open_);
-	return e_ok || i_ok || n_ok || eep_ok;
+	const bool l_ok   = open_dev(cfg.lux_label, lux_, lux_open_);
+	const bool a_ok   = open_dev(cfg.extadc_label, extadc_, extadc_open_);
+	const bool p_ok   = open_dev(cfg.pwr_label, pwr_, pwr_open_);
+	const bool io_ok  = open_dev(cfg.ioext_label, ioext_, ioext_open_);
+	const bool bz_ok  = open_dev(cfg.buz_label, buz_, buz_open_);
+	return e_ok || i_ok || n_ok || eep_ok || l_ok || a_ok || p_ok || io_ok || bz_ok;
 }
 
 bool SensorHub::read_env(sht30_sample& out)
@@ -95,6 +105,48 @@ bool SensorHub::increment_boot_count(std::uint32_t& out_count)
 
 	out_count = cnt;
 	return true;
+}
+
+bool SensorHub::read_lux(std::uint16_t& out_lux)
+{
+	if (!lux_open_)
+		return false;
+	return device_ioctl(lux_, BH1750_CMD_READ_LUX, &out_lux, sizeof(out_lux), 0U) == MINI_OK;
+}
+
+bool SensorHub::read_ext_adc(int channel, std::int16_t& out_raw)
+{
+	if (!extadc_open_)
+		return false;
+	ads1115_sample s{channel, 0};
+	if (device_ioctl(extadc_, ADS1115_CMD_READ_CHANNEL, &s, sizeof(s), 0U) != MINI_OK)
+		return false;
+	out_raw = s.raw;
+	return true;
+}
+
+bool SensorHub::read_power(ina219_sample& out)
+{
+	if (!pwr_open_)
+		return false;
+	return device_ioctl(pwr_, INA219_CMD_READ_POWER, &out, sizeof(out), 0U) == MINI_OK;
+}
+
+bool SensorHub::update_ioext(std::uint8_t val, std::uint8_t& out_readback)
+{
+	if (!ioext_open_)
+		return false;
+	if (device_ioctl(ioext_, PCF8574_CMD_WRITE, &val, sizeof(val), 0U) != MINI_OK)
+		return false;
+	return device_ioctl(ioext_, PCF8574_CMD_READ, &out_readback, sizeof(out_readback), 0U) == MINI_OK;
+}
+
+bool SensorHub::set_buzzer(bool on)
+{
+	if (!buz_open_)
+		return false;
+	int arg = on ? 1 : 0;
+	return device_ioctl(buz_, BUZZER_CMD_BEEP, &arg, sizeof(arg), 0U) == MINI_OK;
 }
 
 } // namespace app

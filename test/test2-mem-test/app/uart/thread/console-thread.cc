@@ -38,10 +38,10 @@ void ConsoleThread::log_telemetry()
 	if (bus_ == nullptr || !console_.is_open())
 		return;
 
-	char line[96]{};
+	char line[128]{};
 	const auto& d = bus_->data;
 	std::snprintf(line, sizeof(line),
-		      "[telemetry] seq=%lu T=%d.%02dC avg=%d.%02dC RH=%u.%02u%% relay=%d",
+		      "[telemetry] seq=%lu T=%d.%02dC avg=%d.%02dC RH=%u.%02u%% lux=%u adc=%d V=%dmV io=0x%02x relay=%d",
 		      static_cast<unsigned long>(d.sample_seq),
 		      static_cast<int>(d.temp_c_x100 / 100),
 		      static_cast<int>((d.temp_c_x100 < 0 ? -d.temp_c_x100 : d.temp_c_x100) % 100),
@@ -49,6 +49,10 @@ void ConsoleThread::log_telemetry()
 		      static_cast<int>((d.avg_temp_c_x100 < 0 ? -d.avg_temp_c_x100 : d.avg_temp_c_x100) % 100),
 		      static_cast<unsigned>(d.rh_x100 / 100U),
 		      static_cast<unsigned>(d.rh_x100 % 100U),
+		      static_cast<unsigned>(d.lux),
+		      static_cast<int>(d.ext_adc_raw),
+		      static_cast<int>(d.bus_mv),
+		      static_cast<unsigned>(d.io_state),
 		      d.relay_on ? 1 : 0);
 	rx_frame_[0] = static_cast<std::uint8_t>(d.sample_seq & 0xFFU);
 	(void)console_.write_line(line);

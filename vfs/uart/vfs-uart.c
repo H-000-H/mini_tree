@@ -54,85 +54,73 @@ mini_pre_execution(MINI_PRE_EXEC_PRIO_RES_POOL) static void vfs_uart_priv_pool_i
  */
 static mt_err_t vfs_uart_priv_parse_dts(struct device *pdev, struct hal_uart_config *cfg)
 {
-	/* 硬件直投: DTSI 提供厂商宏值, VFS 零翻译填入 hal_uart_config。 device_get_prop_int 取
-	 * int*, 指针/uint32 字段用 int temp + (uintptr_t) cast。 */
-	int uart_base = 0, uart_clk = 0, uart_baud = 0;
-	int data_width = 0, parity = 0, stop_bits = 0;
-	int direction = 0, hw_control = 0, oversampling = 0;
-	int tx_port = 0, tx_pin = 0, tx_clk = 0, tx_af = 0;
-	int tx_output_type = 0, tx_speed = 0, tx_mode = 0, tx_pull = 0;
-	int rx_port = 0, rx_pin = 0, rx_clk = 0, rx_af = 0;
-	int rx_output_type = 0, rx_speed = 0, rx_mode = 0, rx_pull = 0;
+	static const struct device_int_prop_desc uart_props[] = {
+		{ "uart-base", offsetof(struct hal_uart_config, uart),
+		  sizeof(((struct hal_uart_config *)0)->uart), 1U },
+		{ "uart-clk", offsetof(struct hal_uart_config, uart_clk_periph),
+		  sizeof(((struct hal_uart_config *)0)->uart_clk_periph), 1U },
+		{ "uart-baud", offsetof(struct hal_uart_config, baud_rate),
+		  sizeof(((struct hal_uart_config *)0)->baud_rate), 1U },
+		{ "data-width", offsetof(struct hal_uart_config, data_width),
+		  sizeof(((struct hal_uart_config *)0)->data_width), 1U },
+		{ "parity", offsetof(struct hal_uart_config, parity),
+		  sizeof(((struct hal_uart_config *)0)->parity), 1U },
+		{ "stop-bits", offsetof(struct hal_uart_config, stop_bits),
+		  sizeof(((struct hal_uart_config *)0)->stop_bits), 1U },
+		{ "tx-port", offsetof(struct hal_uart_config, tx.port),
+		  sizeof(((struct hal_uart_config *)0)->tx.port), 1U },
+		{ "tx-pin", offsetof(struct hal_uart_config, tx.pin),
+		  sizeof(((struct hal_uart_config *)0)->tx.pin), 1U },
+		{ "tx-clk", offsetof(struct hal_uart_config, tx.clk_bus),
+		  sizeof(((struct hal_uart_config *)0)->tx.clk_bus), 1U },
+		{ "tx-af", offsetof(struct hal_uart_config, tx.af),
+		  sizeof(((struct hal_uart_config *)0)->tx.af), 1U },
+		{ "rx-port", offsetof(struct hal_uart_config, rx.port),
+		  sizeof(((struct hal_uart_config *)0)->rx.port), 1U },
+		{ "rx-pin", offsetof(struct hal_uart_config, rx.pin),
+		  sizeof(((struct hal_uart_config *)0)->rx.pin), 1U },
+		{ "rx-clk", offsetof(struct hal_uart_config, rx.clk_bus),
+		  sizeof(((struct hal_uart_config *)0)->rx.clk_bus), 1U },
+		{ "rx-af", offsetof(struct hal_uart_config, rx.af),
+		  sizeof(((struct hal_uart_config *)0)->rx.af), 1U },
+		{ "direction", offsetof(struct hal_uart_config, direction),
+		  sizeof(((struct hal_uart_config *)0)->direction), 0U },
+		{ "hw-control", offsetof(struct hal_uart_config, hw_control),
+		  sizeof(((struct hal_uart_config *)0)->hw_control), 0U },
+		{ "oversampling", offsetof(struct hal_uart_config, oversampling),
+		  sizeof(((struct hal_uart_config *)0)->oversampling), 0U },
+		{ "tx-output-type", offsetof(struct hal_uart_config, tx.output_type),
+		  sizeof(((struct hal_uart_config *)0)->tx.output_type), 0U },
+		{ "tx-speed", offsetof(struct hal_uart_config, tx.speed),
+		  sizeof(((struct hal_uart_config *)0)->tx.speed), 0U },
+		{ "tx-mode", offsetof(struct hal_uart_config, tx.mode),
+		  sizeof(((struct hal_uart_config *)0)->tx.mode), 0U },
+		{ "tx-pull", offsetof(struct hal_uart_config, tx.pull),
+		  sizeof(((struct hal_uart_config *)0)->tx.pull), 0U },
+		{ "rx-output-type", offsetof(struct hal_uart_config, rx.output_type),
+		  sizeof(((struct hal_uart_config *)0)->rx.output_type), 0U },
+		{ "rx-speed", offsetof(struct hal_uart_config, rx.speed),
+		  sizeof(((struct hal_uart_config *)0)->rx.speed), 0U },
+		{ "rx-mode", offsetof(struct hal_uart_config, rx.mode),
+		  sizeof(((struct hal_uart_config *)0)->rx.mode), 0U },
+		{ "rx-pull", offsetof(struct hal_uart_config, rx.pull),
+		  sizeof(((struct hal_uart_config *)0)->rx.pull), 0U },
+		{ "irqn", offsetof(struct hal_uart_config, irqn),
+		  sizeof(((struct hal_uart_config *)0)->irqn), 0U },
+		{ "irq-priority", offsetof(struct hal_uart_config, irq_priority),
+		  sizeof(((struct hal_uart_config *)0)->irq_priority), 0U },
+		{ "it-enable", offsetof(struct hal_uart_config, it_enable),
+		  sizeof(((struct hal_uart_config *)0)->it_enable), 0U },
+	};
 
-	if (device_get_prop_int(pdev, "uart-base", &uart_base) != MINI_OK ||
-	    device_get_prop_int(pdev, "uart-clk", &uart_clk) != MINI_OK ||
-	    device_get_prop_int(pdev, "uart-baud", &uart_baud) != MINI_OK ||
-	    device_get_prop_int(pdev, "data-width", &data_width) != MINI_OK ||
-	    device_get_prop_int(pdev, "parity", &parity) != MINI_OK ||
-	    device_get_prop_int(pdev, "stop-bits", &stop_bits) != MINI_OK ||
-	    device_get_prop_int(pdev, "tx-port", &tx_port) != MINI_OK ||
-	    device_get_prop_int(pdev, "tx-pin", &tx_pin) != MINI_OK ||
-	    device_get_prop_int(pdev, "tx-clk", &tx_clk) != MINI_OK ||
-	    device_get_prop_int(pdev, "tx-af", &tx_af) != MINI_OK ||
-	    device_get_prop_int(pdev, "rx-port", &rx_port) != MINI_OK ||
-	    device_get_prop_int(pdev, "rx-pin", &rx_pin) != MINI_OK ||
-	    device_get_prop_int(pdev, "rx-clk", &rx_clk) != MINI_OK ||
-	    device_get_prop_int(pdev, "rx-af", &rx_af) != MINI_OK) {
+	mini_mem_set(cfg, 0, sizeof(*cfg));
+	cfg->irqn = -1;
+
+	if (device_read_int_props(pdev, uart_props, sizeof(uart_props) / sizeof(uart_props[0]),
+				  cfg) != MINI_OK)
 		return MINI_ERR_INVAL;
-	}
-	/** 扩展字段: DTS 可选, 未定义时取 0 (LL 库默认行为) */
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "direction", &direction));
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "hw-control", &hw_control));
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "oversampling", &oversampling));
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "tx-output-type", &tx_output_type));
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "tx-speed", &tx_speed));
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "tx-mode", &tx_mode));
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "tx-pull", &tx_pull));
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "rx-output-type", &rx_output_type));
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "rx-speed", &rx_speed));
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "rx-mode", &rx_mode));
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "rx-pull", &rx_pull));
 
-	{
-		int irqn = -1, irq_priority = 0, it_enable = 0;
-		MINI_IGNORE_RESULT(device_get_prop_int(pdev, "irqn", &irqn));
-		MINI_IGNORE_RESULT(device_get_prop_int(pdev, "irq-priority", &irq_priority));
-		MINI_IGNORE_RESULT(device_get_prop_int(pdev, "it-enable", &it_enable));
-		mini_mem_set(cfg, 0, sizeof(*cfg));
-		cfg->irqn	  = (int32_t)irqn;
-		cfg->irq_priority = (uint32_t)irq_priority;
-		cfg->it_enable	  = (uint32_t)it_enable;
-	}
-	cfg->uart	     = (uintptr_t)uart_base;
-	cfg->uart_clk_periph = (uint32_t)uart_clk;
-	cfg->baud_rate	     = (uint32_t)uart_baud;
-	cfg->data_width	     = (uint32_t)data_width;
-	cfg->parity	     = (uint32_t)parity;
-	cfg->stop_bits	     = (uint32_t)stop_bits;
-	cfg->direction	     = (uint32_t)direction;
-	cfg->hw_control	     = (uint32_t)hw_control;
-	cfg->oversampling    = (uint32_t)oversampling;
-	cfg->tx		     = (struct hal_uart_pin_cfg){
-			     .port	  = (uintptr_t)tx_port,
-			     .pin	  = (uint16_t)tx_pin,
-			     .clk_bus	  = (uint32_t)tx_clk,
-			     .af	  = (uint32_t)tx_af,
-			     .output_type = (uint32_t)tx_output_type,
-			     .speed	  = (uint32_t)tx_speed,
-			     .mode	  = (uint32_t)tx_mode,
-			     .pull	  = (uint32_t)tx_pull,
-	};
-	cfg->rx = (struct hal_uart_pin_cfg){
-		.port	     = (uintptr_t)rx_port,
-		.pin	     = (uint16_t)rx_pin,
-		.clk_bus     = (uint32_t)rx_clk,
-		.af	     = (uint32_t)rx_af,
-		.output_type = (uint32_t)rx_output_type,
-		.speed	     = (uint32_t)rx_speed,
-		.mode	     = (uint32_t)rx_mode,
-		.pull	     = (uint32_t)rx_pull,
-	};
-
+#if !defined(DTC_GEN_UART_DMA_USED) || DTC_GEN_UART_DMA_USED
 	/** DMA 短元组 (≥6): <handle stream channel priority memory_size enable>
 	 *  长元组 (≥15): 其后接 direction/mode/inc/... (缺省由 HAL 补默认) */
 	{
@@ -158,6 +146,7 @@ static mt_err_t vfs_uart_priv_parse_dts(struct device *pdev, struct hal_uart_con
 			}
 		}
 	}
+#endif
 
 	return MINI_OK;
 }
@@ -169,22 +158,16 @@ static mt_err_t vfs_uart_priv_parse_dts(struct device *pdev, struct hal_uart_con
  */
 MINI_WEAK mt_err_t vfs_uart_priv_probe(struct device *pdev)
 {
-	struct vfs_uart_priv *priv;
+	struct vfs_uart_priv  *priv;
 	struct hal_uart_config cfg;
-	int		      pool_idx;
-	int		      ret;
+	int		       pool_idx;
+	int		       ret;
 
-	if (!pdev)
-		return MINI_ERR_INVAL;
-
-	MINI_IGNORE_RESULT(MINI_TREE_DEVICE_MAGIC_CREATE(uart, pdev));
-
-	pool_idx = mini_slot_claim(&uart_priv_pool_ctrl);
-	if (pool_idx < 0)
-		return MINI_ERR_NOMEM;
-
-	priv = &uart_priv_pool[pool_idx];
-	mini_mem_set(priv, 0, sizeof(*priv));
+	priv = (struct vfs_uart_priv *)device_pool_claim(pdev, MINI_TREE_DEVICE_MAGIC_OF(uart),
+							 &uart_priv_pool_ctrl, uart_priv_pool,
+							 sizeof(uart_priv_pool[0]), &pool_idx);
+	if (!priv)
+		return pdev ? MINI_ERR_NOMEM : MINI_ERR_INVAL;
 	priv->pool_idx = pool_idx;
 
 	if (vfs_uart_priv_parse_dts(pdev, &cfg) != MINI_OK) {
@@ -218,12 +201,15 @@ err_pool:
  * @param[in] pdev 设备对象指针
  * @return 成功返回 MINI_OK, 失败返回负数错误码
  */
+static mt_err_t vfs_uart_hw_deinit(struct device *pdev, void *priv_ptr)
+{
+	MINI_UNUSED_PARAM(priv_ptr);
+	return uart_bus_host_deinit(pdev);
+}
+
 MINI_WEAK mt_err_t vfs_uart_priv_remove(struct device *pdev)
 {
 	struct vfs_uart_priv *priv;
-	struct dev_lifecycle *lc;
-	int		      pool_idx;
-	int		      ret;
 
 	if (!pdev)
 		return MINI_ERR_INVAL;
@@ -232,32 +218,8 @@ MINI_WEAK mt_err_t vfs_uart_priv_remove(struct device *pdev)
 	if (IS_ERR(priv))
 		return PTR_ERR(priv);
 
-	lc = device_lc(pdev);
-	if (IS_ERR(lc))
-		return PTR_ERR(lc);
-
-	pool_idx = priv->pool_idx;
-
-	dev_lc_remove_start(lc);
-	device_ops_unregister(pdev);
-
-	if (dev_lc_remove_drain(lc, MINI_WAIT_FOREVER) != MINI_OK) {
-		dev_lc_remove_finish(lc);
-		return MINI_ERR_IO;
-	}
-
-	ret = uart_bus_host_deinit(pdev);
-	if (ret != MINI_OK) {
-		MT_LOG_ERROR(host_tag, "host_deinit failed: %s", device_get_name(pdev));
-		dev_lc_remove_finish(lc);
-		return ret;
-	}
-
-	mini_mem_set(priv, 0, sizeof(*priv));
-	MINI_IGNORE_RESULT(mini_slot_release(&uart_priv_pool_ctrl, pool_idx));
-
-	dev_lc_remove_finish(lc);
-	return MINI_OK;
+	return device_pool_remove(pdev, &uart_priv_pool_ctrl, uart_priv_pool,
+				  sizeof(uart_priv_pool[0]), priv->pool_idx, vfs_uart_hw_deinit);
 }
 
 /* -------------------------------------------------------------------------- */
@@ -529,17 +491,11 @@ MINI_WEAK mt_err_t uart_vfs_probe(struct device *pdev)
 	int			pool_idx;
 	int			ret;
 
-	if (!pdev)
-		return MINI_ERR_INVAL;
-
-	MINI_IGNORE_RESULT(MINI_TREE_DEVICE_MAGIC_CREATE(uart, pdev));
-
-	pool_idx = mini_slot_claim(&uart_vfs_pool_ctrl);
-	if (pool_idx < 0)
-		return MINI_ERR_NOMEM;
-
-	priv = &uart_vfs_pool[pool_idx];
-	mini_mem_set(priv, 0, sizeof(*priv));
+	priv = (struct uart_vfs_client *)device_pool_claim(pdev, MINI_TREE_DEVICE_MAGIC_OF(uart),
+							    &uart_vfs_pool_ctrl, uart_vfs_pool,
+							    sizeof(uart_vfs_pool[0]), &pool_idx);
+	if (!priv)
+		return pdev ? MINI_ERR_NOMEM : MINI_ERR_INVAL;
 	priv->pool_idx = pool_idx;
 
 	/* UART 无 per-client 配置, 仅绑定 parent host 并获取 O(1) 句柄 */
@@ -567,36 +523,26 @@ err_pool:
 	return ret;
 }
 
+static mt_err_t uart_vfs_deinit_cb(struct device *pdev, void *ctx)
+{
+	struct uart_vfs_client *priv = (struct uart_vfs_client *)ctx;
+	(void)pdev;
+
+	uart_bus_client_unregister(priv->bus_cli);
+	return MINI_OK;
+}
+
 MINI_WEAK mt_err_t uart_vfs_remove(struct device *pdev)
 {
 	struct uart_vfs_client *priv;
-	struct dev_lifecycle   *lc;
-	int			pool_idx;
 
 	if (!pdev || !pdev->ops)
 		return MINI_ERR_INVAL;
 
 	priv = container_of(pdev->ops, struct uart_vfs_client, ops);
-	lc   = device_lc(pdev);
-	if (IS_ERR(lc))
-		return PTR_ERR(lc);
-
-	pool_idx = priv->pool_idx;
-
-	dev_lc_remove_start(lc);
-	device_ops_unregister(pdev);
-
-	if (dev_lc_remove_drain(lc, MINI_WAIT_FOREVER) != MINI_OK) {
-		dev_lc_remove_finish(lc);
-		return MINI_ERR_IO;
-	}
-
-	uart_bus_client_unregister(priv->bus_cli);
-	mini_mem_set(priv, 0, sizeof(*priv));
-	MINI_IGNORE_RESULT(mini_slot_release(&uart_vfs_pool_ctrl, pool_idx));
-
-	dev_lc_remove_finish(lc);
-	return MINI_OK;
+	return device_pool_remove(pdev, &uart_vfs_pool_ctrl, uart_vfs_pool,
+				  sizeof(struct uart_vfs_client), priv->pool_idx,
+				  uart_vfs_deinit_cb);
 }
 
 DRIVER_REGISTER_WEAK(vfs_uart_priv, "mt-uart", vfs_uart_priv_probe, vfs_uart_priv_remove)

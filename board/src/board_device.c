@@ -16,6 +16,7 @@
 #include "event_bus.h"
 #include "hal_amp.h"
 #include "mini_backend.h"
+#include "mini_slot.h"
 #include "safe_state.h"
 #include "status.h"
 #include <stdint.h>
@@ -31,7 +32,9 @@
  * 平台/无驱动节点不占锁槽也不创建内核锁。 */
 #define DEVICE_LOCK_SLOT_COUNT ((BOARD_DEV_LOCK_COUNT) > 0 ? (BOARD_DEV_LOCK_COUNT) : 1)
 static struct device devices[DEV_ID_COUNT] MINI_ALIGNED(4);
-static uint8_t	     device_lock_storage[DEVICE_LOCK_SLOT_COUNT][MINI_MUTEX_STORAGE_SIZE] MINI_ALIGNED(4);
+#if !(defined(CONFIG_OS_BARE) && !defined(CONFIG_XTASK_PREEMPT))
+static uint8_t device_lock_storage[DEVICE_LOCK_SLOT_COUNT][MINI_MUTEX_STORAGE_SIZE] MINI_ALIGNED(4);
+#endif
 
 /**
  * @brief 判断设备状态机是否允许 from→to 迁移
@@ -88,7 +91,9 @@ mt_err_t device_tree_init(void)
 		devices[index].status	       = node ? node->status : DEVICE_STATUS_DISABLED;
 		devices[index].priv_data       = NULL;
 		devices[index].ops	       = NULL;
+#if !(defined(CONFIG_OS_BARE) && !defined(CONFIG_XTASK_PREEMPT))
 		devices[index].lock	       = NULL;
+#endif
 		devices[index].platform_data   = NULL;
 		devices[index].bus_host	       = NULL;
 		dev_lc_reset(&devices[index].lc);
@@ -244,173 +249,88 @@ struct device *device_get_parent(const struct device *pdev)
 	return board_dev_get(node->deps[0]);
 }
 
-/**
- * @brief MISRA C 2012 Rule 21.6 合规替代 strtol 的 int32 解析
- * @param[in] str 待解析字符串 (支持 dec/hex/oct 前缀, 空格为自然终止符)
- * @param[out] out 输出解析结果
- * @return 0 成功, -1 非法字符或溢出
- * @note 无 errno 依赖, 线程安全
- */
-static int safe_parse_int32(const char *str, int *out)
+static const struct device_property *device_find_prop(const struct device *pdev, const char *key)
 {
-	if (!str || !*str || !out)
-		return -1;
-
-	int	    sign   = 1;
-	const char *cursor = str;
-	if (*cursor == '-') {
-		sign = -1;
-		cursor++;
-	} else if (*cursor == '+') {
-		cursor++;
+	if (!pdev || !pdev->node || !key)
+		return NULL;
+	const struct device_node *node = pdev->node;
+	for (int index = 0; index < node->prop_count; index++) {
+		if (strcmp(node->props[index].key, key) == 0)
+			return &node->props[index];
 	}
-
-	int base = 10;
-	if (*cursor == '0') {
-		cursor++;
-		if (*cursor == 'x' || *cursor == 'X') {
-			base = 16;
-			cursor++;
-		} else if (*cursor == '\0') {
-			*out = 0;
-			return 0;
-		} else {
-			base = 8;
-		}
-	}
-
-	if (!*cursor)
-		return -1;
-
-	uint32_t       val   = 0;
-	const uint32_t limit = (sign > 0) ? (uint32_t)INT32_MAX : (uint32_t)INT32_MAX + 1UL;
-
-	while (*cursor) {
-		/* 空格作为自然终止符 — 兼容 multi-int 属性串如 "1073758208 1024" */
-		if (*cursor == ' ')
-			break;
-
-		uint32_t digit;
-		if (*cursor >= '0' && *cursor <= '9')
-			digit = (uint32_t)(*cursor - '0');
-		else if (*cursor >= 'a' && *cursor <= 'f')
-			digit = (uint32_t)(*cursor - 'a' + 10);
-		else if (*cursor >= 'A' && *cursor <= 'F')
-			digit = (uint32_t)(*cursor - 'A' + 10);
-		else
-			return -1;
-
-		if (digit >= (uint32_t)base)
-			return -1;
-
-		if (val > (limit - digit) / (uint32_t)base)
-			return -1;
-		val = val * (uint32_t)base + digit;
-		cursor++;
-	}
-
-	*out = (sign > 0) ? (int)val : -(int)val;
-	return 0;
+	return NULL;
 }
 
 /* -------------------------------------------------------------------------- */
-/* 属性读取（通过 pdev->node） */
+/* 属性读取（通过 pdev->node, 编译期原生整型/字符串直读） */
 /* -------------------------------------------------------------------------- */
 /**
  * @brief 读取整型设备树属性
  * @param[in] pdev device 指针
- * @param[out] key 属性键名
+ * @param[in] key 属性键名
  * @param[out] val 输出整型值
  * @return 成功返回 MINI_OK, 失败返回负数错误码
  */
 mt_err_t device_get_prop_int(const struct device *pdev, const char *key, int *val)
 {
-	if (!pdev || !pdev->node || !key || !val)
+	const struct device_property *prop = device_find_prop(pdev, key);
+	if (!prop || !val)
 		return MINI_ERR_INVAL;
-	const struct device_node *node = pdev->node;
-	for (int index = 0; index < node->prop_count; index++) {
-		if (strcmp(node->props[index].key, key) == 0) {
-			if (safe_parse_int32(node->props[index].value, val) != 0)
-				return MINI_ERR_INVAL;
-			return MINI_OK;
-		}
+	if (prop->type == DEVICE_PROP_INT) {
+		*val = (int)prop->u.int_val;
+		return MINI_OK;
+	}
+	if (prop->type == DEVICE_PROP_INT_ARRAY && prop->count > 0U && prop->u.int_arr) {
+		*val = (int)prop->u.int_arr[0];
+		return MINI_OK;
 	}
 	return MINI_ERR_INVAL;
 }
 
 /**
- * @brief 读取整型数组设备树属性 (空格分隔)
+ * @brief 读取整型数组设备树属性
  * @param[in] pdev device 指针
- * @param[out] key 属性键名
+ * @param[in] key 属性键名
  * @param[out] out_arr 输出整型数组
- * @param[out] max_len 数组最大容量
- * @return 成功返回解析元素个数, 失败返回负数错误码
+ * @param[in] max_len 数组最大容量
+ * @return 成功返回元素个数, 失败返回负数错误码
  */
 mt_err_t device_get_prop_int_array(const struct device *pdev, const char *key, int *out_arr,
 				   int max_len)
 {
-	if (!pdev || !pdev->node || !key || !out_arr || max_len <= 0)
+	const struct device_property *prop = device_find_prop(pdev, key);
+	if (!prop || !out_arr || max_len <= 0)
 		return MINI_ERR_INVAL;
 
-	const char *value = NULL;
-	for (int index = 0; index < pdev->node->prop_count; index++) {
-		if (strcmp(pdev->node->props[index].key, key) == 0) {
-			value = pdev->node->props[index].value;
-			break;
-		}
+	if (prop->type == DEVICE_PROP_INT_ARRAY && prop->u.int_arr) {
+		int count = (int)prop->count;
+		if (count > max_len)
+			count = max_len;
+		for (int i = 0; i < count; i++)
+			out_arr[i] = (int)prop->u.int_arr[i];
+		return count;
 	}
-	if (!value)
-		return MINI_ERR_INVAL;
-
-	/* 解析空格分隔的整数串 */
-	int	    count  = 0;
-	const char *cursor = value;
-	while (*cursor && count < max_len) {
-		while (*cursor == ' ')
-			cursor++;
-		if (!*cursor)
-			break;
-
-		/* 计算当前 token 长度 */
-		const char *start = cursor;
-		while (*cursor && *cursor != ' ')
-			cursor++;
-
-		/* 复制 token 到临时缓冲区 */
-		char   token[64];
-		size_t len = (size_t)(cursor - start);
-		if (len >= sizeof(token))
-			return MINI_ERR_INVAL;
-		__builtin_memcpy(token, start, len);
-		token[len] = '\0';
-
-		if (safe_parse_int32(token, &out_arr[count]) != 0)
-			return MINI_ERR_INVAL;
-		count++;
+	if (prop->type == DEVICE_PROP_INT) {
+		out_arr[0] = (int)prop->u.int_val;
+		return 1;
 	}
-
-	return count;
+	return MINI_ERR_INVAL;
 }
 
 /**
  * @brief 读取字符串设备树属性
  * @param[in] pdev device 指针
- * @param[out] key 属性键名
+ * @param[in] key 属性键名
  * @param[out] val 输出字符串指针 (指向 node 内存储)
  * @return 成功返回 MINI_OK, 失败返回负数错误码
  */
 mt_err_t device_get_prop_str(const struct device *pdev, const char *key, const char **val)
 {
-	if (!pdev || !pdev->node || !key || !val)
+	const struct device_property *prop = device_find_prop(pdev, key);
+	if (!prop || !val || prop->type != DEVICE_PROP_STR)
 		return MINI_ERR_INVAL;
-	const struct device_node *node = pdev->node;
-	for (int index = 0; index < node->prop_count; index++) {
-		if (strcmp(node->props[index].key, key) == 0) {
-			*val = node->props[index].value;
-			return MINI_OK;
-		}
-	}
-	return MINI_ERR_INVAL;
+	*val = prop->u.str;
+	return MINI_OK;
 }
 
 /**
@@ -523,16 +443,20 @@ mt_err_t device_set_status(struct device *pdev, enum device_status status)
 
 	if (!pdev)
 		return MINI_ERR_INVAL;
+#if !(defined(CONFIG_OS_BARE) && !defined(CONFIG_XTASK_PREEMPT))
 	if (pdev->lock && mini_mutex_lock(pdev->lock, MINI_LOCK_TIMEOUT_DEFAULT_MS) != MINI_OK)
 		return MINI_ERR_BUSY;
+#endif
 
 	if (!device_status_can_transit(pdev->status, status))
 		ret = MINI_ERR_INVAL;
 	else
 		pdev->status = status;
 
+#if !(defined(CONFIG_OS_BARE) && !defined(CONFIG_XTASK_PREEMPT))
 	if (pdev->lock)
 		MINI_IGNORE_RESULT(mini_mutex_unlock(pdev->lock));
+#endif
 	return ret;
 }
 
@@ -833,8 +757,6 @@ mt_err_t device_lock_bind(struct device *pdev)
 {
 	if (!pdev)
 		return MINI_ERR_INVAL;
-	if (pdev->lock)
-		return MINI_OK;
 	if (pdev < devices || pdev >= &devices[DEV_ID_COUNT])
 		return MINI_ERR_INVAL;
 
@@ -843,6 +765,12 @@ mt_err_t device_lock_bind(struct device *pdev)
 	if (slot < 0 || slot >= (int)(BOARD_DEV_LOCK_COUNT))
 		return MINI_ERR_INVAL; /* 平台容器 / 无驱动 / disabled / direct 节点无需锁 */
 
+#if defined(CONFIG_OS_BARE) && !defined(CONFIG_XTASK_PREEMPT)
+	/* 单核协同裸机不存在线程抢占, 省去 per-device mutex 存储与指针开销 */
+	return MINI_OK;
+#else
+	if (pdev->lock)
+		return MINI_OK;
 	/* pdev->lock 必须递归: device_open 持锁后会调 device_set_status 再锁一次 */
 	mini_mutex_t *lock = NULL;
 	if (mini_mutex_create_static_recursive(&lock, device_lock_storage[slot],
@@ -850,6 +778,7 @@ mt_err_t device_lock_bind(struct device *pdev)
 		return MINI_ERR_NOMEM;
 	pdev->lock = lock;
 	return MINI_OK;
+#endif
 }
 
 /**
@@ -861,10 +790,14 @@ mt_err_t device_lock(struct device *pdev)
 {
 	if (!pdev)
 		return MINI_ERR_INVAL;
+#if defined(CONFIG_OS_BARE) && !defined(CONFIG_XTASK_PREEMPT)
+	return MINI_OK;
+#else
 	if (!pdev->lock)
 		return MINI_ERR_BUSY;
 	return mini_mutex_lock(pdev->lock, MINI_LOCK_TIMEOUT_DEFAULT_MS) == MINI_OK ? MINI_OK
 										    : MINI_ERR_BUSY;
+#endif
 }
 
 /**
@@ -874,9 +807,43 @@ mt_err_t device_lock(struct device *pdev)
  */
 mt_err_t device_unlock(struct device *pdev)
 {
+#if defined(CONFIG_OS_BARE) && !defined(CONFIG_XTASK_PREEMPT)
+	if (!pdev)
+		return MINI_ERR_INVAL;
+	return MINI_OK;
+#else
 	if (!pdev || !pdev->lock)
 		return MINI_ERR_INVAL;
 	return mini_mutex_unlock(pdev->lock) == MINI_OK ? MINI_OK : MINI_ERR_IO;
+#endif
+}
+
+mt_err_t device_read_int_props(const struct device		 *pdev,
+			       const struct device_int_prop_desc *descs, size_t count,
+			       void *dst_struct)
+{
+	if (!pdev || !descs || !dst_struct)
+		return MINI_ERR_INVAL;
+
+	uint8_t *base = (uint8_t *)dst_struct;
+	for (size_t i = 0U; i < count; i++) {
+		int	 val = 0;
+		mt_err_t err = device_get_prop_int(pdev, descs[i].name, &val);
+		if (err != MINI_OK) {
+			if (descs[i].required)
+				return MINI_ERR_INVAL;
+			continue;
+		}
+		void *dst = base + descs[i].offset;
+		if (descs[i].size == 1U) {
+			*(uint8_t *)dst = (uint8_t)val;
+		} else if (descs[i].size == 2U) {
+			*(uint16_t *)dst = (uint16_t)val;
+		} else {
+			*(uint32_t *)dst = (uint32_t)val;
+		}
+	}
+	return MINI_OK;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -939,4 +906,63 @@ void device_lc_bind(struct device *pdev)
 {
 	if (pdev)
 		dev_lc_init(&pdev->lc);
+}
+
+void *device_pool_claim(struct device *pdev, const char *magic, struct mini_slot *ctrl,
+			void *pool_base, size_t elem_size, int *out_idx)
+{
+	if (!pdev || !ctrl || !pool_base || elem_size == 0U)
+		return NULL;
+	if (magic != NULL)
+		pdev->magic = magic;
+
+	int idx = mini_slot_claim(ctrl);
+	if (idx < 0)
+		return NULL;
+
+	void *elem = (uint8_t *)pool_base + ((size_t)idx * elem_size);
+	memset(elem, 0, elem_size);
+	if (out_idx != NULL)
+		*out_idx = idx;
+	return elem;
+}
+
+mt_err_t device_pool_remove(struct device *pdev, struct mini_slot *ctrl, void *pool_base,
+			    size_t elem_size, int pool_idx,
+			    mt_err_t (*hw_deinit)(struct device *pdev, void *priv))
+{
+	struct dev_lifecycle *lc;
+	void		     *elem;
+	mt_err_t	      ret;
+
+	if (!pdev || !ctrl || !pool_base || elem_size == 0U || pool_idx < 0)
+		return MINI_ERR_INVAL;
+
+	lc = device_lc(pdev);
+	if (IS_ERR(lc))
+		return PTR_ERR(lc);
+
+	elem = (uint8_t *)pool_base + ((size_t)pool_idx * elem_size);
+
+	dev_lc_remove_start(lc);
+	device_ops_unregister(pdev);
+
+	if (dev_lc_remove_drain(lc, MINI_WAIT_FOREVER) != MINI_OK) {
+		dev_lc_remove_finish(lc);
+		return MINI_ERR_IO;
+	}
+
+	if (hw_deinit != NULL) {
+		ret = hw_deinit(pdev, elem);
+		if (ret != MINI_OK) {
+			dev_lc_remove_finish(lc);
+			return ret;
+		}
+	}
+
+	memset(elem, 0, elem_size);
+	MINI_IGNORE_RESULT(mini_slot_release(ctrl, pool_idx));
+
+	dev_lc_remove_finish(lc);
+	return MINI_OK;
 }

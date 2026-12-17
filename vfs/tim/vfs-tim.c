@@ -481,34 +481,57 @@ mini_pre_execution(MINI_PRE_EXEC_PRIO_RES_POOL) static void vfs_tim_priv_pool_in
  * @param[in]   cfg 输出的 HAL 总线配置结构
  * @return  成功返回 MINI_OK, 失败返回负数错误码
  */
+#if !defined(DTC_GEN_TIM_MODE_MASK) || (DTC_GEN_TIM_MODE_MASK & ((1U << HAL_TIM_MODE_OC) | (1U << HAL_TIM_MODE_IC) | (1U << HAL_TIM_MODE_ENCODER) | (1U << HAL_TIM_MODE_HALLSENSOR)))
+static void vfs_tim_parse_pin(struct device *pdev, const char *key, hal_tim_pin_config *pin_cfg)
+{
+	int pin_arr[VFS_TIM_PIN_FIELD_COUNT];
+	if (device_get_prop_int_array(pdev, key, pin_arr, VFS_TIM_PIN_FIELD_COUNT) ==
+	    VFS_TIM_PIN_FIELD_COUNT) {
+		pin_cfg->port	     = (uintptr_t)pin_arr[0];
+		pin_cfg->pin	     = (uint16_t)pin_arr[1];
+		pin_cfg->clk_bus     = (uint32_t)pin_arr[2];
+		pin_cfg->af	     = (uint32_t)pin_arr[3];
+		pin_cfg->output_type = (uint32_t)pin_arr[4];
+		pin_cfg->speed	     = (uint32_t)pin_arr[5];
+		pin_cfg->mode	     = (uint32_t)pin_arr[6];
+		pin_cfg->pull	     = (uint32_t)pin_arr[7];
+	} else {
+		MT_LOG_WARN(tag, "missing DTS prop %s\n", key);
+	}
+}
+#endif
+
 static mt_err_t vfs_tim_priv_parse_dts(struct device *pdev, struct hal_tim_host_config *cfg)
 {
 	if (!pdev || !cfg)
 		return MINI_ERR_INVAL;
-	int tim_mode = -1;
-	if (device_get_prop_int(pdev, "tim-mode", &tim_mode) != MINI_OK)
-		return MINI_ERR_INVAL;
-	cfg->mode = (uint32_t)tim_mode;
 
-	/* 基础时基 — 必填, 缺任一即失败 */
-	if (device_get_prop_int(pdev, "prescaler", (int *)&cfg->base.prescaler) != MINI_OK ||
-	    device_get_prop_int(pdev, "counter-mode", (int *)&cfg->base.counter_mode) != MINI_OK ||
-	    device_get_prop_int(pdev, "autoreload", (int *)&cfg->base.autoreload) != MINI_OK)
+	static const struct device_int_prop_desc base_props[] = {
+		{ "tim-mode", offsetof(struct hal_tim_host_config, mode),
+		  sizeof(((struct hal_tim_host_config *)0)->mode), 1U },
+		{ "prescaler", offsetof(struct hal_tim_host_config, base.prescaler),
+		  sizeof(((struct hal_tim_host_config *)0)->base.prescaler), 1U },
+		{ "counter-mode", offsetof(struct hal_tim_host_config, base.counter_mode),
+		  sizeof(((struct hal_tim_host_config *)0)->base.counter_mode), 1U },
+		{ "autoreload", offsetof(struct hal_tim_host_config, base.autoreload),
+		  sizeof(((struct hal_tim_host_config *)0)->base.autoreload), 1U },
+		{ "clock-division", offsetof(struct hal_tim_host_config, base.clock_division),
+		  sizeof(((struct hal_tim_host_config *)0)->base.clock_division), 0U },
+		{ "repetition-counter", offsetof(struct hal_tim_host_config, base.repetition_counter),
+		  sizeof(((struct hal_tim_host_config *)0)->base.repetition_counter), 0U },
+		{ "active-chn-mask", offsetof(struct hal_tim_host_config, active_chn_mask),
+		  sizeof(((struct hal_tim_host_config *)0)->active_chn_mask), 0U },
+	};
+	if (device_read_int_props(pdev, base_props, sizeof(base_props) / sizeof(base_props[0]),
+				  cfg) != MINI_OK)
 		return MINI_ERR_INVAL;
-
-	/* 选填字段 — 属性不存在时字段保持 0 */
-	MINI_IGNORE_RESULT(
-		device_get_prop_int(pdev, "clock-division", (int *)&cfg->base.clock_division));
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "repetition-counter",
-					       (int *)&cfg->base.repetition_counter));
-	MINI_IGNORE_RESULT(
-		device_get_prop_int(pdev, "active-chn-mask", (int *)&cfg->active_chn_mask));
 
 	/* 宽容解析: 缺字段记 warn, 用默认值 0, 不 fail 整个初始化 */
 	switch (cfg->mode) {
 	case HAL_TIM_MODE_BASE:
 		break;
 
+#if !defined(DTC_GEN_TIM_MODE_MASK) || (DTC_GEN_TIM_MODE_MASK & (1U << HAL_TIM_MODE_OC))
 	case HAL_TIM_MODE_OC: {
 		static const char *const fmt[] = { "oc%d-compare-value", "oc%d-oc-mode",
 						   "oc%d-oc-state",	 "oc%d-oc-polarity",
@@ -525,7 +548,6 @@ static mt_err_t vfs_tim_priv_parse_dts(struct device *pdev, struct hal_tim_host_
 			hal_output_compare_config *chan_cfg = &cfg->oc_mode.config[chan_index];
 			hal_tim_channel_config	  *ch	    = &cfg->oc_mode.channel[chan_index];
 			hal_tim_pin_config	  *pin_cfg  = &cfg->oc_mode.pin[chan_index];
-			int			   pin_arr[VFS_TIM_PIN_FIELD_COUNT];
 			int			  *dst[] = { (int *)&chan_cfg->compare_value,
 							     (int *)&chan_cfg->oc_mode,
 							     (int *)&chan_cfg->oc_state,
@@ -547,23 +569,13 @@ static mt_err_t vfs_tim_priv_parse_dts(struct device *pdev, struct hal_tim_host_
 					MT_LOG_WARN(tag, "missing DTS prop %s\n", key);
 			}
 			mini_fmt_idx_key(key, sizeof(key), "oc%d-pin", chan_index);
-			if (device_get_prop_int_array(pdev, key, pin_arr,
-						      VFS_TIM_PIN_FIELD_COUNT) ==
-			    VFS_TIM_PIN_FIELD_COUNT) {
-				pin_cfg->port	     = (uintptr_t)pin_arr[0];
-				pin_cfg->pin	     = (uint16_t)pin_arr[1];
-				pin_cfg->clk_bus     = (uint32_t)pin_arr[2];
-				pin_cfg->af	     = (uint32_t)pin_arr[3];
-				pin_cfg->output_type = (uint32_t)pin_arr[4];
-				pin_cfg->speed	     = (uint32_t)pin_arr[5];
-				pin_cfg->mode	     = (uint32_t)pin_arr[6];
-				pin_cfg->pull	     = (uint32_t)pin_arr[7];
-			} else
-				MT_LOG_WARN(tag, "missing DTS prop %s\n", key);
+			vfs_tim_parse_pin(pdev, key, pin_cfg);
 		}
 		break;
 	}
+#endif
 
+#if !defined(DTC_GEN_TIM_MODE_MASK) || (DTC_GEN_TIM_MODE_MASK & (1U << HAL_TIM_MODE_IC))
 	case HAL_TIM_MODE_IC: {
 		static const char *const fmt[] = { "ic%d-polarity",	 "ic%d-filter",
 						   "ic%d-prescaler",	 "ic%d-active-input",
@@ -578,7 +590,6 @@ static mt_err_t vfs_tim_priv_parse_dts(struct device *pdev, struct hal_tim_host_
 			hal_input_capture_config *chan_cfg = &cfg->ic_mode.config[chan_index];
 			hal_tim_channel_config	 *ch	   = &cfg->ic_mode.channel[chan_index];
 			hal_tim_pin_config	 *pin_cfg  = &cfg->ic_mode.pin[chan_index];
-			int			  pin_arr[VFS_TIM_PIN_FIELD_COUNT];
 			int *dst[] = {
 				(int *)&chan_cfg->polarity,  (int *)&chan_cfg->filter,
 				(int *)&chan_cfg->prescaler, (int *)&chan_cfg->active_input,
@@ -593,23 +604,13 @@ static mt_err_t vfs_tim_priv_parse_dts(struct device *pdev, struct hal_tim_host_
 					MT_LOG_WARN(tag, "missing DTS prop %s\n", key);
 			}
 			mini_fmt_idx_key(key, sizeof(key), "ic%d-pin", chan_index);
-			if (device_get_prop_int_array(pdev, key, pin_arr,
-						      VFS_TIM_PIN_FIELD_COUNT) ==
-			    VFS_TIM_PIN_FIELD_COUNT) {
-				pin_cfg->port	     = (uintptr_t)pin_arr[0];
-				pin_cfg->pin	     = (uint16_t)pin_arr[1];
-				pin_cfg->clk_bus     = (uint32_t)pin_arr[2];
-				pin_cfg->af	     = (uint32_t)pin_arr[3];
-				pin_cfg->output_type = (uint32_t)pin_arr[4];
-				pin_cfg->speed	     = (uint32_t)pin_arr[5];
-				pin_cfg->mode	     = (uint32_t)pin_arr[6];
-				pin_cfg->pull	     = (uint32_t)pin_arr[7];
-			} else
-				MT_LOG_WARN(tag, "missing DTS prop %s\n", key);
+			vfs_tim_parse_pin(pdev, key, pin_cfg);
 		}
 		break;
 	}
+#endif
 
+#if !defined(DTC_GEN_TIM_MODE_MASK) || (DTC_GEN_TIM_MODE_MASK & (1U << HAL_TIM_MODE_ENCODER))
 	case HAL_TIM_MODE_ENCODER: {
 		hal_encoder_cfg		*encoder_cfg = &cfg->encoder_mode.config.hw_cfg;
 		static const char *const cfg_keys[]  = { "encoder-mode",
@@ -649,7 +650,6 @@ static mt_err_t vfs_tim_priv_parse_dts(struct device *pdev, struct hal_tim_host_
 			char			key[VFS_TIM_KEY_MAX];
 			hal_tim_channel_config *ch	= &cfg->encoder_mode.channel[chan_index];
 			hal_tim_pin_config     *pin_cfg = &cfg->encoder_mode.pin[chan_index];
-			int			pin_arr[VFS_TIM_PIN_FIELD_COUNT];
 			int		       *dst[] = { (int *)&ch->channel_id, (int *)&ch->mode,
 							  (int *)&ch->polarity, (int *)&ch->filter,
 							  (int *)&ch->prescaler };
@@ -661,23 +661,13 @@ static mt_err_t vfs_tim_priv_parse_dts(struct device *pdev, struct hal_tim_host_
 					MT_LOG_WARN(tag, "missing DTS prop %s\n", key);
 			}
 			mini_fmt_idx_key(key, sizeof(key), "encoder-ch%d-pin", chan_index);
-			if (device_get_prop_int_array(pdev, key, pin_arr,
-						      VFS_TIM_PIN_FIELD_COUNT) ==
-			    VFS_TIM_PIN_FIELD_COUNT) {
-				pin_cfg->port	     = (uintptr_t)pin_arr[0];
-				pin_cfg->pin	     = (uint16_t)pin_arr[1];
-				pin_cfg->clk_bus     = (uint32_t)pin_arr[2];
-				pin_cfg->af	     = (uint32_t)pin_arr[3];
-				pin_cfg->output_type = (uint32_t)pin_arr[4];
-				pin_cfg->speed	     = (uint32_t)pin_arr[5];
-				pin_cfg->mode	     = (uint32_t)pin_arr[6];
-				pin_cfg->pull	     = (uint32_t)pin_arr[7];
-			} else
-				MT_LOG_WARN(tag, "missing DTS prop %s\n", key);
+			vfs_tim_parse_pin(pdev, key, pin_cfg);
 		}
 		break;
 	}
+#endif
 
+#if !defined(DTC_GEN_TIM_MODE_MASK) || (DTC_GEN_TIM_MODE_MASK & (1U << HAL_TIM_MODE_HALLSENSOR))
 	case HAL_TIM_MODE_HALLSENSOR: {
 		hal_hall_config		*chan_cfg = &cfg->hall_mode.config;
 		static const char *const keys[]	  = { "hall-polarity",
@@ -706,45 +696,50 @@ static mt_err_t vfs_tim_priv_parse_dts(struct device *pdev, struct hal_tim_host_
 		for (int chan_index = 0; chan_index < HAL_HALL_TIM_MAX_CHANNELS; chan_index++) {
 			char		    key[VFS_TIM_KEY_MAX];
 			hal_tim_pin_config *pin_cfg = &cfg->hall_mode.phase_pins[chan_index];
-			int		    pin_arr[VFS_TIM_PIN_FIELD_COUNT];
 			mini_fmt_idx_key(key, sizeof(key), "hall-phase%d-pin", chan_index);
-			if (device_get_prop_int_array(pdev, key, pin_arr,
-						      VFS_TIM_PIN_FIELD_COUNT) ==
-			    VFS_TIM_PIN_FIELD_COUNT) {
-				pin_cfg->port	     = (uintptr_t)pin_arr[0];
-				pin_cfg->pin	     = (uint16_t)pin_arr[1];
-				pin_cfg->clk_bus     = (uint32_t)pin_arr[2];
-				pin_cfg->af	     = (uint32_t)pin_arr[3];
-				pin_cfg->output_type = (uint32_t)pin_arr[4];
-				pin_cfg->speed	     = (uint32_t)pin_arr[5];
-				pin_cfg->mode	     = (uint32_t)pin_arr[6];
-				pin_cfg->pull	     = (uint32_t)pin_arr[7];
-			} else
-				MT_LOG_WARN(tag, "missing DTS prop %s\n", key);
+			vfs_tim_parse_pin(pdev, key, pin_cfg);
 		}
 		break;
 	}
+#endif
 
 	default:
 		return MINI_ERR_INVAL;
 	}
 
 	/* BDTR — 选填, 仅高级定时器生效 */
+#if !defined(DTC_GEN_TIM_MODE_MASK) || (DTC_GEN_TIM_MODE_MASK & (1U << HAL_TIM_MODE_OC))
 	{
-		static const char *const keys[] = { "bdtr-automatic-output", "bdtr-break-state",
-						    "bdtr-break-polarity",   "bdtr-break-filter",
-						    "bdtr-ossi-state",	     "bdtr-ossr-state",
-						    "bdtr-dead-time",	     "bdtr-lock-level" };
-		int *dst[] = { (int *)&cfg->bdtr.automatic_output, (int *)&cfg->bdtr.break_state,
-			       (int *)&cfg->bdtr.break_polarity,   (int *)&cfg->bdtr.break_filter,
-			       (int *)&cfg->bdtr.ossi_state,	   (int *)&cfg->bdtr.ossr_state,
-			       (int *)&cfg->bdtr.dead_time,	   (int *)&cfg->bdtr.lock_level };
-		for (int field_index = 0; field_index < (int)(sizeof(keys) / sizeof(keys[0]));
-		     field_index++)
-			if (device_get_prop_int(pdev, keys[field_index], dst[field_index]) !=
-			    MINI_OK)
-				MT_LOG_WARN(tag, "missing DTS prop %s\n", keys[field_index]);
+		static const struct device_int_prop_desc bdtr_props[] = {
+			{ "bdtr-automatic-output",
+			  offsetof(struct hal_tim_host_config, bdtr.automatic_output),
+			  sizeof(((struct hal_tim_host_config *)0)->bdtr.automatic_output), 0U },
+			{ "bdtr-break-state",
+			  offsetof(struct hal_tim_host_config, bdtr.break_state),
+			  sizeof(((struct hal_tim_host_config *)0)->bdtr.break_state), 0U },
+			{ "bdtr-break-polarity",
+			  offsetof(struct hal_tim_host_config, bdtr.break_polarity),
+			  sizeof(((struct hal_tim_host_config *)0)->bdtr.break_polarity), 0U },
+			{ "bdtr-break-filter",
+			  offsetof(struct hal_tim_host_config, bdtr.break_filter),
+			  sizeof(((struct hal_tim_host_config *)0)->bdtr.break_filter), 0U },
+			{ "bdtr-ossi-state",
+			  offsetof(struct hal_tim_host_config, bdtr.ossi_state),
+			  sizeof(((struct hal_tim_host_config *)0)->bdtr.ossi_state), 0U },
+			{ "bdtr-ossr-state",
+			  offsetof(struct hal_tim_host_config, bdtr.ossr_state),
+			  sizeof(((struct hal_tim_host_config *)0)->bdtr.ossr_state), 0U },
+			{ "bdtr-dead-time",
+			  offsetof(struct hal_tim_host_config, bdtr.dead_time),
+			  sizeof(((struct hal_tim_host_config *)0)->bdtr.dead_time), 0U },
+			{ "bdtr-lock-level",
+			  offsetof(struct hal_tim_host_config, bdtr.lock_level),
+			  sizeof(((struct hal_tim_host_config *)0)->bdtr.lock_level), 0U },
+		};
+		MINI_IGNORE_RESULT(device_read_int_props(
+			pdev, bdtr_props, sizeof(bdtr_props) / sizeof(bdtr_props[0]), cfg));
 	}
+#endif
 
 	return MINI_OK;
 }
@@ -1016,18 +1011,12 @@ MINI_WEAK mt_err_t vfs_tim_probe(struct device *pdev)
 	struct vfs_tim_priv *priv;
 	int		     pool_idx;
 	int		     ret;
-	/*<本处只能看这个是不是null, 不能看ops是不是null, 因为ops是通过device_set_priv设置的*/
-	if (!pdev)
-		return MINI_ERR_INVAL;
 
-	MINI_IGNORE_RESULT(MINI_TREE_DEVICE_MAGIC_CREATE(tim, pdev));
-
-	pool_idx = mini_slot_claim(&tim_priv_pool_ctrl);
-	if (pool_idx < 0)
-		return MINI_ERR_NOMEM;
-
-	priv = &tim_priv_pool[pool_idx];
-	mini_mem_set(priv, 0, sizeof(*priv));
+	priv = (struct vfs_tim_priv *)device_pool_claim(pdev, MINI_TREE_DEVICE_MAGIC_OF(tim),
+						       &tim_priv_pool_ctrl, tim_priv_pool,
+						       sizeof(tim_priv_pool[0]), &pool_idx);
+	if (!priv)
+		return pdev ? MINI_ERR_NOMEM : MINI_ERR_INVAL;
 	priv->pool_idx = pool_idx;
 
 	if (vfs_tim_priv_parse_dts(pdev, &priv->cfg) != MINI_OK) {
@@ -1086,38 +1075,25 @@ err_pool:
  * @param[in] pdev 设备对象指针
  * @return 成功返回 MINI_OK, 失败返回负数错误码
  */
+static mt_err_t vfs_tim_hw_deinit(struct device *pdev, void *priv_ptr)
+{
+	struct vfs_tim_priv *priv = (struct vfs_tim_priv *)priv_ptr;
+	MINI_UNUSED_PARAM(pdev);
+	MINI_IGNORE_RESULT(hal_tim_close(&priv->tim));
+	MINI_IGNORE_RESULT(hal_tim_device_deinit(&priv->tim));
+	return MINI_OK;
+}
+
 MINI_WEAK mt_err_t vfs_tim_remove(struct device *pdev)
 {
-	struct vfs_tim_priv  *priv;
-	struct dev_lifecycle *lc;
-	int		      pool_idx;
+	struct vfs_tim_priv *priv;
 
 	if (!pdev || !pdev->ops)
 		return MINI_ERR_INVAL;
 
 	priv = container_of(pdev->ops, struct vfs_tim_priv, ops);
-	lc   = device_lc(pdev);
-	if (IS_ERR(lc))
-		return PTR_ERR(lc);
-
-	pool_idx = priv->pool_idx;
-
-	dev_lc_remove_start(lc);
-	device_ops_unregister(pdev);
-
-	if (dev_lc_remove_drain(lc, MINI_WAIT_FOREVER) != MINI_OK) {
-		dev_lc_remove_finish(lc);
-		return MINI_ERR_IO;
-	}
-
-	MINI_IGNORE_RESULT(hal_tim_close(&priv->tim));
-	MINI_IGNORE_RESULT(hal_tim_device_deinit(&priv->tim));
-
-	mini_mem_set(priv, 0, sizeof(*priv));
-	MINI_IGNORE_RESULT(mini_slot_release(&tim_priv_pool_ctrl, pool_idx));
-
-	dev_lc_remove_finish(lc);
-	return MINI_OK;
+	return device_pool_remove(pdev, &tim_priv_pool_ctrl, tim_priv_pool,
+				  sizeof(tim_priv_pool[0]), priv->pool_idx, vfs_tim_hw_deinit);
 }
 
 /* 注册保持无条件: dtc-lite 扫描驱动注册宏时看不到 Kconfig 派生的 TIM_VFS_PRIV_COUNT;

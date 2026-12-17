@@ -39,92 +39,78 @@ mini_pre_execution(MINI_PRE_EXEC_PRIO_RES_POOL) static void vfs_can_priv_pool_in
 
 static mt_err_t vfs_can_priv_parse_dts(struct device *pdev, struct hal_can_bus_config *cfg)
 {
-	int can_base = 0, can_clk = 0;
-	int tx_port = 0, tx_pin = 0, tx_clk = 0, tx_af = 0;
-	int rx_port = 0, rx_pin = 0, rx_clk = 0, rx_af = 0;
-	int tx_output_type = 0, tx_speed = 0, tx_mode = 0, tx_pull = 0;
-	int rx_output_type = 0, rx_speed = 0, rx_mode = 0, rx_pull = 0;
-	int irqn = -1, irq_priority = 0, it_enable = 0;
-	int prescaler = 16, mode = 0, sjw = 0, bs1 = 0, bs2 = 0;
-	int auto_bus_off = 0, auto_wakeup = 0, auto_retransmit = 0;
-	int rx_fifo_locked = 0, tx_fifo_prio = 0, tt_mode = 0;
-
-	if (device_get_prop_int(pdev, "can-base", &can_base) != MINI_OK ||
-	    device_get_prop_int(pdev, "can-clk", &can_clk) != MINI_OK ||
-	    device_get_prop_int(pdev, "tx-port", &tx_port) != MINI_OK ||
-	    device_get_prop_int(pdev, "tx-pin", &tx_pin) != MINI_OK ||
-	    device_get_prop_int(pdev, "tx-clk", &tx_clk) != MINI_OK ||
-	    device_get_prop_int(pdev, "tx-af", &tx_af) != MINI_OK ||
-	    device_get_prop_int(pdev, "rx-port", &rx_port) != MINI_OK ||
-	    device_get_prop_int(pdev, "rx-pin", &rx_pin) != MINI_OK ||
-	    device_get_prop_int(pdev, "rx-clk", &rx_clk) != MINI_OK ||
-	    device_get_prop_int(pdev, "rx-af", &rx_af) != MINI_OK)
-		return MINI_ERR_INVAL;
-
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "tx-output-type", &tx_output_type));
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "tx-speed", &tx_speed));
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "tx-mode", &tx_mode));
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "tx-pull", &tx_pull));
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "rx-output-type", &rx_output_type));
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "rx-speed", &rx_speed));
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "rx-mode", &rx_mode));
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "rx-pull", &rx_pull));
-
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "irqn", &irqn));
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "irq-priority", &irq_priority));
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "it-enable", &it_enable));
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "prescaler", &prescaler));
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "mode", &mode));
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "sjw", &sjw));
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "bs1", &bs1));
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "bs2", &bs2));
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "auto-bus-off", &auto_bus_off));
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "auto-wakeup", &auto_wakeup));
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "auto-retransmit", &auto_retransmit));
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "rx-fifo-locked", &rx_fifo_locked));
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "tx-fifo-prio", &tx_fifo_prio));
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "tt-mode", &tt_mode));
+	static const struct device_int_prop_desc can_props[] = {
+		{ "can-base", offsetof(struct hal_can_bus_config, can),
+		  sizeof(((struct hal_can_bus_config *)0)->can), 1U },
+		{ "can-clk", offsetof(struct hal_can_bus_config, can_clk_periph),
+		  sizeof(((struct hal_can_bus_config *)0)->can_clk_periph), 1U },
+		{ "tx-port", offsetof(struct hal_can_bus_config, tx.port),
+		  sizeof(((struct hal_can_bus_config *)0)->tx.port), 1U },
+		{ "tx-pin", offsetof(struct hal_can_bus_config, tx.pin),
+		  sizeof(((struct hal_can_bus_config *)0)->tx.pin), 1U },
+		{ "tx-clk", offsetof(struct hal_can_bus_config, tx.clk_bus),
+		  sizeof(((struct hal_can_bus_config *)0)->tx.clk_bus), 1U },
+		{ "tx-af", offsetof(struct hal_can_bus_config, tx.af),
+		  sizeof(((struct hal_can_bus_config *)0)->tx.af), 1U },
+		{ "rx-port", offsetof(struct hal_can_bus_config, rx.port),
+		  sizeof(((struct hal_can_bus_config *)0)->rx.port), 1U },
+		{ "rx-pin", offsetof(struct hal_can_bus_config, rx.pin),
+		  sizeof(((struct hal_can_bus_config *)0)->rx.pin), 1U },
+		{ "rx-clk", offsetof(struct hal_can_bus_config, rx.clk_bus),
+		  sizeof(((struct hal_can_bus_config *)0)->rx.clk_bus), 1U },
+		{ "rx-af", offsetof(struct hal_can_bus_config, rx.af),
+		  sizeof(((struct hal_can_bus_config *)0)->rx.af), 1U },
+		{ "tx-output-type", offsetof(struct hal_can_bus_config, tx.output_type),
+		  sizeof(((struct hal_can_bus_config *)0)->tx.output_type), 0U },
+		{ "tx-speed", offsetof(struct hal_can_bus_config, tx.speed),
+		  sizeof(((struct hal_can_bus_config *)0)->tx.speed), 0U },
+		{ "tx-mode", offsetof(struct hal_can_bus_config, tx.mode),
+		  sizeof(((struct hal_can_bus_config *)0)->tx.mode), 0U },
+		{ "tx-pull", offsetof(struct hal_can_bus_config, tx.pull),
+		  sizeof(((struct hal_can_bus_config *)0)->tx.pull), 0U },
+		{ "rx-output-type", offsetof(struct hal_can_bus_config, rx.output_type),
+		  sizeof(((struct hal_can_bus_config *)0)->rx.output_type), 0U },
+		{ "rx-speed", offsetof(struct hal_can_bus_config, rx.speed),
+		  sizeof(((struct hal_can_bus_config *)0)->rx.speed), 0U },
+		{ "rx-mode", offsetof(struct hal_can_bus_config, rx.mode),
+		  sizeof(((struct hal_can_bus_config *)0)->rx.mode), 0U },
+		{ "rx-pull", offsetof(struct hal_can_bus_config, rx.pull),
+		  sizeof(((struct hal_can_bus_config *)0)->rx.pull), 0U },
+		{ "irqn", offsetof(struct hal_can_bus_config, irqn),
+		  sizeof(((struct hal_can_bus_config *)0)->irqn), 0U },
+		{ "irq-priority", offsetof(struct hal_can_bus_config, irq_priority),
+		  sizeof(((struct hal_can_bus_config *)0)->irq_priority), 0U },
+		{ "it-enable", offsetof(struct hal_can_bus_config, it_enable),
+		  sizeof(((struct hal_can_bus_config *)0)->it_enable), 0U },
+		{ "prescaler", offsetof(struct hal_can_bus_config, prescaler),
+		  sizeof(((struct hal_can_bus_config *)0)->prescaler), 0U },
+		{ "mode", offsetof(struct hal_can_bus_config, mode),
+		  sizeof(((struct hal_can_bus_config *)0)->mode), 0U },
+		{ "sjw", offsetof(struct hal_can_bus_config, sjw),
+		  sizeof(((struct hal_can_bus_config *)0)->sjw), 0U },
+		{ "bs1", offsetof(struct hal_can_bus_config, bs1),
+		  sizeof(((struct hal_can_bus_config *)0)->bs1), 0U },
+		{ "bs2", offsetof(struct hal_can_bus_config, bs2),
+		  sizeof(((struct hal_can_bus_config *)0)->bs2), 0U },
+		{ "auto-bus-off", offsetof(struct hal_can_bus_config, auto_bus_off),
+		  sizeof(((struct hal_can_bus_config *)0)->auto_bus_off), 0U },
+		{ "auto-wakeup", offsetof(struct hal_can_bus_config, auto_wakeup),
+		  sizeof(((struct hal_can_bus_config *)0)->auto_wakeup), 0U },
+		{ "auto-retransmit", offsetof(struct hal_can_bus_config, auto_retransmit),
+		  sizeof(((struct hal_can_bus_config *)0)->auto_retransmit), 0U },
+		{ "rx-fifo-locked", offsetof(struct hal_can_bus_config, rx_fifo_locked),
+		  sizeof(((struct hal_can_bus_config *)0)->rx_fifo_locked), 0U },
+		{ "tx-fifo-prio", offsetof(struct hal_can_bus_config, tx_fifo_prio),
+		  sizeof(((struct hal_can_bus_config *)0)->tx_fifo_prio), 0U },
+		{ "tt-mode", offsetof(struct hal_can_bus_config, tt_mode),
+		  sizeof(((struct hal_can_bus_config *)0)->tt_mode), 0U },
+	};
 
 	mini_mem_set(cfg, 0, sizeof(*cfg));
-	cfg->can	     = (uintptr_t)can_base;
-	cfg->can_clk_periph  = (uint32_t)can_clk;
-	cfg->irqn	     = (int32_t)irqn;
-	cfg->irq_priority    = (uint32_t)irq_priority;
-	cfg->it_enable	     = (uint32_t)it_enable;
-	cfg->prescaler	     = (uint32_t)prescaler;
-	cfg->mode	     = (uint32_t)mode;
-	cfg->sjw	     = (uint32_t)sjw;
-	cfg->bs1	     = (uint32_t)bs1;
-	cfg->bs2	     = (uint32_t)bs2;
-	cfg->auto_bus_off    = (uint32_t)auto_bus_off;
-	cfg->auto_wakeup     = (uint32_t)auto_wakeup;
-	cfg->auto_retransmit = (uint32_t)auto_retransmit;
-	cfg->rx_fifo_locked  = (uint32_t)rx_fifo_locked;
-	cfg->tx_fifo_prio    = (uint32_t)tx_fifo_prio;
-	cfg->tt_mode	     = (uint32_t)tt_mode;
+	cfg->irqn      = -1;
+	cfg->prescaler = 16U;
 
-	cfg->tx = (struct hal_can_pin_cfg){
-		.port	     = (uintptr_t)tx_port,
-		.pin	     = (uint16_t)tx_pin,
-		.clk_bus     = (uint32_t)tx_clk,
-		.af	     = (uint32_t)tx_af,
-		.output_type = (uint32_t)tx_output_type,
-		.speed	     = (uint32_t)tx_speed,
-		.mode	     = (uint32_t)tx_mode,
-		.pull	     = (uint32_t)tx_pull,
-	};
-	cfg->rx = (struct hal_can_pin_cfg){
-		.port	     = (uintptr_t)rx_port,
-		.pin	     = (uint16_t)rx_pin,
-		.clk_bus     = (uint32_t)rx_clk,
-		.af	     = (uint32_t)rx_af,
-		.output_type = (uint32_t)rx_output_type,
-		.speed	     = (uint32_t)rx_speed,
-		.mode	     = (uint32_t)rx_mode,
-		.pull	     = (uint32_t)rx_pull,
-	};
-
-	return MINI_OK;
+	return device_read_int_props(pdev, can_props, sizeof(can_props) / sizeof(can_props[0]), cfg);
 }
 
 MINI_WEAK mt_err_t vfs_can_priv_probe(struct device *pdev)
@@ -133,17 +119,11 @@ MINI_WEAK mt_err_t vfs_can_priv_probe(struct device *pdev)
 	int		     pool_idx;
 	int		     ret;
 
-	if (!pdev)
-		return MINI_ERR_INVAL;
-
-	MINI_IGNORE_RESULT(MINI_TREE_DEVICE_MAGIC_CREATE(can, pdev));
-
-	pool_idx = mini_slot_claim(&can_priv_pool_ctrl);
-	if (pool_idx < 0)
-		return MINI_ERR_NOMEM;
-
-	priv = &can_priv_pool[pool_idx];
-	mini_mem_set(priv, 0, sizeof(*priv));
+	priv = (struct vfs_can_priv *)device_pool_claim(pdev, MINI_TREE_DEVICE_MAGIC_OF(can),
+						       &can_priv_pool_ctrl, can_priv_pool,
+						       sizeof(can_priv_pool[0]), &pool_idx);
+	if (!priv)
+		return pdev ? MINI_ERR_NOMEM : MINI_ERR_INVAL;
 	priv->pool_idx = pool_idx;
 
 	ret = vfs_can_priv_parse_dts(pdev, &priv->cfg);
@@ -541,17 +521,11 @@ MINI_WEAK mt_err_t can_vfs_probe(struct device *pdev)
 	int		       pool_idx;
 	int		       ret;
 
-	if (!pdev)
-		return MINI_ERR_INVAL;
-
-	MINI_IGNORE_RESULT(MINI_TREE_DEVICE_MAGIC_CREATE(can, pdev));
-
-	pool_idx = mini_slot_claim(&client_pool_ctrl);
-	if (pool_idx < 0)
-		return MINI_ERR_NOMEM;
-
-	priv = &client_pool[pool_idx];
-	mini_mem_set(priv, 0, sizeof(*priv));
+	priv = (struct can_vfs_client *)device_pool_claim(pdev, MINI_TREE_DEVICE_MAGIC_OF(can),
+							   &client_pool_ctrl, client_pool,
+							   sizeof(client_pool[0]), &pool_idx);
+	if (!priv)
+		return pdev ? MINI_ERR_NOMEM : MINI_ERR_INVAL;
 	priv->pool_idx = pool_idx;
 
 	ret = can_bus_client_register(pdev, &bus_cli);
@@ -578,34 +552,26 @@ err_pool:
 	return ret;
 }
 
+static mt_err_t can_vfs_deinit_cb(struct device *pdev, void *ctx)
+{
+	struct can_vfs_client *priv = (struct can_vfs_client *)ctx;
+	(void)pdev;
+
+	can_bus_client_unregister(priv->bus_cli);
+	return MINI_OK;
+}
+
 MINI_WEAK mt_err_t can_vfs_remove(struct device *pdev)
 {
 	struct can_vfs_client *priv;
-	struct dev_lifecycle  *lc;
-	int		       pool_idx;
 
 	if (!pdev || !pdev->ops)
 		return MINI_ERR_INVAL;
 
 	priv = can_vfs_client_of(pdev);
-	lc   = device_lc(pdev);
-	if (IS_ERR(lc))
-		return PTR_ERR(lc);
-
-	pool_idx = priv->pool_idx;
-	dev_lc_remove_start(lc);
-	device_ops_unregister(pdev);
-
-	if (dev_lc_remove_drain(lc, MINI_WAIT_FOREVER) != MINI_OK) {
-		dev_lc_remove_finish(lc);
-		return MINI_ERR_IO;
-	}
-
-	can_bus_client_unregister(priv->bus_cli);
-	mini_mem_set(priv, 0, sizeof(*priv));
-	MINI_IGNORE_RESULT(mini_slot_release(&client_pool_ctrl, pool_idx));
-	dev_lc_remove_finish(lc);
-	return MINI_OK;
+	return device_pool_remove(pdev, &client_pool_ctrl, client_pool,
+				  sizeof(struct can_vfs_client), priv->pool_idx,
+				  can_vfs_deinit_cb);
 }
 
 DRIVER_REGISTER_WEAK(can_host, "mt-can-host", vfs_can_priv_probe, vfs_can_priv_remove)

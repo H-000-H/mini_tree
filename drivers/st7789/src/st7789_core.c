@@ -714,16 +714,25 @@ mt_err_t st7789_probe_common(struct device *pdev, int require_nocs)
 	struct device	     *dc_dev;
 	struct device	     *rst_dev;
 	struct device	     *bl_tim_dev;
-	int		      width	 = 0;
-	int		      height	 = 0;
-	int		      bl_active	 = 1;
-	int		      bl_channel = (int)ST7789_BL_CHANNEL_FALLBACK;
-	int		      madctl	 = 0;
-	int		      invert	 = 0;
 	int		      parent_cs	 = 0;
 	int		      max_trans	 = (int)ST7789_DEFAULT_CHUNK;
 	int		      pool_idx;
 	int		      ret;
+
+	static const struct device_int_prop_desc st7789_props[] = {
+		{ "width", offsetof(struct st7789_device, width),
+		  sizeof(((struct st7789_device *)0)->width), 1U },
+		{ "height", offsetof(struct st7789_device, height),
+		  sizeof(((struct st7789_device *)0)->height), 1U },
+		{ "bl-active-high", offsetof(struct st7789_device, bl_active_high),
+		  sizeof(((struct st7789_device *)0)->bl_active_high), 0U },
+		{ "bl-channel", offsetof(struct st7789_device, bl_channel),
+		  sizeof(((struct st7789_device *)0)->bl_channel), 0U },
+		{ "madctl", offsetof(struct st7789_device, madctl),
+		  sizeof(((struct st7789_device *)0)->madctl), 0U },
+		{ "invert", offsetof(struct st7789_device, invert),
+		  sizeof(((struct st7789_device *)0)->invert), 0U },
+	};
 
 	if (!pdev)
 		return MINI_ERR_INVAL;
@@ -734,11 +743,6 @@ mt_err_t st7789_probe_common(struct device *pdev, int require_nocs)
 	if (IS_ERR(dc_dev))
 		return PTR_ERR(dc_dev);
 
-	if (device_get_prop_int(pdev, "width", &width) != MINI_OK ||
-	    device_get_prop_int(pdev, "height", &height) != MINI_OK || width <= 0 || height <= 0 ||
-	    width > ST7789_MAX_WIDTH)
-		return MINI_ERR_INVAL;
-
 	rst_dev = device_get_phandle_dev(pdev, "reset-gpio");
 	if (IS_ERR(rst_dev))
 		rst_dev = NULL;
@@ -747,24 +751,22 @@ mt_err_t st7789_probe_common(struct device *pdev, int require_nocs)
 	if (IS_ERR(bl_tim_dev))
 		bl_tim_dev = NULL;
 
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "bl-active-high", &bl_active));
-
-	/* 背光 PWM 通道号: 必须与 DTS 里 TIM 的 active-chn-mask 对应。
-	 * 越界(或 DTS 未配)会让 hal_tim_pwm_update 直接返回 INVAL, 表现为亮度命令全失败,
-	 * 所以这里夹紧到 hal 认可的 1..4 (对应 CCR1..CCR4)。 */
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "bl-channel", &bl_channel));
-	if (bl_channel < 1 || bl_channel > (int)ST7789_BL_CHANNEL_MAX)
-		bl_channel = (int)ST7789_BL_CHANNEL_FALLBACK;
-
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "madctl", &madctl));
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "invert", &invert));
-
-	pool_idx = mini_slot_claim(&st7789_pool_ctrl);
-	if (pool_idx < 0)
+	lcd = (struct st7789_device *)device_pool_claim(pdev, NULL, &st7789_pool_ctrl, st7789_pool,
+							sizeof(st7789_pool[0]), &pool_idx);
+	if (!lcd)
 		return MINI_ERR_NOMEM;
 
-	lcd = &st7789_pool[pool_idx];
-	mini_mem_set(lcd, 0, sizeof(*lcd));
+	lcd->bl_active_high = 1;
+	lcd->bl_channel	    = ST7789_BL_CHANNEL_FALLBACK;
+	if (device_read_int_props(pdev, st7789_props,
+				  sizeof(st7789_props) / sizeof(st7789_props[0]), lcd) != MINI_OK ||
+	    lcd->width <= 0 || lcd->height <= 0 || lcd->width > ST7789_MAX_WIDTH) {
+		ret = MINI_ERR_INVAL;
+		goto err_pool;
+	}
+	if (lcd->bl_channel < 1U || lcd->bl_channel > ST7789_BL_CHANNEL_MAX)
+		lcd->bl_channel = ST7789_BL_CHANNEL_FALLBACK;
+	lcd->invert = lcd->invert ? 1U : 0U;
 
 	lcd->spi_dev = device_get_parent(pdev);
 	if (!lcd->spi_dev) {
@@ -795,12 +797,6 @@ mt_err_t st7789_probe_common(struct device *pdev, int require_nocs)
 	lcd->rst_dev	    = rst_dev;
 	lcd->bl_tim_dev	    = bl_tim_dev;
 	lcd->bl_arr	    = ST7789_BL_ARR_FALLBACK;
-	lcd->bl_channel	    = (uint32_t)bl_channel;
-	lcd->bl_active_high = bl_active;
-	lcd->width	    = width;
-	lcd->height	    = height;
-	lcd->madctl	    = (uint8_t)madctl;
-	lcd->invert	    = invert ? 1U : 0U;
 	lcd->bl_brightness  = 255U;
 	lcd->spi_chunk	    = (size_t)max_trans;
 	lcd->block_buf	    = st7789_block_buf[pool_idx];
@@ -813,7 +809,8 @@ mt_err_t st7789_probe_common(struct device *pdev, int require_nocs)
 	lcd->ops  = st7789_fops;
 	pdev->ops = &lcd->ops;
 
-	MT_LOG_INFO(tag, "probe OK: pool=%d %dx%d dc=%s bl=%s nocs=%d", pool_idx, width, height,
+	MT_LOG_INFO(tag, "probe OK: pool=%d %dx%d dc=%s bl=%s nocs=%d", pool_idx, lcd->width,
+		    lcd->height,
 		    device_get_name(dc_dev), bl_tim_dev ? device_get_name(bl_tim_dev) : "none",
 		    require_nocs);
 	return MINI_OK;
@@ -828,11 +825,19 @@ err_pool:
 /**
  * @brief 公共 remove：排空在途 io、灭背光并归还池项
  */
+static mt_err_t st7789_remove_deinit(struct device *pdev, void *priv)
+{
+	struct st7789_device *lcd = (struct st7789_device *)priv;
+	(void)pdev;
+
+	if (lcd->bl_tim.obj)
+		MINI_IGNORE_RESULT(st7789_apply_backlight(lcd, 0U));
+	return MINI_OK;
+}
+
 mt_err_t st7789_remove_common(struct device *pdev)
 {
 	struct st7789_device *lcd;
-	struct dev_lifecycle *lc;
-	int		      pool_idx;
 
 	if (!pdev)
 		return MINI_ERR_INVAL;
@@ -841,25 +846,6 @@ mt_err_t st7789_remove_common(struct device *pdev)
 	if (IS_ERR(lcd))
 		return PTR_ERR(lcd);
 
-	lc = device_lc(pdev);
-	if (IS_ERR(lc))
-		return PTR_ERR(lc);
-
-	pool_idx = (int)(lcd - st7789_pool);
-
-	dev_lc_remove_start(lc);
-	device_ops_unregister(pdev);
-
-	if (dev_lc_remove_drain(lc, MINI_WAIT_FOREVER) != MINI_OK) {
-		dev_lc_remove_finish(lc);
-		return MINI_ERR_IO;
-	}
-
-	if (lcd->bl_tim.obj)
-		MINI_IGNORE_RESULT(st7789_apply_backlight(lcd, 0U));
-
-	mini_mem_set(lcd, 0, sizeof(*lcd));
-	MINI_IGNORE_RESULT(mini_slot_release(&st7789_pool_ctrl, pool_idx));
-	dev_lc_remove_finish(lc);
-	return MINI_OK;
+	return device_pool_remove(pdev, &st7789_pool_ctrl, st7789_pool, sizeof(*lcd),
+				  (int)(lcd - st7789_pool), st7789_remove_deinit);
 }

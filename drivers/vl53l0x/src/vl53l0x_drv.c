@@ -377,16 +377,11 @@ static mt_err_t vl53l0x_probe(struct device *pdev)
 {
 	struct vl53l0x_device *dev;
 	int		       pool_idx, ret;
-	if (!pdev)
-		return MINI_ERR_INVAL;
-
-	MINI_IGNORE_RESULT(MINI_TREE_DEVICE_MAGIC_CREATE(vl53l0x, pdev));
-
-	pool_idx = mini_slot_claim(&vl53l0x_pool_ctrl);
-	if (pool_idx < 0)
-		return MINI_ERR_NOMEM;
-	dev = &vl53l0x_pool[pool_idx];
-	mini_mem_set(dev, 0, sizeof(*dev));
+	dev = device_pool_claim(pdev, MINI_TREE_DEVICE_MAGIC_OF(vl53l0x),
+	                        &vl53l0x_pool_ctrl, vl53l0x_pool,
+	                        sizeof(vl53l0x_pool[0]), &pool_idx);
+	if (!dev)
+		return pdev ? MINI_ERR_NOMEM : MINI_ERR_INVAL;
 	dev->i2c_dev = device_get_parent(pdev);
 	if (!dev->i2c_dev) {
 		ret = MINI_ERR_NODEV;
@@ -411,31 +406,24 @@ err:
 /**
  * @brief remove：排空在途 io、释放硬件并归还池项
  */
+static mt_err_t vl53l0x_remove_deinit(struct device *pdev, void *priv)
+{
+	struct vl53l0x_device *d = (struct vl53l0x_device *)priv;
+	(void)pdev;
+	vl53l0x_hw_destroy(d);
+	return MINI_OK;
+}
+
 static mt_err_t vl53l0x_remove(struct device *pdev)
 {
 	struct vl53l0x_device *dev;
-	struct dev_lifecycle  *lc;
-	int		       idx;
 	if (!pdev)
 		return MINI_ERR_INVAL;
 	dev = vl53l0x_get_drvdata(pdev);
 	if (IS_ERR(dev))
 		return PTR_ERR(dev);
-	lc = device_lc(pdev);
-	if (IS_ERR(lc))
-		return PTR_ERR(lc);
-	idx = (int)(dev - vl53l0x_pool);
-	dev_lc_remove_start(lc);
-	device_ops_unregister(pdev);
-	if (dev_lc_remove_drain(lc, MINI_WAIT_FOREVER) != MINI_OK) {
-		dev_lc_remove_finish(lc);
-		return MINI_ERR_IO;
-	}
-	vl53l0x_hw_destroy(dev);
-	mini_mem_set(dev, 0, sizeof(*dev));
-	MINI_IGNORE_RESULT(mini_slot_release(&vl53l0x_pool_ctrl, idx));
-	dev_lc_remove_finish(lc);
-	return MINI_OK;
+	return device_pool_remove(pdev, &vl53l0x_pool_ctrl, vl53l0x_pool, sizeof(*dev),
+				  (int)(dev - vl53l0x_pool), vl53l0x_remove_deinit);
 }
 
 DRIVER_REGISTER(vl53l0x, "mt-vl53l0x", vl53l0x_probe, vl53l0x_remove)

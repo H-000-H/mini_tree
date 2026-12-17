@@ -50,6 +50,22 @@
 			status = "okay";
 		};
 
+		gpio_buz: gpios-pin@1 {
+			compatible = "mt-gpios";
+			label = "gpio_buz";
+			reg = <1>;
+			gpio-port  = <GPIOC_BASE>;
+			gpio-pin   = <LL_GPIO_PIN_14>;
+			gpio-clk   = <LL_APB2_GRP1_PERIPH_GPIOC>;
+			gpio-mode  = <LL_GPIO_MODE_OUTPUT>;
+			gpio-pull  = <0>;
+			gpio-speed = <LL_GPIO_SPEED_FREQ_LOW>;
+			gpio-otype = <LL_GPIO_OUTPUT_PUSHPULL>;
+			gpio-intr  = <DTS_GPIO_DEFAULT_INTR>;
+			default-level = <0>;
+			status = "okay";
+		};
+
 		uart_cap: uart-cap {
 			compatible = "uart-platform-cap";
 			mini-tree,platform;
@@ -231,6 +247,78 @@
 					status = "okay";
 				};
 			};
+
+			i2c1_client_lux: i2c-client@23 {
+				compatible = "mt-i2c-master-client";
+				label = "i2c_lux";
+				reg = <0x23>;
+				i2c-address = <0x23>;
+				ack-enable = <1>;
+				status = "okay";
+
+				bh1750_0: bh1750@0 {
+					compatible = "mt-bh1750";
+					label = "lux0";
+					reg = <0>;
+					status = "okay";
+				};
+			};
+
+			i2c1_client_adc: i2c-client@48 {
+				compatible = "mt-i2c-master-client";
+				label = "i2c_adc";
+				reg = <0x48>;
+				i2c-address = <0x48>;
+				ack-enable = <1>;
+				status = "okay";
+
+				ads1115_0: ads1115@0 {
+					compatible = "mt-ads1115";
+					label = "extadc0";
+					reg = <0>;
+					status = "okay";
+				};
+			};
+
+			i2c1_client_pwr: i2c-client@40 {
+				compatible = "mt-i2c-master-client";
+				label = "i2c_pwr";
+				reg = <0x40>;
+				i2c-address = <0x40>;
+				ack-enable = <1>;
+				status = "okay";
+
+				ina219_0: ina219@0 {
+					compatible = "mt-ina219";
+					label = "pwr0";
+					reg = <0>;
+					status = "okay";
+				};
+			};
+
+			i2c1_client_io: i2c-client@20 {
+				compatible = "mt-i2c-master-client";
+				label = "i2c_io";
+				reg = <0x20>;
+				i2c-address = <0x20>;
+				ack-enable = <1>;
+				status = "okay";
+
+				pcf8574_0: pcf8574@0 {
+					compatible = "mt-pcf8574";
+					label = "ioext0";
+					reg = <0>;
+					status = "okay";
+				};
+			};
+		};
+
+		buzzer0: buzzer@0 {
+			compatible = "mt-buzzer";
+			label = "buz0";
+			reg = <0>;
+			beep-gpio = <&gpio_buz>;
+			status = "okay";
 		};
 
 		relay0: relay@0 {

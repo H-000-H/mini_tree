@@ -134,11 +134,19 @@ static mt_err_t parse_one_pin(struct device *pdev, const char *port_k, const cha
  */
 static mt_err_t parse_host(struct device *pdev, struct hal_i2s_bus_config *cfg, uint32_t role)
 {
+	static const struct device_int_prop_desc host_props[] = {
+		{ "spi-clk", offsetof(struct hal_i2s_bus_config, spi_clk_periph),
+		  sizeof(((struct hal_i2s_bus_config *)0)->spi_clk_periph), 1U },
+		{ "dma-tx-irqn", offsetof(struct hal_i2s_bus_config, irqn),
+		  sizeof(((struct hal_i2s_bus_config *)0)->irqn), 0U },
+		{ "dma-rx-irqn", offsetof(struct hal_i2s_bus_config, irqn_rx),
+		  sizeof(((struct hal_i2s_bus_config *)0)->irqn_rx), 0U },
+		{ "irq-priority", offsetof(struct hal_i2s_bus_config, irq_priority),
+		  sizeof(((struct hal_i2s_bus_config *)0)->irq_priority), 0U },
+		{ "it-enable", offsetof(struct hal_i2s_bus_config, it_enable),
+		  sizeof(((struct hal_i2s_bus_config *)0)->it_enable), 0U },
+	};
 	int value;
-	int irqn	 = -1;
-	int irqn_rx	 = -1;
-	int irq_priority = 0;
-	int it_enable	 = 0;
 
 	mini_mem_set(cfg, 0, sizeof(*cfg));
 	cfg->bus_role = role;
@@ -150,9 +158,9 @@ static mt_err_t parse_host(struct device *pdev, struct hal_i2s_bus_config *cfg, 
 		return MINI_ERR_INVAL;
 	cfg->spi = (uintptr_t)value;
 
-	if (device_get_prop_int(pdev, "spi-clk", &value) != MINI_OK)
+	if (device_read_int_props(pdev, host_props, sizeof(host_props) / sizeof(host_props[0]),
+				  cfg) != MINI_OK)
 		return MINI_ERR_INVAL;
-	cfg->spi_clk_periph = (uint32_t)value;
 
 	(void)parse_one_pin(pdev, "ws-port", "ws-pin", "ws-clk", "ws-af", &cfg->ws);
 	(void)parse_one_pin(pdev, "ck-port", "ck-pin", "ck-clk", "ck-af", &cfg->ck);
@@ -162,16 +170,11 @@ static mt_err_t parse_host(struct device *pdev, struct hal_i2s_bus_config *cfg, 
 	(void)parse_dma_tuple(pdev, "dma-rx-cfg", &cfg->dma_rx);
 
 	/* 虚拟中断 / NVIC: 对齐 ADC dma-irqn; 缺省不使能 */
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "dma-tx-irqn", &irqn));
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "dma-rx-irqn", &irqn_rx));
-	if (irqn < 0)
+	if (cfg->irqn < 0) {
+		int irqn = -1;
 		MINI_IGNORE_RESULT(device_get_prop_int(pdev, "dma-irqn", &irqn));
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "irq-priority", &irq_priority));
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "it-enable", &it_enable));
-	cfg->irqn	  = (int32_t)irqn;
-	cfg->irqn_rx	  = (int32_t)irqn_rx;
-	cfg->irq_priority = (uint32_t)irq_priority;
-	cfg->it_enable	  = (uint32_t)it_enable;
+		cfg->irqn = (int32_t)irqn;
+	}
 
 	return MINI_OK;
 }
@@ -184,19 +187,22 @@ static mt_err_t parse_host(struct device *pdev, struct hal_i2s_bus_config *cfg, 
  */
 static mt_err_t parse_client(struct device *pdev, struct hal_i2s_device_config *cfg)
 {
-	int value;
+	static const struct device_int_prop_desc client_props[] = {
+		{ "i2s-mode", offsetof(struct hal_i2s_device_config, mode),
+		  sizeof(((struct hal_i2s_device_config *)0)->mode), 0U },
+		{ "i2s-standard", offsetof(struct hal_i2s_device_config, standard),
+		  sizeof(((struct hal_i2s_device_config *)0)->standard), 0U },
+		{ "data-format", offsetof(struct hal_i2s_device_config, data_format),
+		  sizeof(((struct hal_i2s_device_config *)0)->data_format), 0U },
+		{ "mclk-output", offsetof(struct hal_i2s_device_config, mclk_output),
+		  sizeof(((struct hal_i2s_device_config *)0)->mclk_output), 0U },
+		{ "audio-freq", offsetof(struct hal_i2s_device_config, audio_freq),
+		  sizeof(((struct hal_i2s_device_config *)0)->audio_freq), 0U },
+	};
 
 	mini_mem_set(cfg, 0, sizeof(*cfg));
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "i2s-mode", &value));
-	cfg->mode = (uint32_t)value;
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "i2s-standard", &value));
-	cfg->standard = (uint32_t)value;
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "data-format", &value));
-	cfg->data_format = (uint32_t)value;
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "mclk-output", &value));
-	cfg->mclk_output = (uint32_t)value;
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "audio-freq", &value));
-	cfg->audio_freq = (uint32_t)value;
+	MINI_IGNORE_RESULT(device_read_int_props(
+		pdev, client_props, sizeof(client_props) / sizeof(client_props[0]), cfg));
 	return MINI_OK;
 }
 
@@ -213,17 +219,11 @@ static mt_err_t host_probe(struct device *pdev, uint32_t role)
 	int			  idx;
 	int			  ret;
 
-	if (!pdev)
-		return MINI_ERR_INVAL;
-
-	MINI_IGNORE_RESULT(MINI_TREE_DEVICE_MAGIC_CREATE(i2s, pdev));
-
-	idx = mini_slot_claim(&host_pool_ctrl);
-	if (idx < 0)
-		return MINI_ERR_NOMEM;
-
-	priv = &host_pool[idx];
-	mini_mem_set(priv, 0, sizeof(*priv));
+	priv = (struct vfs_i2s_host_priv *)device_pool_claim(pdev, MINI_TREE_DEVICE_MAGIC_OF(i2s),
+						       &host_pool_ctrl, host_pool,
+						       sizeof(host_pool[0]), &idx);
+	if (!priv)
+		return pdev ? MINI_ERR_NOMEM : MINI_ERR_INVAL;
 	priv->pool_idx = idx;
 
 	ret = parse_host(pdev, &priv->cfg, role);
@@ -760,17 +760,11 @@ MINI_WEAK mt_err_t vfs_i2s_client_probe(struct device *pdev)
 	int		       idx;
 	int		       ret;
 
-	if (!pdev)
-		return MINI_ERR_INVAL;
-
-	MINI_IGNORE_RESULT(MINI_TREE_DEVICE_MAGIC_CREATE(i2s, pdev));
-
-	idx = mini_slot_claim(&client_pool_ctrl);
-	if (idx < 0)
-		return MINI_ERR_NOMEM;
-
-	priv = &client_pool[idx];
-	mini_mem_set(priv, 0, sizeof(*priv));
+	priv = (struct vfs_i2s_client *)device_pool_claim(pdev, MINI_TREE_DEVICE_MAGIC_OF(i2s),
+							   &client_pool_ctrl, client_pool,
+							   sizeof(client_pool[0]), &idx);
+	if (!priv)
+		return pdev ? MINI_ERR_NOMEM : MINI_ERR_INVAL;
 	priv->pool_idx	= idx;
 	priv->xfer_mode = I2S_XFER_AUTO;
 
@@ -806,31 +800,25 @@ err:
  * @param[in] pdev 设备对象指针
  * @return 成功返回 MINI_OK, 失败返回负数错误码
  */
+static mt_err_t vfs_i2s_client_deinit_cb(struct device *pdev, void *ctx)
+{
+	struct vfs_i2s_client *priv = (struct vfs_i2s_client *)ctx;
+	(void)pdev;
+
+	i2s_bus_client_unregister(priv->bus_cli);
+	return MINI_OK;
+}
+
 MINI_WEAK mt_err_t vfs_i2s_client_remove(struct device *pdev)
 {
 	struct vfs_i2s_client *priv = device_get_priv(pdev);
-	struct dev_lifecycle  *lc;
-	int		       idx;
 
 	if (IS_ERR(priv))
 		return PTR_ERR(priv);
 
-	lc = device_lc(pdev);
-	if (IS_ERR(lc))
-		return PTR_ERR(lc);
-
-	idx = priv->pool_idx;
-	dev_lc_remove_start(lc);
-	device_ops_unregister(pdev);
-	if (dev_lc_remove_drain(lc, MINI_WAIT_FOREVER) != MINI_OK) {
-		dev_lc_remove_finish(lc);
-		return MINI_ERR_IO;
-	}
-
-	i2s_bus_client_unregister(priv->bus_cli);
-	MINI_IGNORE_RESULT(mini_slot_release(&client_pool_ctrl, idx));
-	dev_lc_remove_finish(lc);
-	return MINI_OK;
+	return device_pool_remove(pdev, &client_pool_ctrl, client_pool,
+				  sizeof(struct vfs_i2s_client), priv->pool_idx,
+				  vfs_i2s_client_deinit_cb);
 }
 
 DRIVER_REGISTER_WEAK(i2s_host_master, "mt-i2s-master", vfs_i2s_host_probe_master,

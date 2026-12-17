@@ -366,20 +366,12 @@ static const struct file_operations epaper_fops = {
 static mt_err_t epaper_probe(struct device *pdev)
 {
 	struct epaper_device *dev;
-	int		      width   = 0;
-	int		      height  = 0;
-	int		      busy_to = 0;
 	int		      pool_idx, ret;
-	if (!pdev)
-		return MINI_ERR_INVAL;
-
-	MINI_IGNORE_RESULT(MINI_TREE_DEVICE_MAGIC_CREATE(epaper, pdev));
-
-	pool_idx = mini_slot_claim(&epaper_pool_ctrl);
-	if (pool_idx < 0)
-		return MINI_ERR_NOMEM;
-	dev = &epaper_pool[pool_idx];
-	mini_mem_set(dev, 0, sizeof(*dev));
+	dev = device_pool_claim(pdev, MINI_TREE_DEVICE_MAGIC_OF(epaper),
+	                        &epaper_pool_ctrl, epaper_pool,
+	                        sizeof(epaper_pool[0]), &pool_idx);
+	if (!dev)
+		return pdev ? MINI_ERR_NOMEM : MINI_ERR_INVAL;
 	dev->spi_dev = device_get_parent(pdev);
 	if (!dev->spi_dev) {
 		ret = MINI_ERR_NODEV;
@@ -394,17 +386,27 @@ static mt_err_t epaper_probe(struct device *pdev)
 	}
 
 	/* 几何参数走 DTS（必填），不依赖驱动内部默认常量 */
-	if (device_get_prop_int(pdev, "width", &width) != MINI_OK ||
-	    device_get_prop_int(pdev, "height", &height) != MINI_OK || width <= 0 || height <= 0) {
-		MT_LOG_ERROR(tag, "probe requires width/height in DTS");
-		ret = MINI_ERR_INVAL;
-		goto err;
+	{
+		static const struct device_int_prop_desc epaper_props[] = {
+			{ "width", offsetof(struct epaper_device, width),
+			  sizeof(((struct epaper_device *)0)->width), 1U },
+			{ "height", offsetof(struct epaper_device, height),
+			  sizeof(((struct epaper_device *)0)->height), 1U },
+			{ "busy-timeout-ms", offsetof(struct epaper_device, busy_timeout_ms),
+			  sizeof(((struct epaper_device *)0)->busy_timeout_ms), 0U },
+		};
+		dev->busy_timeout_ms = EPAPER_BUSY_TIMEOUT_MS;
+		if (device_read_int_props(pdev, epaper_props,
+					  sizeof(epaper_props) / sizeof(epaper_props[0]), dev) !=
+			    MINI_OK ||
+		    dev->width <= 0 || dev->height <= 0) {
+			MT_LOG_ERROR(tag, "probe requires width/height in DTS");
+			ret = MINI_ERR_INVAL;
+			goto err;
+		}
+		if ((int)dev->busy_timeout_ms <= 0)
+			dev->busy_timeout_ms = EPAPER_BUSY_TIMEOUT_MS;
 	}
-	dev->width	     = width;
-	dev->height	     = height;
-	dev->busy_timeout_ms = EPAPER_BUSY_TIMEOUT_MS;
-	if (device_get_prop_int(pdev, "busy-timeout-ms", &busy_to) == MINI_OK && busy_to > 0)
-		dev->busy_timeout_ms = (uint32_t)busy_to;
 
 	if (device_set_priv(pdev, dev) != MINI_OK) {
 		ret = MINI_ERR_IO;
@@ -412,7 +414,7 @@ static mt_err_t epaper_probe(struct device *pdev)
 	}
 	dev->ops  = epaper_fops;
 	pdev->ops = &dev->ops;
-	MT_LOG_INFO(tag, "probe OK pool=%dev %dx%dev", pool_idx, width, height);
+	MT_LOG_INFO(tag, "probe OK pool=%dev %dx%dev", pool_idx, dev->width, dev->height);
 	return MINI_OK;
 err:
 	pdev->ops = NULL;
@@ -424,31 +426,24 @@ err:
 /**
  * @brief remove：排空在途 io、释放硬件并归还池项
  */
+static mt_err_t epaper_remove_deinit(struct device *pdev, void *priv)
+{
+	struct epaper_device *d = (struct epaper_device *)priv;
+	(void)pdev;
+	epaper_hw_destroy(d);
+	return MINI_OK;
+}
+
 static mt_err_t epaper_remove(struct device *pdev)
 {
 	struct epaper_device *dev;
-	struct dev_lifecycle *lc;
-	int		      idx;
 	if (!pdev)
 		return MINI_ERR_INVAL;
 	dev = epaper_get_drvdata(pdev);
 	if (IS_ERR(dev))
 		return PTR_ERR(dev);
-	lc = device_lc(pdev);
-	if (IS_ERR(lc))
-		return PTR_ERR(lc);
-	idx = (int)(dev - epaper_pool);
-	dev_lc_remove_start(lc);
-	device_ops_unregister(pdev);
-	if (dev_lc_remove_drain(lc, MINI_WAIT_FOREVER) != MINI_OK) {
-		dev_lc_remove_finish(lc);
-		return MINI_ERR_IO;
-	}
-	epaper_hw_destroy(dev);
-	mini_mem_set(dev, 0, sizeof(*dev));
-	MINI_IGNORE_RESULT(mini_slot_release(&epaper_pool_ctrl, idx));
-	dev_lc_remove_finish(lc);
-	return MINI_OK;
+	return device_pool_remove(pdev, &epaper_pool_ctrl, epaper_pool, sizeof(*dev),
+				  (int)(dev - epaper_pool), epaper_remove_deinit);
 }
 
 DRIVER_REGISTER(epaper, "mt-epaper", epaper_probe, epaper_remove)

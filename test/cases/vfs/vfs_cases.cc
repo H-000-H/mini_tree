@@ -44,18 +44,51 @@ namespace vfs_dts_detail
 
         for (std::uint32_t i = 0u; i < node->prop_count; ++i)
         {
-            if (std::strcmp(node->props[i].key, key) == 0)
-                return node->props[i].value;
+            if (std::strcmp(node->props[i].key, key) == 0 &&
+                node->props[i].type == DEVICE_PROP_STR)
+                return node->props[i].u.str;
         }
         return nullptr;
     }
 
+    std::uint32_t prop_get_u32(device_id_t id, const char* key) noexcept
+    {
+        const device_node* node = board_node_get(id);
+        if (!node || !node->props)
+            return 0u;
+
+        for (std::uint32_t i = 0u; i < node->prop_count; ++i)
+        {
+            if (std::strcmp(node->props[i].key, key) == 0)
+            {
+                if (node->props[i].type == DEVICE_PROP_INT)
+                    return static_cast<std::uint32_t>(node->props[i].u.int_val);
+                if (node->props[i].type == DEVICE_PROP_STR && node->props[i].u.str)
+                    return static_cast<std::uint32_t>(std::strtoul(node->props[i].u.str, nullptr, 0));
+                return 0u;
+            }
+        }
+        return 0u;
+    }
+
     bool prop_u32(device_id_t id, const char* key, std::uint32_t expected) noexcept
     {
-        const char* val = prop_str(id, key);
-        if (!val)
+        const device_node* node = board_node_get(id);
+        if (!node || !node->props)
             return false;
-        return static_cast<std::uint32_t>(std::strtoul(val, nullptr, 0)) == expected;
+
+        for (std::uint32_t i = 0u; i < node->prop_count; ++i)
+        {
+            if (std::strcmp(node->props[i].key, key) == 0)
+            {
+                if (node->props[i].type == DEVICE_PROP_INT)
+                    return static_cast<std::uint32_t>(node->props[i].u.int_val) == expected;
+                if (node->props[i].type == DEVICE_PROP_STR && node->props[i].u.str)
+                    return static_cast<std::uint32_t>(std::strtoul(node->props[i].u.str, nullptr, 0)) == expected;
+                return false;
+            }
+        }
+        return false;
     }
 
     hal_uart_bus_host g_uart_host{};
@@ -219,21 +252,21 @@ namespace test
             using vfs_dts_detail::g_uart_dev;
 
             hal_uart_config cfg{};
-            cfg.uart      = static_cast<std::uintptr_t>(std::strtoul(prop_str(DEV_ID_UART_1, "uart-base"), nullptr, 0));
-            cfg.baud_rate = static_cast<std::uint32_t>(std::strtoul(prop_str(DEV_ID_UART_1, "uart-baud"), nullptr, 0));
+            cfg.uart      = static_cast<std::uintptr_t>(vfs_dts_detail::prop_get_u32(DEV_ID_UART_1, "uart-base"));
+            cfg.baud_rate = vfs_dts_detail::prop_get_u32(DEV_ID_UART_1, "uart-baud");
             cfg.irqn      = -1;
             cfg.it_enable = 0u;
             cfg.stop_bits = 1u;
 
-            cfg.tx.port  = static_cast<std::uintptr_t>(std::strtoul(prop_str(DEV_ID_UART_1, "tx-port"), nullptr, 0));
-            cfg.tx.pin   = static_cast<std::uint16_t>(std::strtoul(prop_str(DEV_ID_UART_1, "tx-pin"), nullptr, 0));
-            cfg.tx.af    = static_cast<std::uint32_t>(std::strtoul(prop_str(DEV_ID_UART_1, "tx-af"), nullptr, 0));
+            cfg.tx.port  = static_cast<std::uintptr_t>(vfs_dts_detail::prop_get_u32(DEV_ID_UART_1, "tx-port"));
+            cfg.tx.pin   = static_cast<std::uint16_t>(vfs_dts_detail::prop_get_u32(DEV_ID_UART_1, "tx-pin"));
+            cfg.tx.af    = vfs_dts_detail::prop_get_u32(DEV_ID_UART_1, "tx-af");
             cfg.tx.mode  = 2u;
             cfg.tx.speed = 3u;
 
-            cfg.rx.port  = static_cast<std::uintptr_t>(std::strtoul(prop_str(DEV_ID_UART_1, "rx-port"), nullptr, 0));
-            cfg.rx.pin   = static_cast<std::uint16_t>(std::strtoul(prop_str(DEV_ID_UART_1, "rx-pin"), nullptr, 0));
-            cfg.rx.af    = static_cast<std::uint32_t>(std::strtoul(prop_str(DEV_ID_UART_1, "rx-af"), nullptr, 0));
+            cfg.rx.port  = static_cast<std::uintptr_t>(vfs_dts_detail::prop_get_u32(DEV_ID_UART_1, "rx-port"));
+            cfg.rx.pin   = static_cast<std::uint16_t>(vfs_dts_detail::prop_get_u32(DEV_ID_UART_1, "rx-pin"));
+            cfg.rx.af    = vfs_dts_detail::prop_get_u32(DEV_ID_UART_1, "rx-af");
             cfg.rx.mode  = 2u;
             cfg.rx.speed = 3u;
 
@@ -255,10 +288,10 @@ namespace test
             using vfs_dts_detail::g_led;
             using vfs_dts_detail::g_uart_host;
 
-            g_led.port      = static_cast<std::uintptr_t>(std::strtoul(prop_str(DEV_ID_GPIOS_PIN_0, "gpio-port"), nullptr, 0));
-            g_led.pin       = static_cast<std::uint32_t>(std::strtoul(prop_str(DEV_ID_GPIOS_PIN_0, "gpio-pin"), nullptr, 0));
-            g_led.clk_bus   = static_cast<std::uintptr_t>(std::strtoul(prop_str(DEV_ID_GPIOS_PIN_0, "gpio-clk"), nullptr, 0));
-            g_led.cfg.mode  = static_cast<std::uint32_t>(std::strtoul(prop_str(DEV_ID_GPIOS_PIN_0, "gpio-mode"), nullptr, 0));
+            g_led.port      = static_cast<std::uintptr_t>(vfs_dts_detail::prop_get_u32(DEV_ID_GPIOS_PIN_0, "gpio-port"));
+            g_led.pin       = vfs_dts_detail::prop_get_u32(DEV_ID_GPIOS_PIN_0, "gpio-pin");
+            g_led.clk_bus   = static_cast<std::uintptr_t>(vfs_dts_detail::prop_get_u32(DEV_ID_GPIOS_PIN_0, "gpio-clk"));
+            g_led.cfg.mode  = vfs_dts_detail::prop_get_u32(DEV_ID_GPIOS_PIN_0, "gpio-mode");
             g_led.cfg.pull  = 0u;
             g_led.cfg.speed = 3u;
             g_led.is_used   = true;

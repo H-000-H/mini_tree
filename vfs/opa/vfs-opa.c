@@ -79,34 +79,27 @@ static const struct file_operations opa_fops = {
 
 static mt_err_t vfs_opa_parse_dts(struct device *pdev, struct hal_opa_config *cfg)
 {
-	int value = 0;
+	static const struct device_int_prop_desc opa_props[] = {
+		{ "instance", offsetof(struct hal_opa_config, instance),
+		  sizeof(((struct hal_opa_config *)0)->instance), 1U },
+		{ "mode", offsetof(struct hal_opa_config, mode),
+		  sizeof(((struct hal_opa_config *)0)->mode), 0U },
+		{ "pga-gain", offsetof(struct hal_opa_config, pga_gain),
+		  sizeof(((struct hal_opa_config *)0)->pga_gain), 0U },
+		{ "pos-input", offsetof(struct hal_opa_config, pos_input),
+		  sizeof(((struct hal_opa_config *)0)->pos_input), 0U },
+		{ "neg-input", offsetof(struct hal_opa_config, neg_input),
+		  sizeof(((struct hal_opa_config *)0)->neg_input), 0U },
+		{ "flags", offsetof(struct hal_opa_config, flags),
+		  sizeof(((struct hal_opa_config *)0)->flags), 0U },
+	};
 
 	mini_mem_set(cfg, 0, sizeof(*cfg));
-	if (device_get_prop_int(pdev, "instance", &value) != MINI_OK || value < 0)
+	cfg->pga_gain = 1U;
+	if (device_read_int_props(pdev, opa_props, sizeof(opa_props) / sizeof(opa_props[0]), cfg) !=
+		    MINI_OK ||
+	    cfg->pga_gain == 0U)
 		return MINI_ERR_INVAL;
-	cfg->instance = (uint8_t)value;
-
-	value = 0;
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "mode", &value));
-	cfg->mode = (uint8_t)value;
-
-	value = 1;
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "pga-gain", &value));
-	if (value <= 0)
-		return MINI_ERR_INVAL;
-	cfg->pga_gain = (uint8_t)value;
-
-	value = 0;
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "pos-input", &value));
-	cfg->pos_input = (uint8_t)value;
-
-	value = 0;
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "neg-input", &value));
-	cfg->neg_input = (uint8_t)value;
-
-	value = 0;
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "flags", &value));
-	cfg->flags = (uint32_t)value;
 
 	return MINI_OK;
 }
@@ -117,17 +110,10 @@ MINI_WEAK mt_err_t vfs_opa_probe(struct device *pdev)
 	struct hal_opa_config cfg;
 	int		      idx, ret;
 
-	if (!pdev)
-		return MINI_ERR_INVAL;
-
-	MINI_IGNORE_RESULT(MINI_TREE_DEVICE_MAGIC_CREATE(opa, pdev));
-
-	idx = mini_slot_claim(&pool_ctrl);
-	if (idx < 0)
-		return MINI_ERR_NOMEM;
-
-	priv = &pool[idx];
-	mini_mem_set(priv, 0, sizeof(*priv));
+	priv = (struct vfs_opa_priv *)device_pool_claim(pdev, MINI_TREE_DEVICE_MAGIC_OF(opa),
+						       &pool_ctrl, pool, sizeof(pool[0]), &idx);
+	if (!priv)
+		return pdev ? MINI_ERR_NOMEM : MINI_ERR_INVAL;
 	priv->pool_idx = idx;
 
 	ret = vfs_opa_parse_dts(pdev, &cfg);

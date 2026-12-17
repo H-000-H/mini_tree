@@ -260,32 +260,28 @@ static const struct file_operations flash_fops = {
 
 static mt_err_t vfs_flash_parse_dts(struct device *pdev, struct hal_flash_config *cfg)
 {
-	int value = 0;
+	static const struct device_int_prop_desc flash_props[] = {
+		{ "base-addr", offsetof(struct hal_flash_config, base_addr),
+		  sizeof(((struct hal_flash_config *)0)->base_addr), 1U },
+		{ "size", offsetof(struct hal_flash_config, size),
+		  sizeof(((struct hal_flash_config *)0)->size), 1U },
+		{ "erase-size", offsetof(struct hal_flash_config, erase_size),
+		  sizeof(((struct hal_flash_config *)0)->erase_size), 0U },
+		{ "write-align", offsetof(struct hal_flash_config, write_align),
+		  sizeof(((struct hal_flash_config *)0)->write_align), 0U },
+		{ "flags", offsetof(struct hal_flash_config, flags),
+		  sizeof(((struct hal_flash_config *)0)->flags), 0U },
+	};
 
 	mini_mem_set(cfg, 0, sizeof(*cfg));
-	if (device_get_prop_int(pdev, "base-addr", &value) != MINI_OK)
-		return MINI_ERR_INVAL;
-	cfg->base_addr = (uintptr_t)(uint32_t)value;
+	cfg->erase_size	 = 4096U;
+	cfg->write_align = 4U;
 
-	if (device_get_prop_int(pdev, "size", &value) != MINI_OK || value <= 0)
+	if (device_read_int_props(pdev, flash_props, sizeof(flash_props) / sizeof(flash_props[0]),
+				  cfg) != MINI_OK)
 		return MINI_ERR_INVAL;
-	cfg->size = (uint32_t)value;
-
-	value = 4096;
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "erase-size", &value));
-	if (value <= 0)
+	if ((int)cfg->size <= 0 || (int)cfg->erase_size <= 0 || (int)cfg->write_align <= 0)
 		return MINI_ERR_INVAL;
-	cfg->erase_size = (uint32_t)value;
-
-	value = 4;
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "write-align", &value));
-	if (value <= 0)
-		return MINI_ERR_INVAL;
-	cfg->write_align = (uint32_t)value;
-
-	value = 0;
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "flags", &value));
-	cfg->flags = (uint32_t)value;
 
 	return MINI_OK;
 }
@@ -296,17 +292,10 @@ MINI_WEAK mt_err_t vfs_flash_probe(struct device *pdev)
 	struct hal_flash_config cfg;
 	int			idx, ret;
 
-	if (!pdev)
-		return MINI_ERR_INVAL;
-
-	MINI_IGNORE_RESULT(MINI_TREE_DEVICE_MAGIC_CREATE(flash, pdev));
-
-	idx = mini_slot_claim(&pool_ctrl);
-	if (idx < 0)
-		return MINI_ERR_NOMEM;
-
-	priv = &pool[idx];
-	mini_mem_set(priv, 0, sizeof(*priv));
+	priv = (struct vfs_flash_priv *)device_pool_claim(pdev, MINI_TREE_DEVICE_MAGIC_OF(flash),
+							 &pool_ctrl, pool, sizeof(pool[0]), &idx);
+	if (!priv)
+		return pdev ? MINI_ERR_NOMEM : MINI_ERR_INVAL;
 	priv->pool_idx = idx;
 
 	ret = vfs_flash_parse_dts(pdev, &cfg);
@@ -335,11 +324,18 @@ err:
 	return ret;
 }
 
+static mt_err_t vfs_flash_deinit_cb(struct device *pdev, void *ctx)
+{
+	struct vfs_flash_priv *priv = (struct vfs_flash_priv *)ctx;
+	(void)pdev;
+
+	MINI_IGNORE_RESULT(hal_flash_deinit(&priv->flash));
+	return MINI_OK;
+}
+
 MINI_WEAK mt_err_t vfs_flash_remove(struct device *pdev)
 {
 	struct vfs_flash_priv *priv;
-	struct dev_lifecycle  *lc;
-	int		       idx;
 
 	if (!pdev)
 		return MINI_ERR_INVAL;
@@ -348,23 +344,8 @@ MINI_WEAK mt_err_t vfs_flash_remove(struct device *pdev)
 	if (IS_ERR(priv))
 		return PTR_ERR(priv);
 
-	lc = device_lc(pdev);
-	if (IS_ERR(lc))
-		return PTR_ERR(lc);
-
-	idx = priv->pool_idx;
-	dev_lc_remove_start(lc);
-	device_ops_unregister(pdev);
-	if (dev_lc_remove_drain(lc, MINI_WAIT_FOREVER) != MINI_OK) {
-		dev_lc_remove_finish(lc);
-		return MINI_ERR_IO;
-	}
-
-	MINI_IGNORE_RESULT(hal_flash_deinit(&priv->flash));
-	mini_mem_set(priv, 0, sizeof(*priv));
-	MINI_IGNORE_RESULT(mini_slot_release(&pool_ctrl, idx));
-	dev_lc_remove_finish(lc);
-	return MINI_OK;
+	return device_pool_remove(pdev, &pool_ctrl, pool, sizeof(struct vfs_flash_priv),
+				  priv->pool_idx, vfs_flash_deinit_cb);
 }
 
 DRIVER_REGISTER_WEAK(vfs_flash, "mt-flash", vfs_flash_probe, vfs_flash_remove)

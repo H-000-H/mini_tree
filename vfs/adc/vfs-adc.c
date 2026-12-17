@@ -193,9 +193,6 @@ mini_pre_execution(MINI_PRE_EXEC_PRIO_RES_POOL) static void vfs_adc_priv_pool_in
 static mt_err_t vfs_adc_priv_parse_dts(struct device *pdev, hal_adc_host_config *cfg)
 {
 	struct vfs_adc_priv *priv;
-	int		     adc_base	 = 0;
-	int		     channel_num = 0;
-	int		     tmp	 = 0;
 	int		     pin_arr[VFS_ADC_PIN_FIELD_COUNT];
 	int		     multi_arr[VFS_ADC_MULTI_FIELD_COUNT];
 	int		     dma_arr[VFS_ADC_DMA_FIELD_COUNT];
@@ -208,61 +205,56 @@ static mt_err_t vfs_adc_priv_parse_dts(struct device *pdev, hal_adc_host_config 
 	cfg->multi_cfg = &priv->multi;
 	/* private_cfg 由 probe 按需分配绑定 (仅 DMA 模式), 此处保持 NULL */
 
-	if (device_get_prop_int(pdev, "adc-base", &adc_base) != MINI_OK)
-		return MINI_ERR_INVAL;
-	cfg->adc_handle = (uintptr_t)adc_base;
+	static const struct device_int_prop_desc adc_props[] = {
+		{ "adc-base", offsetof(hal_adc_host_config, adc_handle),
+		  sizeof(((hal_adc_host_config *)0)->adc_handle), 1U },
+		{ "adc-clk-bus", offsetof(hal_adc_host_config, config.adc_clk_bus),
+		  sizeof(((hal_adc_host_config *)0)->config.adc_clk_bus), 1U },
+		{ "channel-num", offsetof(hal_adc_host_config, config.channel_num),
+		  sizeof(((hal_adc_host_config *)0)->config.channel_num), 1U },
+		{ "resolution", offsetof(hal_adc_host_config, config.resolution),
+		  sizeof(((hal_adc_host_config *)0)->config.resolution), 1U },
+		{ "align", offsetof(hal_adc_host_config, config.align),
+		  sizeof(((hal_adc_host_config *)0)->config.align), 1U },
+		{ "sequencer-mode", offsetof(hal_adc_host_config, config.sequencer_mode),
+		  sizeof(((hal_adc_host_config *)0)->config.sequencer_mode), 1U },
+		{ "continuous-mode", offsetof(hal_adc_host_config, config.continuous_mode),
+		  sizeof(((hal_adc_host_config *)0)->config.continuous_mode), 1U },
+		{ "trigger-src", offsetof(hal_adc_host_config, config.trigger_src),
+		  sizeof(((hal_adc_host_config *)0)->config.trigger_src), 1U },
+		{ "sequencer-length", offsetof(hal_adc_host_config, config.SequencerLength),
+		  sizeof(((hal_adc_host_config *)0)->config.SequencerLength), 1U },
+		{ "sequencer-discont", offsetof(hal_adc_host_config, config.SequencerDiscont),
+		  sizeof(((hal_adc_host_config *)0)->config.SequencerDiscont), 1U },
+		{ "eoc-flag", offsetof(hal_adc_host_config, config.EOC_flag),
+		  sizeof(((hal_adc_host_config *)0)->config.EOC_flag), 1U },
+		{ "dma-mode", offsetof(hal_adc_host_config, config.dma_mode),
+		  sizeof(((hal_adc_host_config *)0)->config.dma_mode), 1U },
+		{ "output-buf", offsetof(hal_adc_host_config, config.output_buf),
+		  sizeof(((hal_adc_host_config *)0)->config.output_buf), 1U },
+		{ "internal-ch-enable", offsetof(hal_adc_host_config, config.internal_ch_enable),
+		  sizeof(((hal_adc_host_config *)0)->config.internal_ch_enable), 0U },
+		{ "internal-ch-select", offsetof(hal_adc_host_config, config.internal_ch_select),
+		  sizeof(((hal_adc_host_config *)0)->config.internal_ch_select), 0U },
+		{ "dma-reg-mode", offsetof(hal_adc_host_config, config.dma_reg_mode),
+		  sizeof(((hal_adc_host_config *)0)->config.dma_reg_mode), 0U },
+		{ "sw-trigger", offsetof(hal_adc_host_config, config.sw_trigger),
+		  sizeof(((hal_adc_host_config *)0)->config.sw_trigger), 0U },
+		{ "dma-irqn", offsetof(hal_adc_host_config, dma_cfg.dma_irqn),
+		  sizeof(((hal_adc_host_config *)0)->dma_cfg.dma_irqn), 0U },
+		{ "dma-irq-priority", offsetof(hal_adc_host_config, dma_cfg.dma_irq_priority),
+		  sizeof(((hal_adc_host_config *)0)->dma_cfg.dma_irq_priority), 0U },
+	};
 
-	if (device_get_prop_int(pdev, "adc-clk-bus", &tmp) != MINI_OK)
-		return MINI_ERR_INVAL;
-	cfg->config.adc_clk_bus = (int32_t)tmp;
-	if (device_get_prop_int(pdev, "channel-num", &channel_num) != MINI_OK)
-		return MINI_ERR_INVAL;
-	if (device_get_prop_int(pdev, "resolution", &tmp) != MINI_OK)
-		return MINI_ERR_INVAL;
-	cfg->config.resolution = (int32_t)tmp;
-	if (device_get_prop_int(pdev, "align", &tmp) != MINI_OK)
-		return MINI_ERR_INVAL;
-	cfg->config.align = (int32_t)tmp;
-	if (device_get_prop_int(pdev, "sequencer-mode", &tmp) != MINI_OK)
-		return MINI_ERR_INVAL;
-	cfg->config.sequencer_mode = (int32_t)tmp;
-	if (device_get_prop_int(pdev, "continuous-mode", &tmp) != MINI_OK)
-		return MINI_ERR_INVAL;
-	cfg->config.continuous_mode = (int32_t)tmp;
-	if (device_get_prop_int(pdev, "trigger-src", &tmp) != MINI_OK)
-		return MINI_ERR_INVAL;
-	cfg->config.trigger_src = (int32_t)tmp;
-	if (device_get_prop_int(pdev, "sequencer-length", &tmp) != MINI_OK)
-		return MINI_ERR_INVAL;
-	cfg->config.SequencerLength = (int32_t)tmp;
-	if (device_get_prop_int(pdev, "sequencer-discont", &tmp) != MINI_OK)
-		return MINI_ERR_INVAL;
-	cfg->config.SequencerDiscont = (int32_t)tmp;
-	if (device_get_prop_int(pdev, "eoc-flag", &tmp) != MINI_OK)
-		return MINI_ERR_INVAL;
-	cfg->config.EOC_flag = (int32_t)tmp;
-	if (device_get_prop_int(pdev, "dma-mode", &tmp) != MINI_OK)
-		return MINI_ERR_INVAL;
-	cfg->config.dma_mode = (int32_t)tmp;
-	if (device_get_prop_int(pdev, "output-buf", &tmp) != MINI_OK)
-		return MINI_ERR_INVAL;
-	cfg->config.output_buf = (int32_t)tmp;
-
-	if (channel_num <= 0 || channel_num > HAL_ADC_MAX_CHANNELS)
+	cfg->dma_cfg.dma_irqn = -1;
+	if (device_read_int_props(pdev, adc_props, sizeof(adc_props) / sizeof(adc_props[0]), cfg) !=
+	    MINI_OK)
 		return MINI_ERR_INVAL;
 
-	cfg->config.channel_num = (int32_t)channel_num;
-	cfg->channel_count	= (uint32_t)channel_num;
+	if (cfg->config.channel_num <= 0 || cfg->config.channel_num > HAL_ADC_MAX_CHANNELS)
+		return MINI_ERR_INVAL;
 
-	if (device_get_prop_int(pdev, "internal-ch-enable", &tmp) == MINI_OK)
-		cfg->config.internal_ch_enable = (int32_t)tmp;
-
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "internal-ch-select", &tmp));
-	cfg->config.internal_ch_select = (uint32_t)tmp;
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "dma-reg-mode", &tmp));
-	cfg->config.dma_reg_mode = (uint32_t)tmp;
-	MINI_IGNORE_RESULT(device_get_prop_int(pdev, "sw-trigger", &tmp));
-	cfg->config.sw_trigger = (uint32_t)tmp;
+	cfg->channel_count = (uint32_t)cfg->config.channel_num;
 
 	if (device_get_prop_int_array(pdev, "gpio-pin", pin_arr, VFS_ADC_PIN_FIELD_COUNT) ==
 	    VFS_ADC_PIN_FIELD_COUNT) {
@@ -277,14 +269,6 @@ static mt_err_t vfs_adc_priv_parse_dts(struct device *pdev, hal_adc_host_config 
 	} else
 		return MINI_ERR_INVAL;
 
-	{
-		int dma_irqn = -1, dma_irq_prio = 0;
-		MINI_IGNORE_RESULT(device_get_prop_int(pdev, "dma-irqn", &dma_irqn));
-		MINI_IGNORE_RESULT(device_get_prop_int(pdev, "dma-irq-priority", &dma_irq_prio));
-		cfg->dma_cfg.dma_irqn	      = (int32_t)dma_irqn;
-		cfg->dma_cfg.dma_irq_priority = (uint32_t)dma_irq_prio;
-	}
-
 	if (device_get_prop_int_array(pdev, "multi-cfg", multi_arr, VFS_ADC_MULTI_FIELD_COUNT) ==
 	    VFS_ADC_MULTI_FIELD_COUNT) {
 		cfg->multi_cfg->multimode      = (uint32_t)multi_arr[0];
@@ -294,14 +278,7 @@ static mt_err_t vfs_adc_priv_parse_dts(struct device *pdev, hal_adc_host_config 
 	} else
 		return MINI_ERR_INVAL;
 
-	{
-		int dma_irqn = -1, dma_irq_prio = 0;
-		MINI_IGNORE_RESULT(device_get_prop_int(pdev, "dma-irqn", &dma_irqn));
-		MINI_IGNORE_RESULT(device_get_prop_int(pdev, "dma-irq-priority", &dma_irq_prio));
-		cfg->dma_cfg.dma_irqn	      = (int32_t)dma_irqn;
-		cfg->dma_cfg.dma_irq_priority = (uint32_t)dma_irq_prio;
-	}
-
+#if !defined(DTC_GEN_ADC_DMA_USED) || DTC_GEN_ADC_DMA_USED
 	if (device_get_prop_int_array(pdev, "dma-cfg", dma_arr, VFS_ADC_DMA_FIELD_COUNT) ==
 	    VFS_ADC_DMA_FIELD_COUNT) {
 		cfg->dma_cfg.dma_handle		  = (uintptr_t)dma_arr[0];
@@ -330,8 +307,9 @@ static mt_err_t vfs_adc_priv_parse_dts(struct device *pdev, hal_adc_host_config 
 		cfg->dma_cfg.dma_irqn	      = (int32_t)dma_irqn;
 		cfg->dma_cfg.dma_irq_priority = (uint32_t)dma_irq_prio;
 	}
+#endif
 
-	for (int chan_index = 0; chan_index < channel_num; chan_index++) {
+	for (int chan_index = 0; chan_index < cfg->config.channel_num; chan_index++) {
 		char key[VFS_ADC_KEY_MAX];
 		int  ch_arr[VFS_ADC_CHANNEL_FIELD_COUNT];
 
@@ -490,17 +468,11 @@ MINI_WEAK mt_err_t vfs_adc_probe(struct device *pdev)
 	int		     pool_idx;
 	int		     ret;
 
-	if (!pdev)
-		return MINI_ERR_INVAL;
-
-	MINI_IGNORE_RESULT(MINI_TREE_DEVICE_MAGIC_CREATE(adc, pdev));
-
-	pool_idx = mini_slot_claim(&adc_priv_pool_ctrl);
-	if (pool_idx < 0)
-		return MINI_ERR_NOMEM;
-
-	priv = &adc_priv_pool[pool_idx];
-	mini_mem_set(priv, 0, sizeof(*priv));
+	priv = (struct vfs_adc_priv *)device_pool_claim(pdev, MINI_TREE_DEVICE_MAGIC_OF(adc),
+						       &adc_priv_pool_ctrl, adc_priv_pool,
+						       sizeof(adc_priv_pool[0]), &pool_idx);
+	if (!priv)
+		return pdev ? MINI_ERR_NOMEM : MINI_ERR_INVAL;
 	priv->pool_idx	   = pool_idx;
 	priv->dma_pool_idx = -1;
 
@@ -567,26 +539,10 @@ err_pool:
  * @param[in] pdev 设备对象指针
  * @return 成功返回 MINI_OK, 失败返回负数错误码
  */
-MINI_WEAK mt_err_t vfs_adc_remove(struct device *pdev)
+static mt_err_t vfs_adc_deinit_cb(struct device *pdev, void *ctx)
 {
-	if (!pdev || !pdev->ops)
-		return MINI_ERR_INVAL;
-	struct vfs_adc_priv  *priv;
-	struct dev_lifecycle *lc;
-	int		      pool_idx;
-
-	priv = container_of(pdev->ops, struct vfs_adc_priv, ops);
-	lc   = device_lc(pdev);
-	if (IS_ERR(lc))
-		return PTR_ERR(lc);
-
-	pool_idx = priv->pool_idx;
-	dev_lc_remove_start(lc);
-	device_ops_unregister(pdev);
-	if (dev_lc_remove_drain(lc, MINI_WAIT_FOREVER) != MINI_OK) {
-		dev_lc_remove_finish(lc);
-		return MINI_ERR_IO;
-	}
+	struct vfs_adc_priv *priv = (struct vfs_adc_priv *)ctx;
+	(void)pdev;
 
 	MINI_IGNORE_RESULT(hal_adc_deinit_all_adcx(&priv->adc));
 	MINI_IGNORE_RESULT(hal_adc_device_deinit(&priv->adc));
@@ -597,12 +553,20 @@ MINI_WEAK mt_err_t vfs_adc_remove(struct device *pdev)
 		priv->cfg.private_cfg = NULL;
 		priv->dma_pool_idx    = -1;
 	}
-
-	mini_mem_set(priv, 0, sizeof(*priv));
-	MINI_IGNORE_RESULT(mini_slot_release(&adc_priv_pool_ctrl, pool_idx));
-
-	dev_lc_remove_finish(lc);
 	return MINI_OK;
+}
+
+MINI_WEAK mt_err_t vfs_adc_remove(struct device *pdev)
+{
+	struct vfs_adc_priv *priv;
+
+	if (!pdev || !pdev->ops)
+		return MINI_ERR_INVAL;
+
+	priv = container_of(pdev->ops, struct vfs_adc_priv, ops);
+	return device_pool_remove(pdev, &adc_priv_pool_ctrl, adc_priv_pool,
+				  sizeof(struct vfs_adc_priv), priv->pool_idx,
+				  vfs_adc_deinit_cb);
 }
 
 DRIVER_REGISTER_WEAK(vfs_adc_priv, "mt-adc", vfs_adc_probe, vfs_adc_remove)
