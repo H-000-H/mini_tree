@@ -31,15 +31,30 @@ set(LINKER_SCRIPT "${CMAKE_CURRENT_SOURCE_DIR}/STM32F103C8_FLASH.ld")
 add_executable(${PROJECT_NAME}
     board/startup_it.c
     app/led/app_led.cc
+    app/led/thread/led-thread.cc
     app/uart/app_uart.cc
+    app/uart/thread/console-thread.cc
     app/spi/app_spi.cc
+    app/sensor/app_sensor.cc
+    app/sensor/thread/sensor-thread.cc
+    app/display/app_display.cc
+    app/display/thread/display-thread.cc
+    app/thread/app-thread.cc
     app/main.cc
 )
 
 target_include_directories(${PROJECT_NAME} PRIVATE
     app/led
+    app/led/thread
     app/uart
+    app/uart/thread
     app/spi
+    app/sensor
+    app/sensor/thread
+    app/display
+    app/display/thread
+    app/telemetry
+    app/thread
 )
 
 target_link_libraries(${PROJECT_NAME} PRIVATE
