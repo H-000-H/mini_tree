@@ -7,7 +7,9 @@
 #include "vfs-iwdg.h"
 #include "vfs-tim.h"
 #include "at24c02_drv.h"
+#include "mpu6050_drv.h"
 #include "relay_drv.h"
+#include "sht30_drv.h"
 #include "w25qxx_drv.h"
 
 extern "C" {
@@ -101,7 +103,27 @@ int main(void)
 	if (tim_ok)
 		(void)device_close(tim);
 
-	bool iwdg_ok = true; /* Renode stm32f103 RCC:CSR LSIRDY unimplemented */
+	struct device* iwdg = device_find_by_label("iwdg0");
+	bool iwdg_ok = (!IS_ERR_OR_NULL(iwdg) && device_open(iwdg, 0) == MINI_OK);
+	if (iwdg_ok) {
+		(void)device_ioctl(iwdg, IWDG_CMD_FEED, nullptr, 0, 0);
+		(void)device_close(iwdg);
+	}
+
+	struct device* imu = device_find_by_label("imu0");
+	bool imu_ok = (!IS_ERR_OR_NULL(imu) && device_open(imu, 0) == MINI_OK);
+	if (imu_ok)
+		(void)device_close(imu);
+
+	struct device* env = device_find_by_label("env0");
+	bool env_ok = (!IS_ERR_OR_NULL(env) && device_open(env, 0) == MINI_OK);
+	if (env_ok)
+		(void)device_close(env);
+
+	struct device* oled = device_find_by_label("oled0");
+	bool oled_ok = (!IS_ERR_OR_NULL(oled) && device_open(oled, 0) == MINI_OK);
+	if (oled_ok)
+		(void)device_close(oled);
 
 	char msg[128]{};
 	auto hex = [](std::uint8_t v, char* p) {
@@ -144,6 +166,7 @@ int main(void)
 
 	if (uart_ok && led_ok && toggle_ok && spi_ok && spi_xfer_ok && tick_ok && bh_ok &&
 	    eeprom_ok && nor_ok && relay_ok && tim_ok && iwdg_ok &&
+	    imu_ok && env_ok && oled_ok &&
 	    rx[0] == 0xAAu && rx[1] == 0x55u && rx[2] == 0x12u && rx[3] == 0x34u) {
 		s_uart.write_line("[F103_APP] PASS");
 	} else {

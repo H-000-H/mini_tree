@@ -183,6 +183,54 @@
 					status = "okay";
 				};
 			};
+
+			i2c1_client_imu: i2c-client@68 {
+				compatible = "mt-i2c-master-client";
+				label = "i2c_imu";
+				reg = <0x68>;
+				i2c-address = <0x68>;
+				ack-enable = <1>;
+				status = "okay";
+
+				mpu6050_0: mpu6050@0 {
+					compatible = "mt-mpu6050";
+					label = "imu0";
+					reg = <0>;
+					status = "okay";
+				};
+			};
+
+			i2c1_client_env: i2c-client@44 {
+				compatible = "mt-i2c-master-client";
+				label = "i2c_env";
+				reg = <0x44>;
+				i2c-address = <0x44>;
+				ack-enable = <1>;
+				status = "okay";
+
+				sht30_0: sht30@0 {
+					compatible = "mt-sht30";
+					label = "env0";
+					reg = <0>;
+					status = "okay";
+				};
+			};
+
+			i2c1_client_oled: i2c-client@3c {
+				compatible = "mt-i2c-master-client";
+				label = "i2c_oled";
+				reg = <0x3c>;
+				i2c-address = <0x3c>;
+				ack-enable = <1>;
+				status = "okay";
+
+				ssd1306_0: ssd1306@0 {
+					compatible = "mt-ssd1306";
+					label = "oled0";
+					reg = <0>;
+					status = "okay";
+				};
+			};
 		};
 
 		relay0: relay@0 {
@@ -215,7 +263,7 @@
 			label = "iwdg0";
 			reg = <0>;
 			timeout-ms = <1000>;
-			status = "disabled";
+			status = "okay";
 		};
 	};
 };
