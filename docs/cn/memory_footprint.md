@@ -265,10 +265,52 @@ pahole -H 1 fw.elf
 
 ---
 
-## 9. STM32F103C8T6（`test/test2-mem-test`）满额压测
+## 9. STM32F103C8T6（`test/test2-mem-test`）多配置与满额压测
 
-> 目标 `STM32F103C8T6`（Cortex-M3，无 FPU，`64 KB Flash / 20 KB RAM`，`MinSizeRel / -Os`），运行 4 个 C++ `xtask` 协作协程、32 个 DTS 节点、11 个活跃外设驱动（`w25qxx`、`at24c02`、`mpu6050`、`sht30`、`ssd1306`、`bh1750`、`ads1115`、`ina219`、`pcf8574`、`relay`、`buzzer`）、`bh_work_queue` 与 `mini-log`（`2048 B` 环），并通过 Renode 串口遥测验证（详见 [test/test2-mem-test/FULL_LOAD_REPORT.md](../../test/test2-mem-test/FULL_LOAD_REPORT.md)）。
+> 目标 `STM32F103C8T6`（Cortex-M3，无 FPU，`64 KB Flash / 20 KB RAM`，`MinSizeRel / -Os`），运行 4 个 C++ `xtask` 协作协程任务（`LedThread`、`SensorThread`、`DisplayThread`、`ConsoleThread`）、`bh_work_queue` 与 `mini-log`（`2048 B` 环）。
 
-- **FLASH**：**`60,668 B / 65,536 B`（`92.57%`）**，剩余 `4,868 B`（`.isr_vector` `304 B` + `.ARM.exidx` `8 B` + `.text` `60,140 B` + `.init_array` `104 B` + `.fini_array` `4 B` + `.data` `108 B`）。
-- **RAM**：**`20,344 B / 20,480 B`（`99.34%`）**，剩余 `136 B`（`.data` `108 B` + `.bss` `16,140 B` + `._user_heap_stack` `4,096 B`）。
-- **Flash 分层拆解（`build_os/f103_app_test.map`）**：`board_hal/` `12,383 B`、`app/ + startup_it.c` `10,639 B`、`vfs/` `8,084 B`、`drivers/` `8,068 B`、`dts-gen` `4,299 B`、`toolchain` `3,678 B`、`bus/` `3,616 B`、`board/` `2,844 B`、`stm32f1_periph/` `2,201 B`、`mini-log/` `1,530 B`、`xtask/` `1,202 B`、`bh/` `928 B`、`algorithm/` `382 B`、`core/` `344 B`、`system/` `290 B`、`arch/ + hal/` `82 B`。
+### 9.1 阶段对比与段占用（`arm-none-eabi-size -A`）
+
+| 阶段 | DTS / 驱动 | Flash (text+data) | Flash 占比 (`65,536 B`) | RAM (data+bss+heap/stack) | RAM 占比 (`20,480 B`) |
+| :--- | :--- | ---: | ---: | ---: | ---: |
+| **F103 基础业务** | 22 节点 / 6 驱动（含 `iwdg0`） | 59,960 B | 91.49% | 11,048 B | 53.95% |
+| **F103 RAM 压测** | 22 节点 / 6 驱动 + 上层 RAM 缓冲 | 60,216 B | 91.88% | 20,272 B | 98.98% |
+| **F103 双满额（Flash + RAM）** | **32 节点 / 11 驱动** + 上层 RAM 缓冲 | **60,668 B** | **92.57%** | **20,344 B** | **99.34%** |
+
+**32 节点 / 11 驱动满额段明细**：
+- **FLASH（`60,668 B`，余 `4,868 B`）**：`.isr_vector` `304 B` + `.ARM.exidx` `8 B` + `.text` `60,140 B` + `.init_array` `104 B` + `.fini_array` `4 B` + `.data` `108 B`
+- **RAM（`20,344 B`，余 `136 B`）**：`.data` `108 B` + `.bss` `16,140 B` + `._user_heap_stack` `4,096 B`
+
+### 9.2 满额活跃设备与上层缓冲清单
+
+- **11 个活跃外设驱动（32 个 DTS 节点）**：`w25qxx`（`nor0`，SPI1）、`at24c02`（`eeprom0`，I2C1 `0x50`）、`mpu6050`（`imu0`，I2C1 `0x68`）、`sht30`（`env0`，I2C1 `0x44`）、`ssd1306`（`oled0`，I2C1 `0x3C`）、`bh1750`（`lux0`，I2C1 `0x23`）、`ads1115`（`extadc0`，I2C1 `0x48`）、`ina219`（`pwr0`，I2C1 `0x40`）、`pcf8574`（`ioext0`，I2C1 `0x20`）、`buzzer`（`buz0`，`GPIOC 14`）、`relay`（`relay0`，`led0`），另含 `usart1`（`console`）、`tim2`（`tim0`）与 `iwdg0`。
+- **上层与运行时 RAM 缓冲**：`TelemetryBus` 历史环（`256 × 16 B = 4,096 B`）、OLED `128×64` 双帧缓冲（`2,048 B`）、`mini-log` 环形缓冲（`2,048 B`）、SPI NOR 扇区缓存（`256 B`）、UART 帧缓冲（`256 B`）。
+
+### 9.3 分层静态占用拆解（`build_os/f103_app_test.map`）
+
+| 模块 / 层 | Flash (B) | 说明 |
+| :--- | ---: | :--- |
+| `board_hal/` | 12,383 | ST LL 硬件适配层 |
+| `app/` + `startup_it.c` | 10,639 | 中断向量表、4 个 C++ 协程线程与业务服务类 |
+| `vfs/` | 8,084 | `gpio`、`uart`、`spi`、`i2c`、`tim`、`iwdg` |
+| `drivers/` | 8,068 | 11 个外设驱动 |
+| `dts-gen` | 4,299 | 生成的 `board_probe.c` + `board_devtable.c`（32 节点） |
+| `toolchain` | 3,678 | `newlib-nano` / `libgcc` |
+| `bus/` | 3,616 | `spi`、`i2c`、`uart` 总线核心与收发缓冲 |
+| `board/` | 2,844 | 设备/驱动注册表与生命周期管理 |
+| `stm32f1_periph/` | 2,201 | ST CMSIS + LL 库 |
+| `mini-log/` | 1,530 | `2048 B` 环形缓冲 + 格式化器 + 端口胶水 |
+| `xtask/` | 1,202 | 协作式调度器与 `x_sem_t` |
+| `bh/` | 928 | 下半部 `work_queue` |
+| `algorithm/` | 382 | 环形/双缓冲原语 |
+| `core/` | 344 | 裸机后端、tick 与槽位工具 |
+| `system/` | 290 | `mini_tree_init()`、`mini_tree_start_with_schedule()` |
+| `arch/` + `hal/` | 82 | Cortex-M3 胶水与核心 HAL |
+
+### 9.4 Renode 仿真验证
+
+仿真时按 `test/test2-mem-test/README.md` 约定将 `iwdg0` 设为 `disabled`（Renode `stm32f103.repl` 未仿真 `RCC:CSR LSIRDY`），`renode/stm32f103_test.repl` 挂载全部 8 路 I2C `EchoI2CDevice`（`0x50`、`0x68`、`0x44`、`0x3C`、`0x23`、`0x48`、`0x40`、`0x20`），`usart1` 输出：
+
+```text
+!*[app] services started[telemetry] seq=1 T=0.00C avg=0.00C RH=0.00% lux=0 adc=0 V=0mV io=0x00 relay=0
+```
