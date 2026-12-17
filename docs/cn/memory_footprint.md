@@ -220,3 +220,55 @@ pahole -H 1 fw.elf
 ```
 
 > Kconfig 默认值不是“生成默认全开”：`EVENT_BUS` / `BH_WORK_QUEUE` / `USB` 默认关，仅显式 `CONFIG_*=y` 才编入；lwIP 可选协议（DHCP/DNS/Netconn/Socket/分片/回调等）默认关；`OS_MUTEX_POOL_SIZE` / `OS_SEM_POOL_SIZE` 非网络默认 0。核对旧 `.config` 是否还固化着旧的 `=y` 行，再判断占用。
+
+
+---
+
+## 8. ESP32-S3（ESP-IDF v6.1）三阶段实测
+
+> 基于 `v1.4.6.3` / `1.4.6~3` 版本在 `/tmp/esp32s3_minitree_test` 独立工程中实测（Xtensa LX7，内置 `DIRAM 341,760 B` + `IRAM 16,384 B`，ESP-IDF `v6.1`，`xtensa-esp32s3-elf-gcc 15.2.0`，`-Os`，FreeRTOS 后端 + `porting/examples/esp_idf/` HAL）。
+
+### 8.1 ESP-IDF v6.1 接入要点
+
+1. **`sdkconfig.defaults` 显式指定 `CONFIG_OS_FREERTOS=y`**：避免 `sdkconfig.h` 默认生成 `CONFIG_OS_BARE=1` 导致 `mini_backend_freertos.c` 条件编译冲突。
+2. **静态锁存储尺寸覆盖**：ESP-IDF v6.1 SMP FreeRTOS 下 `StaticSemaphore_t` 大于默认 `76 B`，工程侧按 `core/include/mini_backend.h` 说明通过编译宏覆盖：
+   `add_compile_definitions(MINI_MUTEX_STORAGE_SIZE=128U MINI_SEM_STORAGE_SIZE=128U)`
+3. **GPIO 中断使能符号**：`hal/gpio/hal_gpio.c` 在 `ESP_PLATFORM` 下关闭 weak 桩，`board_hal` 中的 `hal_gpio_esp.c` 需提供 `hal_gpio_irq_enable()` 实现。
+
+### 8.2 三阶段配置与整机镜像占用（`idf.py size`）
+
+- **Stage 1（最小构建）**：空工程仅调用 `mini_tree_init()`（仅 `cpu@0` + `chosen`，`BH_WORK_QUEUE=n`、`EVENT_BUS=n`）。
+- **Stage 2（标准多外设构建）**：31 个 DTS 节点 + 11 个外设驱动（`w25qxx`、`at24c02`、`mpu6050`、`sht30`、`ssd1306`、`bh1750`、`ads1115`、`ina219`、`pcf8574`、`relay`、`buzzer`）+ `gpio` / `uart` / `spi` / `i2c` / `tim` + `BH_WORK_QUEUE=y` + `EVENT_BUS=y`。
+- **Stage 3（压满构建）**：在 Stage 2 基础上叠加 `268,288 B` 上层业务静态缓冲区（QVGA RGB565 显存 `153,600 B` + 遥测历史环 `65,536 B` + I2S PCM 缓冲 `32,768 B` + OTA 缓存 `16,384 B`）。
+
+| 指标 | Stage 1（最小） | Stage 2（多外设） | Stage 3（压满） |
+| :--- | ---: | ---: | ---: |
+| **Total image size** | **163,512 B** | **298,800 B** | **298,860 B** |
+| **Flash Code (`.text`)** | 67,024 B | 154,380 B | 154,440 B |
+| **Flash Data (`.rodata` + `.appdesc` + `.tdata`)** | 39,744 B | 71,960 B | 71,960 B |
+| **DIRAM 占用（总 `341,760 B`）** | **43,636 B (12.77%)** | **71,960 B (21.06%)** | **340,248 B (99.56%)** |
+| └─ DIRAM `.text` / `.data` / `.bss` | 27,863 / 12,461 / 3,312 B | 43,095 / 12,945 / 15,920 B | 43,095 / 12,945 / 284,208 B |
+| **DIRAM 剩余** | 298,124 B | 269,800 B | **1,512 B** |
+| **IRAM（总 `16,384 B`）** | 16,384 B (100.0%) | 16,384 B (100.0%) | 16,384 B (100.0%) |
+
+### 8.3 `mini-tree` 及核心组件拆解（`esp_idf_size --archives`）
+
+| 归档库 | 阶段 | 总贡献 (B) | DIRAM (B) | Flash Code (B) | Flash Data (B) | IRAM (B) |
+| :--- | :--- | ---: | ---: | ---: | ---: | ---: |
+| **`libmini_tree.a`** | **Stage 1（最小）** | **5,797** | **673**（`.bss 657 + .data 16`） | **4,909** | **215** | 0 |
+| **`libmini_tree.a`** | **Stage 2 / 3** | **44,341** | **10,862**（`.bss 10,846 + .data 16`） | **28,201** | **5,278** | 0 |
+| `libboard_hal.a` | Stage 1（最小） | 13 | 0 | 13 | 0 | 0 |
+| `libboard_hal.a` | Stage 2 / 3 | 8,141 | 2,104 | 6,037 | 0 | 0 |
+| `libfreertos.a` | Stage 1（最小） | 17,484 | 8,651 | 7,262 | 1,243 | 328 |
+| `libfreertos.a` | Stage 2 / 3 | 18,709 | 8,835 | 8,094 | 1,440 | 340 |
+| `libmain.a` | Stage 1 / Stage 2 / Stage 3 | 8 / 141 / 268,491 | 0 / 0 / 268,288 | 8 / 85 / 147 | 0 / 56 / 56 | 0 |
+
+---
+
+## 9. STM32F103C8T6（`test/test2-mem-test`）满额压测
+
+> 目标 `STM32F103C8T6`（Cortex-M3，无 FPU，`64 KB Flash / 20 KB RAM`，`MinSizeRel / -Os`），运行 4 个 C++ `xtask` 协作协程、32 个 DTS 节点、11 个活跃外设驱动（`w25qxx`、`at24c02`、`mpu6050`、`sht30`、`ssd1306`、`bh1750`、`ads1115`、`ina219`、`pcf8574`、`relay`、`buzzer`）、`bh_work_queue` 与 `mini-log`（`2048 B` 环），并通过 Renode 串口遥测验证（详见 [test/test2-mem-test/FULL_LOAD_REPORT.md](../../test/test2-mem-test/FULL_LOAD_REPORT.md)）。
+
+- **FLASH**：**`60,668 B / 65,536 B`（`92.57%`）**，剩余 `4,868 B`（`.isr_vector` `304 B` + `.ARM.exidx` `8 B` + `.text` `60,140 B` + `.init_array` `104 B` + `.fini_array` `4 B` + `.data` `108 B`）。
+- **RAM**：**`20,344 B / 20,480 B`（`99.34%`）**，剩余 `136 B`（`.data` `108 B` + `.bss` `16,140 B` + `._user_heap_stack` `4,096 B`）。
+- **Flash 分层拆解（`build_os/f103_app_test.map`）**：`board_hal/` `12,383 B`、`app/ + startup_it.c` `10,639 B`、`vfs/` `8,084 B`、`drivers/` `8,068 B`、`dts-gen` `4,299 B`、`toolchain` `3,678 B`、`bus/` `3,616 B`、`board/` `2,844 B`、`stm32f1_periph/` `2,201 B`、`mini-log/` `1,530 B`、`xtask/` `1,202 B`、`bh/` `928 B`、`algorithm/` `382 B`、`core/` `344 B`、`system/` `290 B`、`arch/ + hal/` `82 B`。
