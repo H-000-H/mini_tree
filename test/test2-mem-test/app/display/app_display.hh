@@ -33,6 +33,8 @@ private:
 	struct device*    oled_{nullptr};
 	struct device*    relay_{nullptr};
 	display_info_arg  info_{};
+	std::uint8_t      frame_buf_[2][1024]{};
+	std::uint8_t      active_fb_{0U};
 	bool              oled_open_{false};
 	bool              relay_open_{false};
 };

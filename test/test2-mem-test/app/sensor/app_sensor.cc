@@ -61,7 +61,12 @@ bool SensorHub::read_nor_jedec(w25qxx_jedec& out)
 {
 	if (!nor_open_)
 		return false;
-	return device_ioctl(nor_, W25QXX_CMD_READ_JEDEC_ID, &out, sizeof(out), 0U) == MINI_OK;
+	if (device_ioctl(nor_, W25QXX_CMD_READ_JEDEC_ID, &out, sizeof(out), 0U) != MINI_OK)
+		return false;
+	nor_cache_[0] = out.id[0];
+	nor_cache_[1] = out.id[1];
+	nor_cache_[2] = out.id[2];
+	return true;
 }
 
 bool SensorHub::increment_boot_count(std::uint32_t& out_count)

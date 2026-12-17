@@ -85,7 +85,23 @@ void SensorThread::thread(x_task* task)
 				bus_->data.az = imu.az;
 			}
 
-			++bus_->data.sample_seq;
+			auto& slot        = bus_->history[bus_->history_head];
+			slot.temp_c_x100  = bus_->data.temp_c_x100;
+			slot.rh_x100      = bus_->data.rh_x100;
+			slot.ax           = bus_->data.ax;
+			slot.ay           = bus_->data.ay;
+			slot.az           = bus_->data.az;
+			slot.seq          = ++bus_->data.sample_seq;
+			bus_->history_head = (bus_->history_head + 1U) % kTelemetryHistoryCap;
+			if (bus_->history_count < kTelemetryHistoryCap)
+				++bus_->history_count;
+
+			std::int32_t sum = 0;
+			for (std::size_t i = 0; i < bus_->history_count; ++i)
+				sum += bus_->history[i].temp_c_x100;
+			bus_->data.avg_temp_c_x100 =
+				static_cast<std::int16_t>(sum / static_cast<std::int32_t>(bus_->history_count));
+
 			(void)x_sem_give(&bus_->sem_telemetry);
 		}
 

@@ -45,6 +45,7 @@ private:
 	struct device* imu_{nullptr};
 	struct device* nor_{nullptr};
 	struct device* eeprom_{nullptr};
+	std::uint8_t   nor_cache_[1024]{};
 	bool           env_open_{false};
 	bool           imu_open_{false};
 	bool           nor_open_{false};

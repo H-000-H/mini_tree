@@ -41,14 +41,16 @@ void ConsoleThread::log_telemetry()
 	char line[96]{};
 	const auto& d = bus_->data;
 	std::snprintf(line, sizeof(line),
-		      "[telemetry] seq=%lu T=%d.%02dC RH=%u.%02u%% ax=%d relay=%d",
+		      "[telemetry] seq=%lu T=%d.%02dC avg=%d.%02dC RH=%u.%02u%% relay=%d",
 		      static_cast<unsigned long>(d.sample_seq),
 		      static_cast<int>(d.temp_c_x100 / 100),
 		      static_cast<int>((d.temp_c_x100 < 0 ? -d.temp_c_x100 : d.temp_c_x100) % 100),
+		      static_cast<int>(d.avg_temp_c_x100 / 100),
+		      static_cast<int>((d.avg_temp_c_x100 < 0 ? -d.avg_temp_c_x100 : d.avg_temp_c_x100) % 100),
 		      static_cast<unsigned>(d.rh_x100 / 100U),
 		      static_cast<unsigned>(d.rh_x100 % 100U),
-		      static_cast<int>(d.ax),
 		      d.relay_on ? 1 : 0);
+	rx_frame_[0] = static_cast<std::uint8_t>(d.sample_seq & 0xFFU);
 	(void)console_.write_line(line);
 }
 

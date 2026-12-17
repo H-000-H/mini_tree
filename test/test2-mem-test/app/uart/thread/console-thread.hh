@@ -44,6 +44,7 @@ private:
 	TelemetryBus* bus_{nullptr};
 	UartConsole   console_;
 	SpiDev        spi_;
+	std::uint8_t  rx_frame_[512]{};
 	bool          spi_ok_{false};
 	Config        config_{};
 	x_task        task_{};

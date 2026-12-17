@@ -28,6 +28,7 @@ cmake --build build_os
 - **4 cooperative C++ business tasks + 22 active DTS nodes (`iwdg0` okay + 6 drivers: `w25qxx`, `at24c02`, `relay`, `mpu6050`, `sht30`, `ssd1306`) + `BH` + `xtask` (`PT_*` / `x_sem_t`) + `mini-log`**:
   - `FLASH`: **59,960 B / 65,536 B (91.49%)** — 5,576 B remaining
   - `RAM`: **11,048 B / 20,480 B (53.95%)** — 9,432 B remaining (includes `4,100 B` `._user_heap_stack`)
+- **RAM-exhaustion stress test (98.98% RAM / 91.88% Flash)**: see [`RAM_CEILING.md`](RAM_CEILING.md) (`FLASH: 60,216 B`, `RAM: 20,272 B`).
 
 ## Architecture Layer Footprint Breakdown (`59,960 B` Flash / `11,048 B` RAM)
 
