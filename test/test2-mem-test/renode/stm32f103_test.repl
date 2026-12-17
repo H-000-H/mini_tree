@@ -12,3 +12,6 @@ gpioPortC:
     13 -> led0@0
 
 i2cEcho: Mocks.EchoI2CDevice @ i2c1 0x50
+i2cImu: Mocks.EchoI2CDevice @ i2c1 0x68
+i2cEnv: Mocks.EchoI2CDevice @ i2c1 0x44
+i2cOled: Mocks.EchoI2CDevice @ i2c1 0x3C
