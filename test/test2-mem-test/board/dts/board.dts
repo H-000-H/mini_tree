@@ -1,0 +1,221 @@
+/dts-v1/;
+
+#include <stm32f1xx_ll_bus.h>
+#include <stm32f1xx_ll_gpio.h>
+#include <stm32f1xx_ll_usart.h>
+#include <dt-bindings/gpio/gpio-parameter.h>
+
+/ {
+	compatible = "st,stm32f103c8t6";
+	#address-cells = <1>;
+	#size-cells = <0>;
+
+	cpus {
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		cpu0: cpu@0 {
+			device_type = "cpu";
+			compatible = "arm,cortex-m3";
+			reg = <0>;
+			clock-frequency = <72000000>;
+			status = "okay";
+		};
+	};
+
+	chosen {
+		tick-rate = <1000>;
+		heap-size = <4096>;
+	};
+
+	soc: soc {
+		compatible = "simple-bus";
+		ranges;
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		led0: gpios-pin@0 {
+			compatible = "mt-gpios";
+			label = "led0";
+			reg = <0>;
+			gpio-port  = <GPIOC_BASE>;
+			gpio-pin   = <LL_GPIO_PIN_13>;
+			gpio-clk   = <LL_APB2_GRP1_PERIPH_GPIOC>;
+			gpio-mode  = <LL_GPIO_MODE_OUTPUT>;
+			gpio-pull  = <0>;
+			gpio-speed = <LL_GPIO_SPEED_FREQ_LOW>;
+			gpio-otype = <LL_GPIO_OUTPUT_PUSHPULL>;
+			gpio-intr  = <DTS_GPIO_DEFAULT_INTR>;
+			default-level = <1>;
+			status = "okay";
+		};
+
+		uart_cap: uart-cap {
+			compatible = "uart-platform-cap";
+			mini-tree,platform;
+			host-max = <1>;
+			max-xfer = <256>;
+			timeout-ms = <10>;
+			event-queue = <4>;
+		};
+
+		usart1: uart@1 {
+			compatible = "mt-uart";
+			reg = <1>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			uart-base  = <USART1_BASE>;
+			uart-clk   = <LL_APB2_GRP1_PERIPH_USART1>;
+			uart-baud  = <115200>;
+			data-width = <LL_USART_DATAWIDTH_8B>;
+			parity     = <LL_USART_PARITY_NONE>;
+			stop-bits  = <LL_USART_STOPBITS_1>;
+			tx-port = <GPIOA_BASE>;
+			tx-pin  = <LL_GPIO_PIN_9>;
+			tx-clk  = <LL_APB2_GRP1_PERIPH_GPIOA>;
+			tx-af   = <0>;
+			rx-port = <GPIOA_BASE>;
+			rx-pin  = <LL_GPIO_PIN_10>;
+			rx-clk  = <LL_APB2_GRP1_PERIPH_GPIOA>;
+			rx-af   = <0>;
+			irqn = <USART1_IRQn>;
+			status = "okay";
+
+			usart1_client: uart-client@0 {
+				compatible = "mt-uart-client";
+				label = "console";
+				reg = <0>;
+				status = "okay";
+			};
+		};
+
+		spi1: spi@1 {
+			compatible = "mt-spi-master";
+			reg = <1>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			spi-base = <SPI1_BASE>;
+			spi-clk  = <LL_APB2_GRP1_PERIPH_SPI1>;
+
+			sclk-port  = <GPIOA_BASE>;
+			sclk-pin   = <LL_GPIO_PIN_5>;
+			sclk-clk   = <LL_APB2_GRP1_PERIPH_GPIOA>;
+			sclk-af    = <0>;
+			sclk-mode  = <LL_GPIO_MODE_ALTERNATE>;
+			sclk-speed = <LL_GPIO_SPEED_FREQ_HIGH>;
+
+			miso-port  = <GPIOA_BASE>;
+			miso-pin   = <LL_GPIO_PIN_6>;
+			miso-clk   = <LL_APB2_GRP1_PERIPH_GPIOA>;
+			miso-af    = <0>;
+			miso-mode  = <LL_GPIO_MODE_FLOATING>;
+			miso-speed = <LL_GPIO_SPEED_FREQ_HIGH>;
+
+			mosi-port  = <GPIOA_BASE>;
+			mosi-pin   = <LL_GPIO_PIN_7>;
+			mosi-clk   = <LL_APB2_GRP1_PERIPH_GPIOA>;
+			mosi-af    = <0>;
+			mosi-mode  = <LL_GPIO_MODE_ALTERNATE>;
+			mosi-speed = <LL_GPIO_SPEED_FREQ_HIGH>;
+
+			irqn = <SPI1_IRQn>;
+			status = "okay";
+
+			spi1_client: spi-client@0 {
+				compatible = "mt-spi-master-client";
+				label = "spi_dev0";
+				reg = <0>;
+				cs-port  = <GPIOA_BASE>;
+				cs-pin   = <LL_GPIO_PIN_4>;
+				cs-clk   = <LL_APB2_GRP1_PERIPH_GPIOA>;
+				spi-mode = <0>;
+				spi-max-frequency = <1000000>;
+				transfer-direction = <1>;
+				data-width = <8>;
+				nss = <0>;
+				bit-order = <0>;
+				crc-calculation = <0>;
+				crc-poly = <7>;
+				standard = <0>;
+				status = "okay";
+
+				w25qxx0: w25qxx@0 {
+					compatible = "mt-w25qxx";
+					label = "nor0";
+					reg = <0>;
+					status = "okay";
+				};
+			};
+		};
+
+		i2c1: i2c@1 {
+			compatible = "mt-i2c-master";
+			reg = <1>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			i2c-base = <I2C1_BASE>;
+			i2c-clk  = <LL_APB1_GRP1_PERIPH_I2C1>;
+			scl-port = <GPIOB_BASE>;
+			scl-pin  = <LL_GPIO_PIN_6>;
+			scl-clk  = <LL_APB2_GRP1_PERIPH_GPIOB>;
+			scl-af   = <0>;
+			sda-port = <GPIOB_BASE>;
+			sda-pin  = <LL_GPIO_PIN_7>;
+			sda-clk  = <LL_APB2_GRP1_PERIPH_GPIOB>;
+			sda-af   = <0>;
+			irqn = <I2C1_EV_IRQn>;
+			status = "okay";
+
+			i2c1_client: i2c-client@50 {
+				compatible = "mt-i2c-master-client";
+				label = "i2c_eeprom";
+				reg = <0x50>;
+				i2c-address = <0x50>;
+				ack-enable = <1>;
+				status = "okay";
+
+				at24c02_0: at24c02@0 {
+					compatible = "mt-at24c02";
+					label = "eeprom0";
+					reg = <0>;
+					status = "okay";
+				};
+			};
+		};
+
+		relay0: relay@0 {
+			compatible = "mt-relay";
+			label = "relay0";
+			reg = <0>;
+			ctl-gpio = <&led0>;
+			active-low = <1>;
+			status = "okay";
+		};
+
+		tim2: tim@2 {
+			compatible = "mt-tim";
+			label = "tim2";
+			reg = <2>;
+			tim-mode = <1>;
+			prescaler = <71>;
+			counter-mode = <0>;
+			autoreload = <999>;
+			clock-division = <0>;
+			repetition-counter = <0>;
+			active-chn-mask = <1>;
+			hw-instance = <TIM2_BASE>;
+			clk-periph = <LL_APB1_GRP1_PERIPH_TIM2>;
+			status = "okay";
+		};
+
+		iwdg0: iwdg@0 {
+			compatible = "mt-iwdg";
+			label = "iwdg0";
+			reg = <0>;
+			timeout-ms = <1000>;
+			status = "disabled";
+		};
+	};
+};

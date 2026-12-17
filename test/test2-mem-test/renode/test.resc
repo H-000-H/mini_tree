@@ -1,0 +1,11 @@
+mach create "stm32f103"
+machine LoadPlatformDescription @renode/stm32f103_test.repl
+sysbus LoadELF @build_os/f103_app_test.elf
+
+sysbus.spi1.spiClient EnqueueValue 0xAA
+sysbus.spi1.spiClient EnqueueValue 0x55
+sysbus.spi1.spiClient EnqueueValue 0x12
+sysbus.spi1.spiClient EnqueueValue 0x34
+
+showAnalyzer sysbus.usart1
+start

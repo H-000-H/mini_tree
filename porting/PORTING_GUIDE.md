@@ -258,8 +258,8 @@ add_dependencies(board_hal mini_tree_gen)
 | 基础 | `hal_tim.c` | `init` 只配硬件不启动；`start`/`stop` 控使能；PWM 按 `hal_tim.h` 对齐 |
 | 基础 | `hal_iwdg.c` / `hal_wwdg.c` | 独立狗 `init` 只缓存、`start` 首次 open 才启；窗口狗喂狗须在窗口内 |
 | 基础 | `hal_rtc.c` | `init`/`open` 保留备份域走时；`close` 不停主计时 |
-| 总线 | `hal_uart.c` | `dev_init` 与 `hw_open` 分离；`read`/`write` 勿缓存栈指针；无 DMA 返回 `MINI_ERR_NOTSUPP` |
-| 总线 | `hal_spi.c` | 支持仅 TX / 仅 RX；`dev_hw_close` 保持 CS 高 |
+| 总线 | `hal_uart.c` | `dev_init` 与 `hw_open` 分离；`hal_uart_dev` 挂载控制器字段为 `ctlr`；`read`/`write` 勿缓存栈指针；无 DMA 返回 `MINI_ERR_NOTSUPP` |
+| 总线 | `hal_spi.c` | `hal_spi_dev` 控制器字段为 `ctlr`、`dev_init` 第 3 参为 `const struct hal_spi_device_config *`、`hal_spi_sync` 含 `xfer_mode` 参；支持仅 TX / 仅 RX；`dev_hw_close` 保持 CS 高 |
 | 总线 | `hal_i2c.c` | `hw_open`/`close` 管时钟；传输校验地址与超时，不吞错误码 |
 | 总线 | `hal_can.c` | `hw_open`/`close` 按共享引用计数嵌套；空 FIFO + `timeout==0` 返回 `MINI_ERR_AGAIN` |
 | 总线 | `hal_i2s.c` / `hal_usb.c` | I2S 异步回调须触发完成通知；USB 中断由 `hal_usb_irq_enable/disable` 控制 |

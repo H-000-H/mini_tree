@@ -54,10 +54,12 @@ MINI_WEAK mt_err_t arch_tick_deinit(void)
 	return MINI_OK;
 }
 
+#if !defined(CONFIG_ARCH_CUSTOM_SYSTICK_HANDLER)
 MINI_WEAK void SysTick_Handler(void)
 {
 	arch_tick_irq_handler();
 }
+#endif
 
 MINI_WEAK void arch_tick_irq_handler(void)
 {

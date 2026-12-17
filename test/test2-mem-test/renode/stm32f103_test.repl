@@ -1,0 +1,14 @@
+using "platforms/cpus/stm32f103.repl"
+
+spi1: SPI.STM32SPI @ sysbus 0x40013000
+    series: STM32Series.F1
+    IRQ -> nvic@35
+
+spiClient: Mocks.DummySPISlave @ spi1
+
+led0: Miscellaneous.LED @ gpioPortC 13
+
+gpioPortC:
+    13 -> led0@0
+
+i2cEcho: Mocks.EchoI2CDevice @ i2c1 0x50

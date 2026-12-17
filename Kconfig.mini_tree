@@ -51,6 +51,22 @@ config PLATFORM_ESP32
       #if defined(ESP_PLATFORM) and the board component (hal_<soc>)
       must provide strong implementations (link error if missing).
 endchoice
+
+config ARCH_CUSTOM_SYSTICK_HANDLER
+    bool "Board/vendor provides SysTick_Handler (omit weak SysTick_Handler in arch_tick.c)"
+    default n
+    help
+      当板级启动汇编 (如 startup_stm32*.s) 或厂商 SDK 已提供 weak/强符号
+      SysTick_Handler 时开启本项，让 arch/arm/cortex-m/arch_tick.c 不再定义
+      MINI_WEAK SysTick_Handler，避免两个弱符号冲突导致链接器静默选中
+      Default_Handler。开启后板级须在自己的 SysTick_Handler 中调用
+      arch_tick_irq_handler()。
+
+      Enable when the board startup assembly or vendor SDK already provides
+      a weak or strong SysTick_Handler, so arch/arm/cortex-m/arch_tick.c
+      omits its MINI_WEAK SysTick_Handler and avoids weak-symbol collision.
+      The board must call arch_tick_irq_handler() from its SysTick_Handler.
+
 endmenu
 
 menu "Multi-core Configuration"
@@ -1139,6 +1155,22 @@ config SYS_LOG_USE_ESP
       ESP-IDF builds only (esp_log.h does not exist outside IDF).
 
 endchoice
+
+config ARCH_CUSTOM_SYSTICK_HANDLER
+    bool "Board/vendor provides SysTick_Handler (omit weak SysTick_Handler in arch_tick.c)"
+    default n
+    help
+      当板级启动汇编 (如 startup_stm32*.s) 或厂商 SDK 已提供 weak/强符号
+      SysTick_Handler 时开启本项，让 arch/arm/cortex-m/arch_tick.c 不再定义
+      MINI_WEAK SysTick_Handler，避免两个弱符号冲突导致链接器静默选中
+      Default_Handler。开启后板级须在自己的 SysTick_Handler 中调用
+      arch_tick_irq_handler()。
+
+      Enable when the board startup assembly or vendor SDK already provides
+      a weak or strong SysTick_Handler, so arch/arm/cortex-m/arch_tick.c
+      omits its MINI_WEAK SysTick_Handler and avoids weak-symbol collision.
+      The board must call arch_tick_irq_handler() from its SysTick_Handler.
+
 endmenu
 
 # ── mini-log (随仓库) 配置 — 仅日志后端为 mini-log 时生效 ──

@@ -147,9 +147,22 @@ struct device *device_find_by_label(const char *label)
 	if (!label)
 		return (struct device *)ERR_PTR(MINI_ERR_INVAL);
 	id = board_dev_find_by_label(label);
-	if ((int)id < 0)
-		return (struct device *)ERR_PTR(MINI_ERR_NODEV);
-	return board_dev_get(id);
+	{
+		struct device *found = board_dev_get(id);
+		if (!IS_ERR_OR_NULL(found))
+			return found;
+	}
+
+	/* 兼容 DTS 节点内 `label = "..."` 属性查找 (board_dev_find_by_label 仅匹配节点标签名) */
+	for (int i = 0; i < board_dev_count(); i++) {
+		struct device *pdev = board_dev_get((device_id_t)i);
+		const char    *prop_label = NULL;
+		if (!IS_ERR_OR_NULL(pdev) &&
+		    device_get_prop_str(pdev, "label", &prop_label) == MINI_OK &&
+		    prop_label && strcmp(prop_label, label) == 0)
+			return pdev;
+	}
+	return (struct device *)ERR_PTR(MINI_ERR_NODEV);
 }
 
 /**
