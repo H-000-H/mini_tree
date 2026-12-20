@@ -51,12 +51,14 @@ struct vfs_usb_client {
 #if !defined(CONFIG_OS_BARE)
 	mini_sem_t  *rx_sem;
 	mini_sem_t  *tx_sem;
-	mini_mutex_t *rx_lock;
-	mini_mutex_t *tx_lock;
 	uint8_t	     rx_sem_buf[MINI_SEM_STORAGE_SIZE] MINI_ALIGNED(4);
 	uint8_t	     tx_sem_buf[MINI_SEM_STORAGE_SIZE] MINI_ALIGNED(4);
+#if !BOARD_VFS_LOCK_NONE
+	mini_mutex_t *rx_lock;
+	mini_mutex_t *tx_lock;
 	uint8_t	     rx_lock_buf[MINI_MUTEX_STORAGE_SIZE] MINI_ALIGNED(4);
 	uint8_t	     tx_lock_buf[MINI_MUTEX_STORAGE_SIZE] MINI_ALIGNED(4);
+#endif
 #endif
 };
 
@@ -279,11 +281,16 @@ static bool vfs_usb_wait_step(struct device *pdev, struct vfs_usb_client *cli, b
 	if (!sem)
 		return false;
 
+#if !BOARD_VFS_LOCK_NONE
 	/* 阻塞期间释放 pdev->lock 以允许另一方向全双工并发读写, 返回前重新加锁配平 board_device */
 	bool unlocked = (pdev && pdev->lock && mini_mutex_unlock(pdev->lock) == MINI_OK);
 	mt_err_t wret = mini_sem_wait(sem, wait_ms);
 	if (unlocked)
 		MINI_IGNORE_RESULT(mini_mutex_lock(pdev->lock, MINI_WAIT_FOREVER));
+#else
+	MINI_UNUSED_PARAM(pdev);
+	mt_err_t wret = mini_sem_wait(sem, wait_ms);
+#endif
 	return (wret == MINI_OK) && !cli->removing;
 #else
 	MINI_UNUSED_PARAM(pdev);
@@ -472,7 +479,7 @@ static int vfs_usb_write(struct device *pdev, const void *buffer, size_t len, ui
 	if (IS_ERR(lc) || dev_lc_io_begin(lc) != MINI_OK)
 		return MINI_ERR_NODEV;
 
-#if !defined(CONFIG_OS_BARE)
+#if !defined(CONFIG_OS_BARE) && !BOARD_VFS_LOCK_NONE
 	if (cli->tx_lock && mini_mutex_lock(cli->tx_lock, timeout_ms) != MINI_OK) {
 		dev_lc_io_end(lc);
 		return MINI_ERR_BUSY;
@@ -494,7 +501,7 @@ static int vfs_usb_write(struct device *pdev, const void *buffer, size_t len, ui
 		break;
 	}
 
-#if !defined(CONFIG_OS_BARE)
+#if !defined(CONFIG_OS_BARE) && !BOARD_VFS_LOCK_NONE
 	if (cli->tx_lock)
 		MINI_IGNORE_RESULT(mini_mutex_unlock(cli->tx_lock));
 #endif
@@ -519,7 +526,7 @@ static int vfs_usb_read(struct device *pdev, void *buffer, size_t len, uint32_t 
 	if (IS_ERR(lc) || dev_lc_io_begin(lc) != MINI_OK)
 		return MINI_ERR_NODEV;
 
-#if !defined(CONFIG_OS_BARE)
+#if !defined(CONFIG_OS_BARE) && !BOARD_VFS_LOCK_NONE
 	if (cli->rx_lock && mini_mutex_lock(cli->rx_lock, timeout_ms) != MINI_OK) {
 		dev_lc_io_end(lc);
 		return MINI_ERR_BUSY;
@@ -541,7 +548,7 @@ static int vfs_usb_read(struct device *pdev, void *buffer, size_t len, uint32_t 
 		break;
 	}
 
-#if !defined(CONFIG_OS_BARE)
+#if !defined(CONFIG_OS_BARE) && !BOARD_VFS_LOCK_NONE
 	if (cli->rx_lock)
 		MINI_IGNORE_RESULT(mini_mutex_unlock(cli->rx_lock));
 #endif
@@ -683,14 +690,19 @@ static mt_err_t vfs_usb_client_probe_cls(struct device *pdev, enum hal_usb_class
 	if (mini_sem_create_binary_static(&cli->rx_sem, cli->rx_sem_buf, sizeof(cli->rx_sem_buf)) !=
 		    MINI_OK ||
 	    mini_sem_create_binary_static(&cli->tx_sem, cli->tx_sem_buf, sizeof(cli->tx_sem_buf)) !=
-		    MINI_OK ||
-	    mini_mutex_create_static(&cli->rx_lock, cli->rx_lock_buf, sizeof(cli->rx_lock_buf)) !=
+		    MINI_OK) {
+		ret = MINI_ERR_NOMEM;
+		goto err_sync;
+	}
+#if !BOARD_VFS_LOCK_NONE
+	if (mini_mutex_create_static(&cli->rx_lock, cli->rx_lock_buf, sizeof(cli->rx_lock_buf)) !=
 		    MINI_OK ||
 	    mini_mutex_create_static(&cli->tx_lock, cli->tx_lock_buf, sizeof(cli->tx_lock_buf)) !=
 		    MINI_OK) {
 		ret = MINI_ERR_NOMEM;
 		goto err_sync;
 	}
+#endif
 #endif
 
 	ret = hal_usb_register_event_cb(cli->rhport, cli->cls, cli->itf, vfs_usb_on_event, cli);
@@ -712,10 +724,12 @@ static mt_err_t vfs_usb_client_probe_cls(struct device *pdev, enum hal_usb_class
 
 err_sync:
 #if !defined(CONFIG_OS_BARE)
+#if !BOARD_VFS_LOCK_NONE
 	if (cli->tx_lock)
 		mini_mutex_destroy(cli->tx_lock);
 	if (cli->rx_lock)
 		mini_mutex_destroy(cli->rx_lock);
+#endif
 	if (cli->tx_sem)
 		mini_sem_destroy(cli->tx_sem);
 	if (cli->rx_sem)
@@ -755,10 +769,12 @@ MINI_WEAK mt_err_t vfs_usb_client_remove(struct device *pdev)
 
 	MINI_IGNORE_RESULT(hal_usb_register_event_cb(cli->rhport, cli->cls, cli->itf, NULL, NULL));
 #if !defined(CONFIG_OS_BARE)
+#if !BOARD_VFS_LOCK_NONE
 	if (cli->tx_lock)
 		mini_mutex_destroy(cli->tx_lock);
 	if (cli->rx_lock)
 		mini_mutex_destroy(cli->rx_lock);
+#endif
 	if (cli->tx_sem)
 		mini_sem_destroy(cli->tx_sem);
 	if (cli->rx_sem)

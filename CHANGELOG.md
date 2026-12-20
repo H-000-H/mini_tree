@@ -1,5 +1,19 @@
 ## [Unreleased] / 未发布
 
+### 新增 `lc` 与 `vfs` 锁 Kconfig 空实现分支（最小化裁剪）
+
+- **Kconfig**：在 `Kconfig.mini_tree` 的 `Runtime Capacity` 菜单新增两组分支选择：
+  - `Device Lifecycle (lc) Mode`：`DEV_LC_ATOMIC`（默认）/ `DEV_LC_NONE`（空实现）
+  - `VFS / Device Lock Mode`：`VFS_LOCK_MUTEX`（默认，单核非抢占裸机仍自动省略）/ `VFS_LOCK_NONE`（空实现）
+  - C 侧按 `CONFIG_DEV_LC_NONE` / `CONFIG_VFS_LOCK_NONE` 判断，未包含 `config.h` 的独立编译或旧 `.config` 仍默认走完整实现。
+- **`lc` 空实现**（`board/include/dev_lifecycle.h`、`board/src/dev_lifecycle.c`）：`struct dev_lifecycle` 缩至 1 B 占位（兼容 C/C++ ABI），`dev_lc_*` 全部内联为空操作（`open_begin`/`close_begin` 返回 `lc ? 1 : MINI_ERR_INVAL`，`io_begin`/`remove_drain` 返回 `lc ? MINI_OK : MINI_ERR_INVAL`，`state` 返回 `lc ? DEV_LC_LIVE : DEV_LC_UNINITIALIZED`，计数返回 `0`），`dev_lifecycle.c` 仅保留占位 typedef。
+- **VFS / 设备锁裁剪**（`board/include/device.h`、`board/src/board_device.c`、`vfs/usb/vfs-usb.c`）：
+  - 新增 `BOARD_VFS_LOCK_NONE` 统一开关（`CONFIG_VFS_LOCK_NONE` 或 `CONFIG_OS_BARE && !CONFIG_XTASK_PREEMPT`）。
+  - 关闭锁时移除 `struct device::lock`、`device_lock_storage`（与 `DEVICE_LOCK_SLOT_COUNT`），`device_lock_bind`/`device_lock`/`device_unlock` 内联为空操作；`CONFIG_DEV_LC_NONE` 时移除 `struct device::lc`，`device_lc(pdev)` 返回共享 1 B 占位对象。
+  - `vfs-usb.c` 将 `rx_lock`/`tx_lock` 及其静态缓冲纳入 `!defined(CONFIG_OS_BARE) && !BOARD_VFS_LOCK_NONE` 门控（保留事件阻塞信号量 `rx_sem`/`tx_sem`），并修复 `vfs_usb_wait_step` 中无条件访问 `pdev->lock` 的问题。
+  - **警告**：空实现分支不提供任何并发互斥或卸载排空保护，仅限确定无并发竞争的场景。
+- **实测（ARM Cortex-M4 `-Os`，`mt-mini_os` 22 节点 / 21 锁槽 / 4 USB client）**：`struct device` 44→28 B（`-16 B`/节点），`board_device.o` text `2,398→1,814 B` / bss `2,312→617 B`，`dev_lifecycle.o` text `550→0 B`，`vfs-usb.o` text `3,141→2,777 B` / bss `1,296→752 B`（三文件合计 Flash `-1,498 B`、RAM `-2,239 B`）。详见 `docs/{cn,en}/memory_footprint.md`。
+
 ### 修复 mini-os 静态锁/信号量尺寸未跟随 Kconfig
 
 - `MINI_MUTEX_STORAGE_SIZE` / `MINI_SEM_STORAGE_SIZE` 在 mini-os 后端原为固定 64 / 48 B，只在默认 `CONFIG_MINI_OS_SEMAPHORE_NAME_LEN=32` 且关闭 `CONFIG_MINI_OS_FIND_BY_NAME` 时成立。ARM Cortex-M4 实测：开按名注册 → mutex 80 / sem 56 B；名字长度 64 → 96 / 80 B；两者都开 → 112 / 88 B，都超过原预留（编译期 `_Static_assert` 会挡住，但配置一改就编不过）。

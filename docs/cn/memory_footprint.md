@@ -184,8 +184,8 @@
 
 | 项 | 默认/实测 | 调整方式 |
 | :--- | :--- | :--- |
-| 设备表 `devices` | 44 B × 节点数 | DTS `status = "disabled"` 后节点直接被 dtc-lite 裁剪，表项/ID 消失 |
-| 设备锁 `device_lock_storage` | 按后端：bare 12 B / mini-os 默认 64 B（= `MINI_OS_SEMAPHORE_NAME_LEN` + 32，开按名注册再加 16）/ RT-Thread 56 B / FreeRTOS 76 B × 锁槽；仅 okay、非 direct 且绑定驱动的节点占槽 | 禁用节点/减少驱动设备；mini-os 调名字长度/关按名注册可缩小；FreeRTOS 锁已去掉冗余句柄字段 |
+| 设备表 `devices` | 44 B × 节点数（`DEV_LC_NONE` 32 B / `VFS_LOCK_NONE` 40 B / 双空实现 28 B） | DTS `status = "disabled"` 后节点直接被 dtc-lite 裁剪；或在 Kconfig 切换 `DEV_LC_NONE` / `VFS_LOCK_NONE`（无并发保护，见 §11） |
+| 设备锁 `device_lock_storage` | 按后端：bare 12 B / mini-os 默认 64 B（= `MINI_OS_SEMAPHORE_NAME_LEN` + 32，开按名注册再加 16）/ RT-Thread 56 B / FreeRTOS 76 B × 锁槽；仅 okay、非 direct 且绑定驱动的节点占槽 | 禁用节点/减少驱动设备；mini-os 调名字长度/关按名注册可缩小；FreeRTOS 锁已去掉冗余句柄字段；或 Kconfig 选 `VFS_LOCK_NONE` 整块移除（无并发保护，见 §11） |
 | 外设 VFS/总线池 | 随 `DTC_GEN_COUNT_*` 缩放；UART host 736 B（收环 512）、ADC 约 992 B/节点、DAC 480 B/节点、USB VFS client 池约 376 B/客户端 | 只保留实际使用的 DTS 节点；大缓冲用 `-D` 调小（`DMA_BUFFER_SIZE`/`DAC_DMA_BUFFER_SIZE` 默认 64、`HAL_UART_RX_RING_SIZE` 默认 512） |
 | mini-log | 控制台环 512 + 故障区 176 + flash 落盘约 778（环 512 + 单帧 138 + 行 128 + 帧头） | 关闭 flash 落盘省约 0.6 KB；`MINI_LOG_RING_SIZE` / `MINI_LOG_FLASH_RING_SIZE` 可调小；CRC 默认逐位法（省 1 KB 表） |
 | EventBus / 下半部 | S3 中 `bus` 648 + `s_wq` 188，约 0.8 KB | 新项目默认关闭（ESP-IDF 路径同样只有显式 `=y` 才编入） |
@@ -354,3 +354,27 @@ pahole -H 1 fw.elf
    - **100% 原生 `RT-Thread` 底座**：**`60,745 B` Flash / `3,819 B` 静态 RAM**（Flash 多 **`15,016 B`**，主要来自完整内核 `31.4 KB` + 设备框架 `8.0 KB` + FinSH `6.2 KB`）。
 3. **静态 vs 动态 RAM 账面差异**：`mini-tree` 将 `uart_hosts`、`mini-log` 环、设备锁槽等缓冲显式静态分配在 `.bss` 中，编译期即可精确看到 RAM 上限；原生 `RT-Thread` 的 `tshell`（`4 KB`）、`sys_work`（`2 KB`）、`main`（`2 KB`）等线程栈及设备对象在启动时从堆动态申请，`.bss` 账面更小，但上电后实际消耗的 SRAM 与 `mini-tree` 相近（均约 `12 KB` 底座开销）。
 4. **跨后端切换代价**：在同套工程中仅把 OS 从 `mini-os` 切到 `RT-Thread`（未改上层架构），Flash 仅增加 `4,500 B`，RAM 差异几乎完全来自 `mini_backend_rtthread.c` 默认预留的 `RTT_HEAP_SIZE = 8,192 B` 静态堆。
+
+---
+
+## 11. `lc` 与 `vfs` 锁空实现分支（Kconfig 最小化裁剪实测）
+
+> 在 `Kconfig.mini_tree` 的 `Runtime Capacity` 菜单下提供两组可选空实现分支（默认均保持完整保护）：
+> - `DEV_LC_NONE`（默认 `DEV_LC_ATOMIC`）：移除 `struct device::lc` 成员，`dev_lc_*` 全部内联为空操作（`dev_lifecycle.c` 零代码生成），所有设备共享 1 B 占位对象。
+> - `VFS_LOCK_NONE`（默认 `VFS_LOCK_MUTEX`）：移除 `struct device::lock`、`device_lock_storage` 及 `vfs-usb.c` 的 `rx_lock`/`tx_lock`（保留事件信号量 `rx_sem`/`tx_sem`），`device_lock*` 全部内联为空操作。
+> - **注意**：走空实现分支不提供任何并发互斥或卸载排空保护，仅用于确认无并发竞争的资源受限场景。
+
+### 11.1 ARM Cortex-M4（`-mcpu=cortex-m4 -mthumb -Os`）实测对比
+
+度量配置：`mt-mini_os` 生成头（22 个设备节点 / 21 个锁槽 / 4 个 USB client，`MINI_MUTEX_STORAGE_SIZE=64 B`）。
+
+| 目标对象 / 结构体 | 默认（`ATOMIC` + `MUTEX`） | 仅 `DEV_LC_NONE` | 仅 `VFS_LOCK_NONE` | 双空实现（`NONE` + `NONE`） | 双空实现收益 |
+| :--- | ---: | ---: | ---: | ---: | ---: |
+| `sizeof(struct dev_lifecycle)` | 12 B | 1 B | 12 B | **1 B** | -11 B（共享 1 B 占位） |
+| `sizeof(struct device)` | 44 B | 32 B | 40 B | **28 B** | **-16 B / 节点** |
+| `board_device.o`（text / bss） | 2,398 / 2,312 B | 2,302 / 2,049 B | 1,898 / 880 B | **1,814 / 617 B** | **-584 / -1,695 B** |
+| `dev_lifecycle.o`（text / bss） | 550 / 0 B | 0 / 0 B | 550 / 0 B | **0 / 0 B** | **-550 / 0 B** |
+| `vfs-usb.o`（text / bss） | 3,141 / 1,296 B | 3,057 / 1,296 B | 2,909 / 752 B | **2,777 / 752 B** | **-364 / -544 B** |
+| **三文件合计（text / bss）** | **6,089 / 3,608 B** | 5,359 / 3,345 B | 5,357 / 1,632 B | **4,591 / 1,369 B** | **-1,498 / -2,239 B** |
+
+> 说明：`vfs-usb.o` 在四档下均含 `data = 4 B`。单核非抢占裸机（`CONFIG_OS_BARE && !CONFIG_XTASK_PREEMPT`）原本已自动省略 `VFS` 锁，再叠加 `DEV_LC_NONE` 可继续省去每个设备节点 12 B 与 `dev_lifecycle.o` 550 B 代码。

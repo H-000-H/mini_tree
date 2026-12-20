@@ -184,8 +184,8 @@
 
 | Item | Default / measured | How to adjust |
 | :--- | :--- | :--- |
-| Device table `devices` | 44 B × node count | `status = "disabled"` removes the node at dtc-lite generation time (ID/table entry disappear) |
-| Device locks `device_lock_storage` | Per backend: bare 12 B / mini-os 64 B by default (`MINI_OS_SEMAPHORE_NAME_LEN` + 32, +16 with by-name registry) / RT-Thread 56 B / FreeRTOS 76 B × lock slots; only `okay`, non-`direct`, driver-bound nodes get slots | Disable nodes / remove drivers; shrink mini-os name length or disable by-name registry; FreeRTOS lock's redundant handle field removed |
+| Device table `devices` | 44 B × node count (32 B with `DEV_LC_NONE`, 40 B with `VFS_LOCK_NONE`, 28 B with both) | `status = "disabled"` removes the node at dtc-lite generation time; or select `DEV_LC_NONE` / `VFS_LOCK_NONE` in Kconfig (no concurrency protection, see §8) |
+| Device locks `device_lock_storage` | Per backend: bare 12 B / mini-os 64 B by default (`MINI_OS_SEMAPHORE_NAME_LEN` + 32, +16 with by-name registry) / RT-Thread 56 B / FreeRTOS 76 B × lock slots; only `okay`, non-`direct`, driver-bound nodes get slots | Disable nodes / remove drivers; shrink mini-os name length or disable by-name registry; FreeRTOS lock's redundant handle field removed; or select `VFS_LOCK_NONE` in Kconfig to remove entirely (no concurrency protection, see §8) |
 | Peripheral VFS/bus pools | Scale with `DTC_GEN_COUNT_*`; UART host 736 B (512 B RX ring), ADC ~992 B/node, DAC 480 B/node, USB VFS client ~376 B/client | Keep only used DTS nodes; shrink large buffers with `-D` (`DMA_BUFFER_SIZE`/`DAC_DMA_BUFFER_SIZE` now default 64, `HAL_UART_RX_RING_SIZE` default 512) |
 | mini-log | Console ring 512 + fault area 176 + flash sink ~778 (ring 512 + frame 138 + line 128 + header) | Disable flash sink (~0.6 KB); tune `MINI_LOG_RING_SIZE` / `MINI_LOG_FLASH_RING_SIZE`; CRC bitwise by default (saves 1 KB table) |
 | EventBus / bottom half | S3: `bus` 648 + `s_wq` 188, ~0.8 KB | Off by default for new projects (ESP-IDF path also only compiles with explicit `=y`) |
@@ -220,3 +220,27 @@ pahole -H 1 fw.elf
 ```
 
 > Kconfig defaults are not "everything on": `EVENT_BUS` / `BH_WORK_QUEUE` / `USB` default off and compile only with explicit `CONFIG_*=y`; optional lwIP protocols (DHCP/DNS/Netconn/Socket/fragmentation/callbacks) default off; `OS_MUTEX_POOL_SIZE` / `OS_SEM_POOL_SIZE` default 0 outside network RTOS builds. Check `.config` for pinned old `=y` lines before judging footprint.
+
+---
+
+## 8. Empty No-Op Branches for `lc` and `vfs` Locks (Kconfig Trimming)
+
+> Two opt-in empty-implementation branches are available under `Runtime Capacity` in `Kconfig.mini_tree` (both default to full protection):
+> - `DEV_LC_NONE` (default `DEV_LC_ATOMIC`): removes `struct device::lc` and inlines all `dev_lc_*` APIs as minimal no-op stubs (`dev_lifecycle.c` emits zero code); all devices share a single 1 B placeholder.
+> - `VFS_LOCK_NONE` (default `VFS_LOCK_MUTEX`): removes `struct device::lock`, `device_lock_storage`, and `vfs-usb.c` `rx_lock`/`tx_lock` (event semaphores `rx_sem`/`tx_sem` remain); `device_lock*` inline to no-ops.
+> - **Warning**: these branches provide NO concurrency, mutual-exclusion, or teardown-drain protection. Use only when concurrent access is guaranteed not to occur.
+
+### 8.1 ARM Cortex-M4 (`-mcpu=cortex-m4 -mthumb -Os`) Object-Level Comparison
+
+Configuration: `mt-mini_os` generated headers (22 device nodes / 21 lock slots / 4 USB clients, `MINI_MUTEX_STORAGE_SIZE=64 B`).
+
+| Object / Struct | Default (`ATOMIC` + `MUTEX`) | `DEV_LC_NONE` only | `VFS_LOCK_NONE` only | Both `NONE` | Total savings (both) |
+| :--- | ---: | ---: | ---: | ---: | ---: |
+| `sizeof(struct dev_lifecycle)` | 12 B | 1 B | 12 B | **1 B** | -11 B (shared 1 B stub) |
+| `sizeof(struct device)` | 44 B | 32 B | 40 B | **28 B** | **-16 B / node** |
+| `board_device.o` (text / bss) | 2,398 / 2,312 B | 2,302 / 2,049 B | 1,898 / 880 B | **1,814 / 617 B** | **-584 / -1,695 B** |
+| `dev_lifecycle.o` (text / bss) | 550 / 0 B | 0 / 0 B | 550 / 0 B | **0 / 0 B** | **-550 / 0 B** |
+| `vfs-usb.o` (text / bss) | 3,141 / 1,296 B | 3,057 / 1,296 B | 2,909 / 752 B | **2,777 / 752 B** | **-364 / -544 B** |
+| **Combined (text / bss)** | **6,089 / 3,608 B** | 5,359 / 3,345 B | 5,357 / 1,632 B | **4,591 / 1,369 B** | **-1,498 / -2,239 B** |
+
+> Note: `vfs-usb.o` carries `data = 4 B` across all four configurations. Single-core non-preemptive bare-metal (`CONFIG_OS_BARE && !CONFIG_XTASK_PREEMPT`) already elides VFS locks automatically; enabling `DEV_LC_NONE` on top saves an extra 12 B per device plus 550 B of `dev_lifecycle.o` text.

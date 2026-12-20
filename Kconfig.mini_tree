@@ -1962,6 +1962,76 @@ config OS_LOCK_TIMEOUT_DEFAULT_MS
       Default mutex wait timeout in milliseconds (MINI_LOCK_TIMEOUT_DEFAULT_MS)
       used by device locks and EventBus subscription locks.
 
+choice
+    prompt "Device Lifecycle (lc) Mode"
+    default DEV_LC_ATOMIC
+    help
+      选择设备 I/O 生命周期状态机 (struct dev_lifecycle / dev_lc_*) 的实现分支。
+      - DEV_LC_ATOMIC: 完整原子 CAS 引用计数与 teardown 排空保护 (默认)。
+      - DEV_LC_NONE: 空实现分支，裁剪 struct device 中的 lc 成员与原子/排空逻辑，
+        架构最小化，不提供任何并发互斥或卸载排空保护。
+
+      Select the implementation branch for the device I/O lifecycle state machine.
+      - DEV_LC_ATOMIC: Full atomic CAS refcount and teardown drain (default).
+      - DEV_LC_NONE: Empty no-op stub with minimal footprint and NO concurrency
+        or teardown-drain protection.
+
+config DEV_LC_ATOMIC
+    bool "Atomic CAS refcount & teardown drain (default)"
+    help
+      启用完整的原子 CAS 打开/I/O 引用计数与 remove_drain 排空保护。
+
+      Enable full atomic CAS open/IO refcount and remove_drain protection.
+
+config DEV_LC_NONE
+    bool "Empty no-op stub (minimal, NO concurrency protection)"
+    help
+      走空实现分支：移除 struct device 中的 lc 成员，dev_lc_* 全部内联为空操作
+      (open_begin/close_begin 返回 1，io_begin/remove_drain 返回 MINI_OK，不做
+      引用计数与排空等待)。架构最小化，不提供任何并发互斥或卸载排空保护。
+
+      Empty no-op branch: removes lc storage from struct device and inlines all
+      dev_lc_* APIs to minimal stubs with zero concurrency protection.
+
+endchoice
+
+choice
+    prompt "VFS / Device Lock Mode"
+    default VFS_LOCK_MUTEX
+    help
+      选择 VFS / 设备层互斥锁 (device_lock / pdev->lock / vfs-usb rx_lock & tx_lock)
+      的实现分支。
+      - VFS_LOCK_MUTEX: 默认按后端使用互斥锁 (单核非抢占裸机仍自动裁剪)。
+      - VFS_LOCK_NONE: 空实现分支，裁剪 struct device::lock、device_lock_storage
+        与 vfs-usb 读写互斥锁，架构最小化，不提供任何并发互斥保护。
+
+      Select the implementation branch for VFS / device-layer mutex locks.
+      - VFS_LOCK_MUTEX: Use mutexes on preemptive/RTOS backends (default;
+        cooperative bare-metal still auto-elides per-device locks).
+      - VFS_LOCK_NONE: Empty no-op stub with minimal footprint and NO
+        concurrency/mutual-exclusion protection.
+
+config VFS_LOCK_MUTEX
+    bool "Per-device mutex lock (default)"
+    help
+      启用 VFS 与设备层的互斥锁保护 (单核协同裸机仍按原规则自动省略)。
+
+      Enable mutex locking in VFS and device layers (auto-elided on
+      single-core non-preemptive bare-metal as before).
+
+config VFS_LOCK_NONE
+    bool "Empty no-op stub (minimal, NO concurrency protection)"
+    help
+      走空实现分支：移除 struct device::lock、device_lock_storage 静态池以及
+      vfs-usb 的 rx_lock/tx_lock，device_lock/unlock/lock_bind 全部内联为空操作。
+      架构最小化，不提供任何并发互斥保护。
+
+      Empty no-op branch: drops struct device::lock, device_lock_storage, and
+      vfs-usb rx_lock/tx_lock; device_lock/unlock/lock_bind inline to no-ops
+      with zero concurrency protection.
+
+endchoice
+
 endmenu
 
 menu "Compiler Compatibility"

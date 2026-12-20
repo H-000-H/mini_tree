@@ -27,6 +27,14 @@ extern "C" {
 #else
 #define DEVICE_WARN_UNUSED_RESULT
 #endif
+
+/* VFS / 设备层互斥锁裁剪开关: 显式选择空实现分支, 或单核非抢占裸机自动省略 */
+#if defined(CONFIG_VFS_LOCK_NONE) || (defined(CONFIG_OS_BARE) && !defined(CONFIG_XTASK_PREEMPT))
+#define BOARD_VFS_LOCK_NONE 1
+#else
+#define BOARD_VFS_LOCK_NONE 0
+#endif
+
 #define MINI_MAX_DEVICES DEV_ID_COUNT
 
 /* 编译期属性类型 */
@@ -137,10 +145,12 @@ struct device {
 	enum device_status	      status;	 /**< 运行时状态 */
 	void			     *priv_data; /**< 驱动私有数据 (VFS 层) */
 	const struct file_operations *ops;	 /**< 操作函数表 */
-#if !(defined(CONFIG_OS_BARE) && !defined(CONFIG_XTASK_PREEMPT))
+#if !BOARD_VFS_LOCK_NONE
 	mini_mutex_t	    *lock; /**< per-device 递归锁 (mini_mutex_create_static_recursive) */
 #endif
+#if !defined(CONFIG_DEV_LC_NONE)
 	struct dev_lifecycle lc;   /**< 驱动 I/O 生命周期 (probe 时 device_lc_bind) */
+#endif
 	void		    *platform_data; /**< board 层注入的静态数据, probe 前设置 */
 	void		    *bus_host;	    /**< 控制器设备挂接的总线 host 描述符 (O(1) 绑定) */
 	const char	    *magic;	    /**< 设备魔数 ("<模块名>-mini-tree-device",
@@ -445,8 +455,22 @@ int device_get_count(void);
 mt_err_t device_tree_init(void) DEVICE_WARN_UNUSED_RESULT;
 
 /* -------------------------------------------------------------------------- */
-/* 设备锁（device_tree_init 中已完成全量静态分配） */
+/* 设备锁（device_tree_init 中已完成全量静态分配; 空实现分支下内联为空操作） */
 /* -------------------------------------------------------------------------- */
+#if BOARD_VFS_LOCK_NONE
+static inline DEVICE_WARN_UNUSED_RESULT mt_err_t device_lock_bind(struct device *pdev)
+{
+	return pdev ? MINI_OK : MINI_ERR_INVAL;
+}
+static inline DEVICE_WARN_UNUSED_RESULT mt_err_t device_lock(struct device *pdev)
+{
+	return pdev ? MINI_OK : MINI_ERR_INVAL;
+}
+static inline DEVICE_WARN_UNUSED_RESULT mt_err_t device_unlock(struct device *pdev)
+{
+	return pdev ? MINI_OK : MINI_ERR_INVAL;
+}
+#else
 /**
  * @brief 加锁设备 (per-device 递归锁)
  * @param[in] pdev 设备对象指针
@@ -460,6 +484,7 @@ mt_err_t device_lock(struct device *pdev) DEVICE_WARN_UNUSED_RESULT;
  * @return 成功返回 MINI_OK, 失败返回负数错误码
  */
 mt_err_t device_unlock(struct device *pdev) DEVICE_WARN_UNUSED_RESULT;
+#endif
 
 /* -------------------------------------------------------------------------- */
 /* 驱动卸载清理 */

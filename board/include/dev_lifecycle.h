@@ -24,6 +24,94 @@ typedef enum dev_lc_state {
 	DEV_LC_DEAD,		  /**< 已死亡 */
 } dev_lc_state_t;
 
+#if defined(CONFIG_DEV_LC_NONE)
+
+/* 空实现分支: 仅保留 1B 占位 (兼容 C/C++ 同尺寸 ABI), 不提供任何并发互斥或卸载排空保护 */
+struct dev_lifecycle {
+	uint8_t _unused;
+};
+
+static inline void dev_lc_init(struct dev_lifecycle *lc)
+{
+	MINI_UNUSED_PARAM(lc);
+}
+
+static inline void dev_lc_reset(struct dev_lifecycle *lc)
+{
+	MINI_UNUSED_PARAM(lc);
+}
+
+static inline dev_lc_state_t dev_lc_state(const struct dev_lifecycle *lc)
+{
+	return lc ? DEV_LC_LIVE : DEV_LC_UNINITIALIZED;
+}
+
+static inline int dev_lc_opens(const struct dev_lifecycle *lc)
+{
+	MINI_UNUSED_PARAM(lc);
+	return 0;
+}
+
+static inline int dev_lc_io_active_count(const struct dev_lifecycle *lc)
+{
+	MINI_UNUSED_PARAM(lc);
+	return 0;
+}
+
+static inline MINI_WARN_UNUSED_RESULT mt_err_t dev_lc_open_begin(struct dev_lifecycle *lc)
+{
+	return lc ? 1 : MINI_ERR_INVAL;
+}
+
+static inline void dev_lc_open_end(struct dev_lifecycle *lc)
+{
+	MINI_UNUSED_PARAM(lc);
+}
+
+static inline void dev_lc_open_abort(struct dev_lifecycle *lc)
+{
+	MINI_UNUSED_PARAM(lc);
+}
+
+static inline MINI_WARN_UNUSED_RESULT mt_err_t dev_lc_close_begin(struct dev_lifecycle *lc)
+{
+	return lc ? 1 : MINI_ERR_INVAL;
+}
+
+static inline void dev_lc_close_end(struct dev_lifecycle *lc)
+{
+	MINI_UNUSED_PARAM(lc);
+}
+
+static inline MINI_WARN_UNUSED_RESULT mt_err_t dev_lc_io_begin(struct dev_lifecycle *lc)
+{
+	return lc ? MINI_OK : MINI_ERR_INVAL;
+}
+
+static inline void dev_lc_io_end(struct dev_lifecycle *lc)
+{
+	MINI_UNUSED_PARAM(lc);
+}
+
+static inline void dev_lc_remove_start(struct dev_lifecycle *lc)
+{
+	MINI_UNUSED_PARAM(lc);
+}
+
+static inline MINI_WARN_UNUSED_RESULT mt_err_t dev_lc_remove_drain(struct dev_lifecycle *lc,
+								   uint32_t timeout_ms)
+{
+	MINI_UNUSED_PARAM(timeout_ms);
+	return lc ? MINI_OK : MINI_ERR_INVAL;
+}
+
+static inline void dev_lc_remove_finish(struct dev_lifecycle *lc)
+{
+	MINI_UNUSED_PARAM(lc);
+}
+
+#else
+
 struct dev_lifecycle {
 	MINI_ATOMIC_INT opens;	   /**< 当前打开计数 (-1 = teardown 锁定) */
 	MINI_ATOMIC_INT io_active; /**< 当前 I/O 活跃计数 (-1 = teardown 锁定) */
@@ -120,6 +208,8 @@ mt_err_t dev_lc_remove_drain(struct dev_lifecycle *lc, uint32_t timeout_ms) MINI
  * @param[in] lc 生命周期状态机指针
  */
 void dev_lc_remove_finish(struct dev_lifecycle *lc);
+
+#endif /* CONFIG_DEV_LC_NONE */
 
 #ifdef __cplusplus
 }

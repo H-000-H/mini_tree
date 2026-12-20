@@ -10,6 +10,8 @@
 
 #include "dev_lifecycle.h"
 
+#if !defined(CONFIG_DEV_LC_NONE)
+
 #include "mini_backend.h"
 #include "mini_time.h"
 
@@ -263,3 +265,10 @@ void dev_lc_remove_finish(struct dev_lifecycle *lc)
 		return;
 	dev_lc_reset(lc);
 }
+
+#else
+
+/* 空实现分支下所有接口已在 dev_lifecycle.h 内联; 保留占位类型满足 ISO C 非空编译单元要求 */
+typedef int dev_lifecycle_noop_tu_t;
+
+#endif /* !CONFIG_DEV_LC_NONE */

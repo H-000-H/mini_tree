@@ -30,10 +30,14 @@
  * 预留; 每槽尺寸随当前后端实际 mutex 对象大小 (MINI_MUTEX_STORAGE_SIZE)。
  * 锁对象在驱动 probe 成功的单线程阶段 (device_lock_bind) 动态创建, 未用到的
  * 平台/无驱动节点不占锁槽也不创建内核锁。 */
-#define DEVICE_LOCK_SLOT_COUNT ((BOARD_DEV_LOCK_COUNT) > 0 ? (BOARD_DEV_LOCK_COUNT) : 1)
 static struct device devices[DEV_ID_COUNT] MINI_ALIGNED(4);
-#if !(defined(CONFIG_OS_BARE) && !defined(CONFIG_XTASK_PREEMPT))
+#if !BOARD_VFS_LOCK_NONE
+#define DEVICE_LOCK_SLOT_COUNT ((BOARD_DEV_LOCK_COUNT) > 0 ? (BOARD_DEV_LOCK_COUNT) : 1)
 static uint8_t device_lock_storage[DEVICE_LOCK_SLOT_COUNT][MINI_MUTEX_STORAGE_SIZE] MINI_ALIGNED(4);
+#endif
+#if defined(CONFIG_DEV_LC_NONE)
+/* 空实现分支下所有设备共享 1B 占位, struct device 不再携带 lc 成员 */
+static struct dev_lifecycle dev_lc_noop_stub;
 #endif
 
 /**
@@ -91,11 +95,12 @@ mt_err_t device_tree_init(void)
 		devices[index].status	       = node ? node->status : DEVICE_STATUS_DISABLED;
 		devices[index].priv_data       = NULL;
 		devices[index].ops	       = NULL;
-#if !(defined(CONFIG_OS_BARE) && !defined(CONFIG_XTASK_PREEMPT))
+#if !BOARD_VFS_LOCK_NONE
 		devices[index].lock	       = NULL;
 #endif
 		devices[index].platform_data   = NULL;
 		devices[index].bus_host	       = NULL;
+#if !defined(CONFIG_DEV_LC_NONE)
 		dev_lc_reset(&devices[index].lc);
 
 		if (node && devices[index].status != DEVICE_STATUS_DISABLED &&
@@ -103,6 +108,7 @@ mt_err_t device_tree_init(void)
 			/* 生命周期先绑定; 运行时锁在驱动 probe 成功后才动态创建 */
 			device_lc_bind(&devices[index]);
 		}
+#endif
 	}
 
 	return board_dev_count() > 0 ? MINI_OK : MINI_ERR_IO;
@@ -443,7 +449,7 @@ mt_err_t device_set_status(struct device *pdev, enum device_status status)
 
 	if (!pdev)
 		return MINI_ERR_INVAL;
-#if !(defined(CONFIG_OS_BARE) && !defined(CONFIG_XTASK_PREEMPT))
+#if !BOARD_VFS_LOCK_NONE
 	if (pdev->lock && mini_mutex_lock(pdev->lock, MINI_LOCK_TIMEOUT_DEFAULT_MS) != MINI_OK)
 		return MINI_ERR_BUSY;
 #endif
@@ -453,7 +459,7 @@ mt_err_t device_set_status(struct device *pdev, enum device_status status)
 	else
 		pdev->status = status;
 
-#if !(defined(CONFIG_OS_BARE) && !defined(CONFIG_XTASK_PREEMPT))
+#if !BOARD_VFS_LOCK_NONE
 	if (pdev->lock)
 		MINI_IGNORE_RESULT(mini_mutex_unlock(pdev->lock));
 #endif
@@ -747,6 +753,7 @@ mt_err_t device_resume(struct device *pdev)
 /* -------------------------------------------------------------------------- */
 /* 设备锁（probe 成功后按紧凑槽位动态创建，运行期仅有限时加锁） */
 /* -------------------------------------------------------------------------- */
+#if !BOARD_VFS_LOCK_NONE
 /**
  * @brief 为设备动态创建运行时递归互斥锁 (仅 status=okay 且有驱动的节点)
  * @param[in] pdev device 指针
@@ -765,10 +772,6 @@ mt_err_t device_lock_bind(struct device *pdev)
 	if (slot < 0 || slot >= (int)(BOARD_DEV_LOCK_COUNT))
 		return MINI_ERR_INVAL; /* 平台容器 / 无驱动 / disabled / direct 节点无需锁 */
 
-#if defined(CONFIG_OS_BARE) && !defined(CONFIG_XTASK_PREEMPT)
-	/* 单核协同裸机不存在线程抢占, 省去 per-device mutex 存储与指针开销 */
-	return MINI_OK;
-#else
 	if (pdev->lock)
 		return MINI_OK;
 	/* pdev->lock 必须递归: device_open 持锁后会调 device_set_status 再锁一次 */
@@ -778,7 +781,6 @@ mt_err_t device_lock_bind(struct device *pdev)
 		return MINI_ERR_NOMEM;
 	pdev->lock = lock;
 	return MINI_OK;
-#endif
 }
 
 /**
@@ -790,14 +792,10 @@ mt_err_t device_lock(struct device *pdev)
 {
 	if (!pdev)
 		return MINI_ERR_INVAL;
-#if defined(CONFIG_OS_BARE) && !defined(CONFIG_XTASK_PREEMPT)
-	return MINI_OK;
-#else
 	if (!pdev->lock)
 		return MINI_ERR_BUSY;
 	return mini_mutex_lock(pdev->lock, MINI_LOCK_TIMEOUT_DEFAULT_MS) == MINI_OK ? MINI_OK
 										    : MINI_ERR_BUSY;
-#endif
 }
 
 /**
@@ -807,16 +805,11 @@ mt_err_t device_lock(struct device *pdev)
  */
 mt_err_t device_unlock(struct device *pdev)
 {
-#if defined(CONFIG_OS_BARE) && !defined(CONFIG_XTASK_PREEMPT)
-	if (!pdev)
-		return MINI_ERR_INVAL;
-	return MINI_OK;
-#else
 	if (!pdev || !pdev->lock)
 		return MINI_ERR_INVAL;
 	return mini_mutex_unlock(pdev->lock) == MINI_OK ? MINI_OK : MINI_ERR_IO;
-#endif
 }
+#endif /* !BOARD_VFS_LOCK_NONE */
 
 mt_err_t device_read_int_props(const struct device		 *pdev,
 			       const struct device_int_prop_desc *descs, size_t count,
@@ -895,7 +888,11 @@ struct dev_lifecycle *device_lc(struct device *pdev)
 {
 	if (!pdev)
 		return (struct dev_lifecycle *)ERR_PTR(MINI_ERR_INVAL);
+#if defined(CONFIG_DEV_LC_NONE)
+	return &dev_lc_noop_stub;
+#else
 	return &pdev->lc;
+#endif
 }
 
 /**
@@ -904,8 +901,12 @@ struct dev_lifecycle *device_lc(struct device *pdev)
  */
 void device_lc_bind(struct device *pdev)
 {
+#if defined(CONFIG_DEV_LC_NONE)
+	MINI_UNUSED_PARAM(pdev);
+#else
 	if (pdev)
 		dev_lc_init(&pdev->lc);
+#endif
 }
 
 void *device_pool_claim(struct device *pdev, const char *magic, struct mini_slot *ctrl,
