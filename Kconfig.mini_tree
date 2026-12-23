@@ -350,15 +350,42 @@ config MINI_OS_CPU_CLOCK_HZ
 
       CPU clock in Hz, used to derive the SysTick reload value.
 
-config MINI_OS_TICK_WHEEL
-    int "mini-os tick 时间轮槽数 (2 的幂)"
-    default 32
+config MINI_OS_TICK_WHEEL_OPT
+    bool "mini-os prime-slot sorted time wheel & Tickless optimization"
+    default y
     depends on OS_MINI_OS
     help
-      线程延时/同步超时时间轮槽数, 必须为 2 的幂。
+      Enable the 31-slot Mersenne prime (2^5 - 1) time wheel with 31-bit
+      occupancy bitmap, per-slot min-expire cache, ascending expire_tick
+      early exit (zero round-- writes), startup phase scattering, DEFER /
+      COALESCE timer policies, and O(1) Tickless multi-revolution sleep.
+      Disable to revert to the classic power-of-two round-countdown wheel.
 
-      Tick wheel slot count for thread delays and sync timeouts.
-      Must be a power of two.
+config MINI_OS_TICK_WHEEL
+    int "mini-os tick wheel slot count (power of two, legacy mode)"
+    default 32
+    depends on OS_MINI_OS && !MINI_OS_TICK_WHEEL_OPT
+    help
+      Tick wheel slot count for thread delays and sync timeouts when
+      MINI_OS_TICK_WHEEL_OPT is disabled. Must be a power of two.
+
+config MINI_OS_TIMER_DEFER_THRESHOLD
+    int "mini-os DEFER timer bucket congestion threshold"
+    range 1 64
+    default 4
+    depends on OS_MINI_OS && MINI_OS_TIMER && MINI_OS_TICK_WHEEL_OPT
+    help
+      Bucket node count threshold at which DEFER timers shift +1..slack
+      slots forward to bound worst-case single-tick SysTick ISR bursts.
+
+config MINI_OS_TIMER_SCATTER_MAX
+    int "mini-os default startup phase-scatter window (ticks)"
+    range 1 1024
+    default 31
+    depends on OS_MINI_OS && MINI_OS_TIMER && MINI_OS_TICK_WHEEL_OPT
+    help
+      Default upper bound in ticks for dispersing initial timer phases
+      at startup to break periodic harmonic alignment.
 
 config MINI_OS_THREAD_MIN_STACK_SIZE
     int "mini-os 线程最小栈 (字节)"

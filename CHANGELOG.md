@@ -1,5 +1,14 @@
 ## [Unreleased] / 未发布
 
+### Sync `lib/mini-os` Submodule: 31-Slot Mersenne Prime Sorted Time Wheel & Tickless APIs
+
+- **Submodule (`lib/mini-os` -> `d79ac7d`)**:
+  - Added compile-time configurable 31-slot Mersenne prime (`2^5 - 1`) time wheel (`MINI_OS_TICK_WHEEL_OPT`, enabled by default) across both the scheduler thread wheel (`s_wheel`) and dedicated timer wheel (`s_timer_wheel`), eliminating power-of-two (`32`-slot) harmonic collisions while packing wheel occupancy into a single 32-bit word (`bits 0..30`).
+  - Replaced per-revolution `round--` SRAM writes with wrap-safe unsigned 32-bit `expire_tick` sorted ascending per bucket + contiguous `slot_min_expire[31]` cache for O(1) SysTick ISR early exit (`105x–247x` fewer ISR node reads and zero dirty writes on non-due passes; `sizeof(mini_os_thread_t)` unchanged).
+  - Added division-free `mini_os_wheel_mod31()` (4-step Mersenne bit-folding on Cortex-M0/M0+ verified across all `2^32` values, zero `__aeabi_uidivmod` calls), phase-separated & Weyl-scattered timer creation (`mini_os_timer_create_phased[_static]`), ISR congestion-deferral policy (`mini_os_timer_create_defer[_static]`, cutting 128-timer harmonic peak from `128` to `10` callbacks/tick), Tickless wakeup-coalescing policy (`mini_os_timer_create_coalesce[_static]`, reducing wakeups by `27.8%–57.2%`), and global O(1) multi-revolution Tickless sleep hooks (`mini_os_tickless_next_delta()`, `mini_os_tickless_step()`).
+  - Preserved classic 32-slot unsorted `round` wheel under `MINI_OS_TICK_WHEEL_OPT=0` for always-awake workloads prioritizing raw thread-side IPC timeout-cancel churn or minimum `.bss`. See `lib/mini-os/CHANGELOG.md` for full benchmark tables and trade-off analysis.
+- **Kconfig (`Kconfig.mini_tree`)**: added `MINI_OS_TICK_WHEEL_OPT` (`default y`), `MINI_OS_TIMER_DEFER_THRESHOLD` (`default 4`), and `MINI_OS_TIMER_SCATTER_MAX` (`default 31`), and gated legacy `MINI_OS_TICK_WHEEL` on `!MINI_OS_TICK_WHEEL_OPT`.
+
 ### 新增 `lc` 与 `vfs` 锁 Kconfig 空实现分支（最小化裁剪）
 
 - **Kconfig**：在 `Kconfig.mini_tree` 的 `Runtime Capacity` 菜单新增两组分支选择：
