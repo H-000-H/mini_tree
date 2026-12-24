@@ -676,6 +676,37 @@ config MINI_OS_MBOX_NAME_LEN
 
       Maximum zero-copy mbox object name buffer size in bytes including NUL.
 
+config MINI_OS_MPU
+    bool "mini-os 硬件 MPU 沙箱隔离与 MemManage 单线程故障击杀 (M3/M4/M7)"
+    default n
+    depends on OS_MINI_OS && !PLATFORM_ARM_CM0
+    help
+      启用 ARMv7-M 硬件 MPU (ENABLE | PRIVDEFENA) 混合特权隔离:
+      特权驱动线程保持背景全访问, 非特权沙箱线程 (mini_os_thread_create_unprivileged*)
+      仅能访问 Flash 代码、可选共享区、自有 2 的幂对齐 PSP 栈以及最多
+      MINI_OS_MPU_REGION_SLOTS 个动态权限槽位; 通过 .mini_os_syscalls 段内的
+      受控 SVC 提权门校验用户指针并调用内核服务, 越权写内存直接在总线上触发
+      MemManage 单独击杀违规线程而不崩溃内核 (Cortex-M0 自动隐藏)。
+
+      Enable ARMv7-M hardware MPU (ENABLE | PRIVDEFENA) mixed-privilege
+      isolation (M3/M4/M7 only). Privileged driver threads keep background
+      access; unprivileged sandbox threads are confined to Flash RX, optional
+      Region 1 shared window, their power-of-2 aligned PSP stack, and up to
+      MINI_OS_MPU_REGION_SLOTS dynamic slots. Syscalls enter through the
+      .mini_os_syscalls SVC gate with user-pointer validation, and MemManage
+      terminates only the offending thread on fault.
+
+config MINI_OS_MPU_REGION_SLOTS
+    int "mini-os 每线程动态硬件 MPU 槽位数 (Regions 3..7)"
+    range 1 5
+    default 5
+    depends on OS_MINI_OS && MINI_OS_MPU
+    help
+      分配给非特权线程的动态硬件 MPU 槽位数量 (占用硬件 Region 3..7, 默认 5)。
+
+      Number of dynamic hardware MPU region slots cached per unprivileged
+      thread (occupies hardware regions 3..7, default 5).
+
 config MINI_OS_IRQ_USE_BASEPRI
     bool "mini-os 临界区使用 BASEPRI 阈值屏蔽 (M3/M4/M7)"
     default n

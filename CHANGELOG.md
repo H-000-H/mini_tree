@@ -1,5 +1,12 @@
 ## [Unreleased] / 未发布
 
+### Sync `lib/mini-os` Submodule: ARMv7-M Hardware MPU Sandbox, SVC Gate & MemManage Isolation
+
+- **Submodule (`lib/mini-os` -> `4f4160a`)**:
+  - Added power-of-2 aligned allocator (`mini_os_memory_alloc_aligned()` / `mini_os_malloc_aligned()` in `inc/memory.h`, `src/memory.c`), freed cleanly via `mini_os_free()`.
+  - Added ARMv7-M hardware MPU driver (`MINI_OS_MPU`, `inc/mpu.h`, `src/mpu.c`) with `MPU_CTRL = ENABLE | PRIVDEFENA`, mixed-privilege unprivileged threads (`mini_os_thread_create_unprivileged[_static]()`), per-thread Regions 2..7 reload on context switch, hardware-enforced `RO`/`RW` `mbox` windows, `.mini_os_syscalls` `SVC` gate with stacked-`LR` & user-pointer verification, and `MemManage` single-thread fault isolation (`mini_os_thread_fault_terminate()`, zero inline asm in C; `202 pass, 0 fail` on QEMU Cortex-M7).
+- **Kconfig (`Kconfig.mini_tree`)**: added `MINI_OS_MPU` (`default n`, `!PLATFORM_ARM_CM0`) and `MINI_OS_MPU_REGION_SLOTS` (`range 1 5`, `default 5`).
+
 ### Sync `lib/mini-os` Submodule: Object Whitelist Permission Layer, Global Verify Hook & Guarded IPC
 
 - **Submodule (`lib/mini-os` -> `770a1e7`)**:
