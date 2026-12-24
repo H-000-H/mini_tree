@@ -622,6 +622,60 @@ config MINI_OS_MUTEX_PI_CHAIN_MAX
       Maximum owner-wait chain hops walked during mutex priority
       inheritance propagation (also breaks wait cycles).
 
+config MINI_OS_PERMISSION
+    bool "mini-os 对象白名单权限层与受控内存 IPC (topic / mbox)"
+    default n
+    depends on OS_MINI_OS
+    help
+      启用基于 mini_os_obj_t 的可选线程白名单权限层 (mini_os_permission_*)、
+      单一全局完整性校验钩子 (mini_os_permission_set_verify_hook)，以及两个
+      受控内存 IPC 原语: 一对多发布-订阅状态信箱 (mini_os_topic_*) 与零拷贝
+      所有权流转信箱 (mini_os_mbox_*)。
+      默认关闭 (零额外字节开销，src/permission.c、src/topic.c、src/mbox.c
+      不进入编译单元列表)。开启后现有信号量/互斥锁/队列/事件组无需新增业务
+      API 即可按需挂载动态或静态白名单，支持运行期动态移除并唤醒劝退阻塞线程、
+      seal 永久封口与 TCB thread_uid 防地址复用冒充，同时在 port.h 预留未来
+      硬件 MPU/PMP 钩子。
+
+      Optional per-object thread whitelist layer (mini_os_permission_*) on
+      mini_os_obj_t, single global payload integrity verify hook, one-to-many
+      publish-subscribe state mailbox (mini_os_topic_*), and zero-copy
+      ownership-transfer mailbox (mini_os_mbox_*), plus reserved port MPU
+      hooks. Off by default (zero size overhead; permission.c, topic.c, and
+      mbox.c are omitted from compilation).
+
+config MINI_OS_PERMISSION_DIGEST_SIZE
+    int "mini-os 全局完整性校验摘要缓冲字节数"
+    range 4 64
+    default 32
+    depends on OS_MINI_OS && MINI_OS_PERMISSION
+    help
+      topic 与 mbox 对象内置的完整性摘要槽大小 (字节，默认 32 可容纳完整
+      SHA-256，若仅用 CRC32 可缩至 4)。
+
+      Digest buffer capacity in bytes per topic/mbox descriptor (default 32
+      fits full SHA-256; reduce to 4 if only 32-bit CRC/FNV is used).
+
+config MINI_OS_TOPIC_NAME_LEN
+    int "mini-os topic 对象名称长度上限 (含 NUL)"
+    range 4 64
+    default 32
+    depends on OS_MINI_OS && MINI_OS_PERMISSION
+    help
+      mini_os_topic_t 名称缓冲区字节数 (MINI_OS_TOPIC_NAME_LEN)。
+
+      Maximum topic object name buffer size in bytes including NUL.
+
+config MINI_OS_MBOX_NAME_LEN
+    int "mini-os mbox 对象名称长度上限 (含 NUL)"
+    range 4 64
+    default 32
+    depends on OS_MINI_OS && MINI_OS_PERMISSION
+    help
+      mini_os_mbox_t 名称缓冲区字节数 (MINI_OS_MBOX_NAME_LEN)。
+
+      Maximum zero-copy mbox object name buffer size in bytes including NUL.
+
 config MINI_OS_IRQ_USE_BASEPRI
     bool "mini-os 临界区使用 BASEPRI 阈值屏蔽 (M3/M4/M7)"
     default n

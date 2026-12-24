@@ -1,5 +1,13 @@
 ## [Unreleased] / 未发布
 
+### Sync `lib/mini-os` Submodule: Object Whitelist Permission Layer, Global Verify Hook & Guarded IPC
+
+- **Submodule (`lib/mini-os` -> `770a1e7`)**:
+  - Added optional per-object thread whitelist permission layer (`MINI_OS_PERMISSION`, `inc/permission.h`, `src/permission.c`) attached to `mini_os_obj_t` (zero overhead when disabled). Existing `semaphore`, `mutex`, `queue`, and `event` APIs remain unchanged and enforce `READ` / `WRITE` / `RW` / `ISR` permissions once enabled (with dynamic/static storage, runtime `remove` immediate waiter eviction, `seal` freeze, monotonic TCB `thread_uid` anti-spoofing, and `mini_os_port_in_isr()` ISR isolation).
+  - Added single global payload integrity verify hook (`mini_os_permission_set_verify_hook()`) executed in thread context with interrupts unmasked, plus reserved `mini_os_port_mpu_*` inline hooks (`inc/port.h`) for future hardware MPU/PMP integration.
+  - Added one-to-many publish-subscribe state mailbox (`inc/topic.h`, `src/topic.c`) with per-subscriber unread sequence cursors and tamper recovery, and zero-copy ownership-transfer mailbox (`inc/mbox.h`, `src/mbox.c`) with directed receiver targeting and read-only `const`-cast tamper detection (`194 pass, 0 fail` on QEMU Cortex-M7).
+- **Kconfig (`Kconfig.mini_tree`)**: added `MINI_OS_PERMISSION` (`default n`), `MINI_OS_PERMISSION_DIGEST_SIZE` (`default 32`), `MINI_OS_TOPIC_NAME_LEN`, and `MINI_OS_MBOX_NAME_LEN`.
+
 ### Sync `lib/mini-os` Submodule: 31-Slot Mersenne Prime Sorted Time Wheel & Tickless APIs
 
 - **Submodule (`lib/mini-os` -> `d79ac7d`)**:
