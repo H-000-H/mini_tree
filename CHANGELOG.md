@@ -1,5 +1,12 @@
 ## [Unreleased] / 未发布
 
+### Sync `lib/mini-os` Submodule: `port.S` Optimization & Shared Sync Helper Consolidation
+
+- **Submodule (`lib/mini-os` -> `11ea378`)**:
+  - Optimized `arch/arm/cortex-m/port/port.S`: fixed FPU `pendsv_handler` 8-byte stack alignment (`push {r2, lr}`), removed redundant `tst lr, #0x10`, reused `core_id` across `mini_os_schedule_switch_core()`, added `.mini_os_syscalls` `SVC #0xFE` assembly fast path, extracted shared IRQ/context-restore/cache-loop macros, and tightened M3/M4/M7 `mini_os_port_in_isr`.
+  - Consolidated shared kernel helpers across `src/{schedule,critical_internal,permission,event,semaphore,queue,mutex,topic,mbox,timer,thread,mpu,memory}.c` (`-416` net lines, including removing a duplicate `mini_os_memory_alloc_aligned()` under `CONFIG_MINI_OS_SLAB_STATIC`); verified on QEMU (`221 pass, 0 fail`), Renode SMP (`42 pass, 0 fail`), and 6-target `-Werror` matrix.
+  - Verified in `mini-tree` (`test/run.sh`): `--os mini_os` (`880 pass, 0 fail`) and `--os net-mini_os` (`911 pass, 0 fail`).
+
 ### Sync `lib/mini-os` Submodule: SMP Multi-Core Scheduler, Per-Core Workqueue & Kernel Optimizations
 
 - **Submodule (`lib/mini-os` -> `a062711`, including workqueue & SMP integration)**:
