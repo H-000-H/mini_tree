@@ -185,7 +185,7 @@
 | Item | Default / measured | How to adjust |
 | :--- | :--- | :--- |
 | Device table `devices` | 44 B × node count (32 B with `DEV_LC_NONE`, 40 B with `VFS_LOCK_NONE`, 28 B with both) | `status = "disabled"` removes the node at dtc-lite generation time; or select `DEV_LC_NONE` / `VFS_LOCK_NONE` in Kconfig (no concurrency protection, see §8) |
-| Device locks `device_lock_storage` | Per backend: bare 12 B / mini-os 64 B by default (`MINI_OS_SEMAPHORE_NAME_LEN` + 32, +16 with by-name registry) / RT-Thread 56 B / FreeRTOS 76 B × lock slots; only `okay`, non-`direct`, driver-bound nodes get slots | Disable nodes / remove drivers; shrink mini-os name length or disable by-name registry; FreeRTOS lock's redundant handle field removed; or select `VFS_LOCK_NONE` in Kconfig to remove entirely (no concurrency protection, see §8) |
+| Device locks `device_lock_storage` | Per backend: bare 12 B (AMP 16 B) / mini-os 64 B default (`FIND_BY_NAME=0, PERMISSION=0, MPU=0`; 80 B with by-name registry; up to 100 B with `PERMISSION` + `MPU`) / RT-Thread 56 B / FreeRTOS 76 B × lock slots; only `okay`, non-`direct`, driver-bound nodes get slots | Disable nodes / remove drivers; shrink mini-os `SEMAPHORE_NAME_LEN` or disable `FIND_BY_NAME`/`PERMISSION`/`MPU`; FreeRTOS lock's redundant handle field removed; or select `VFS_LOCK_NONE` in Kconfig to remove entirely (no concurrency protection, see §8) |
 | Peripheral VFS/bus pools | Scale with `DTC_GEN_COUNT_*`; UART host 736 B (512 B RX ring), ADC ~992 B/node, DAC 480 B/node, USB VFS client ~376 B/client | Keep only used DTS nodes; shrink large buffers with `-D` (`DMA_BUFFER_SIZE`/`DAC_DMA_BUFFER_SIZE` now default 64, `HAL_UART_RX_RING_SIZE` default 512) |
 | mini-log | Console ring 512 + fault area 176 + flash sink ~778 (ring 512 + frame 138 + line 128 + header) | Disable flash sink (~0.6 KB); tune `MINI_LOG_RING_SIZE` / `MINI_LOG_FLASH_RING_SIZE`; CRC bitwise by default (saves 1 KB table) |
 | EventBus / bottom half | S3: `bus` 648 + `s_wq` 188, ~0.8 KB | Off by default for new projects (ESP-IDF path also only compiles with explicit `=y`) |
@@ -244,3 +244,26 @@ Configuration: `mt-mini_os` generated headers (22 device nodes / 21 lock slots /
 | **Combined (text / bss)** | **6,089 / 3,608 B** | 5,359 / 3,345 B | 5,357 / 1,632 B | **4,591 / 1,369 B** | **-1,498 / -2,239 B** |
 
 > Note: `vfs-usb.o` carries `data = 4 B` across all four configurations. Single-core non-preemptive bare-metal (`CONFIG_OS_BARE && !CONFIG_XTASK_PREEMPT`) already elides VFS locks automatically; enabling `DEV_LC_NONE` on top saves an extra 12 B per device plus 550 B of `dev_lifecycle.o` text.
+
+---
+
+## 9. `mini-os` Kernel UP & SMP Footprint Baseline
+
+> With SMP multi-core scheduling (per-core ready queues/wheels, IPI, striped locks), per-core lock-free workqueues, object ACL whitelists with hardware MPU sandboxing, the O(1) 23-bin segregated allocator, and O(popcount) event `bit_refs[32]` tracking, earlier single-core minimal-kernel numbers (`6.9 KB / 634 B`) no longer represent the full configuration space.
+> Measured below with `arm-none-eabi-gcc 16.2.0` (`-std=c11 -Os -ffunction-sections -fdata-sections --specs=nano.specs -nostartfiles`, `-Wl,--gc-sections`); the kernel heap still lives in its own linker region (`0 B` in `.bss`; full per-module & `sizeof` tables in [mini-os.md](../../lib/mini-os/docs/mini-os.md) §9):
+
+| Build Profile | `libmini-os.a` Archive (`text / data / bss`) | Full Active FW (`text / data / bss`) | Flash / Static RAM | Scaling / Cost Notes |
+| :--- | :--- | :--- | :--- | :--- |
+| `M0 UP` Minimal (`TICK_WHEEL_OPT=0`, core only) | `12199 / 8 / 958` | `6964 / 8 / 960` | `6,972 B / 968 B` | 23-bin `s_system_memory` uses `264 B` (`+180 B`) |
+| `M0 UP` Default Core (`TICK_WHEEL_OPT=1`, core only) | `12987 / 8 / 1086` | `7676 / 8 / 1088` | `7,684 B / 1,096 B` | Includes 31-slot prime time wheel cache |
+| `M3 UP` Full (`MPU=0`, Timer/Event/IPC/WQ) | `31811 / 32 / 2641` | `21240 / 32 / 2668` | `21,272 B / 2,700 B` | Soft-timer service thread/wheel adds `1,409 B` `.bss` |
+| `M4F UP` Full + `MPU` | `36605 / 40 / 2794` | `25668 / 40 / 2824` | `25,708 B / 2,864 B` | Hardware MPU + `.mini_os_syscalls` gate adds `~4.4 KB` Flash |
+| `M7 UP` Minimal Core (optional modules off) | `12681 / 12 / 1086` | `7544 / 12 / 1088` | `7,556 B / 1,100 B` | Matches M0 RAM floor + M7 Cache/FPU port |
+| `M7 UP` Full + `MPU` | `37011 / 40 / 2794` | `26080 / 40 / 2824` | `26,120 B / 2,864 B` | QEMU kernel verification config |
+| `M7 SMP` 2-Core Minimal (optional modules off) | `16747 / 12 / 2186` | `10676 / 12 / 2104` | `10,688 B / 2,116 B` | **`+3,132 B Flash / +1,016 B RAM`** vs `M7 UP` Minimal |
+| `M7 SMP` 2-Core Full + `MPU` (coherent) | `42799 / 40 / 4119` | `30576 / 40 / 4128` | `30,616 B / 4,168 B` | **`+4,496 B Flash / +1,304 B RAM`** vs `M7 UP` Full |
+| `M7 SMP` 4-Core Full + `MPU` (coherent) | `42759 / 40 / 5913` | `30508 / 40 / 5912` | `30,548 B / 5,952 B` | 2→4 cores adds **`+1,784 B RAM`** (`~892 B/core`), `0 B` Flash |
+| `M7 SMP` 4-Core Full + `MPU` (`SMP_CACHE_COHERENT=0`) | `43047 / 40 / 5913` | `30728 / 40 / 5912` | `30,768 B / 5,952 B` | Explicit cross-core M7 D-Cache ops add `+220 B` Flash / `0 B` RAM |
+
+- **Allocator & per-core scaling**: `mini_os_memory_t` (`s_system_memory`, shared by `OS_BARE_MINI_OS_MEM`) takes `264 B` UP / `280 B` SMP in `.bss`; each SMP core adds `~892 B` `.bss` (`688 B` `g_cpu_sched[c]` + `172 B` `s_wq[c]` + IPI/spinlock slots).
+- **Instance sizes (`sizeof`)**: `mini_os_thread_t` is `156 B` (UP Min) / `172 B` (SMP Min) up to `368 B` (UP Full+MPU) / `380 B` (SMP Full+MPU); `mini_os_event_t` is `96 B` (`bit_refs[32]` adds `+64 B`); `mini_os_mutex_t` / `mini_os_semaphore_t` range from `64 / 48 B` (defaults) to `100 / 64 B` (when `FIND_BY_NAME`, `PERMISSION`, and `MPU` are all enabled — reflected in `core/include/mini_backend.h`).

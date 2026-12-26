@@ -52,9 +52,9 @@ extern "C" {
  * 若板级 FreeRTOS 打开 queue sets / trace facility 等增大 StaticSemaphore_t
  * 的选项, 请 -D 覆盖 MINI_MUTEX_STORAGE_SIZE / MINI_SEM_STORAGE_SIZE。 */
 #if defined(CONFIG_OS_MINI_OS)
-/* mini-os 对象含 name[MINI_OS_SEMAPHORE_NAME_LEN] 与可选的按名注册链表节点,
- * 尺寸随 Kconfig 变化: mutex = len + 32 (+16 若 FIND_BY_NAME),
- * sem = len + 16 (+8 若 FIND_BY_NAME)。默认 len=32 / 不开按名 = 64 / 48。 */
+/* mini-os 信号量/互斥锁内嵌 name[MINI_OS_SEMAPHORE_NAME_LEN]、可选按名注册节点
+ * (FIND_BY_NAME) 以及随 MINI_OS_MPU / MINI_OS_PERMISSION 扩展的 obj_t 头。
+ * 默认 len=32 且上述开关均关闭时: mutex = 64 B, sem = 48 B; 全开时: mutex = 100 B, sem = 64 B。 */
 #if defined(CONFIG_MINI_OS_SEMAPHORE_NAME_LEN)
 #define MINI_BACKEND_OS_SEM_NAME_LEN CONFIG_MINI_OS_SEMAPHORE_NAME_LEN
 #elif defined(CONFIG_SEMAPHORE_NAME_LEN)
@@ -71,6 +71,20 @@ extern "C" {
 #else
 #define MINI_BACKEND_OS_FIND_BY_NAME 0
 #endif
+#if defined(CONFIG_MINI_OS_MPU)
+#define MINI_BACKEND_OS_MPU CONFIG_MINI_OS_MPU
+#elif defined(MINI_OS_MPU)
+#define MINI_BACKEND_OS_MPU MINI_OS_MPU
+#else
+#define MINI_BACKEND_OS_MPU 0
+#endif
+#if defined(CONFIG_MINI_OS_PERMISSION)
+#define MINI_BACKEND_OS_PERMISSION CONFIG_MINI_OS_PERMISSION
+#elif defined(MINI_OS_PERMISSION)
+#define MINI_BACKEND_OS_PERMISSION MINI_OS_PERMISSION
+#else
+#define MINI_BACKEND_OS_PERMISSION 0
+#endif
 #endif
 
 #ifndef MINI_MUTEX_STORAGE_SIZE
@@ -83,7 +97,12 @@ extern "C" {
 #elif defined(CONFIG_OS_MINI_OS)
 #define MINI_MUTEX_STORAGE_SIZE                                                \
 	(MINI_BACKEND_OS_SEM_NAME_LEN + 32U +                                  \
-	 (MINI_BACKEND_OS_FIND_BY_NAME ? 16U : 0U))
+	 (MINI_BACKEND_OS_FIND_BY_NAME ? 16U : 0U) +                           \
+	 ((MINI_BACKEND_OS_MPU && MINI_BACKEND_OS_PERMISSION)                  \
+		  ? 20U                                                        \
+		  : ((MINI_BACKEND_OS_MPU || MINI_BACKEND_OS_PERMISSION)       \
+			     ? 12U                                             \
+			     : 0U)))
 #elif defined(CONFIG_OS_RTTHREAD)
 #define MINI_MUTEX_STORAGE_SIZE 56U
 #elif defined(CONFIG_OS_FREERTOS)
@@ -99,7 +118,9 @@ extern "C" {
 #elif defined(CONFIG_OS_MINI_OS)
 #define MINI_SEM_STORAGE_SIZE                                                  \
 	(MINI_BACKEND_OS_SEM_NAME_LEN + 16U +                                  \
-	 (MINI_BACKEND_OS_FIND_BY_NAME ? 8U : 0U))
+	 (MINI_BACKEND_OS_FIND_BY_NAME ? 8U : 0U) +                            \
+	 (MINI_BACKEND_OS_MPU ? 4U : 0U) +                                     \
+	 (MINI_BACKEND_OS_PERMISSION ? 4U : 0U))
 #elif defined(CONFIG_OS_RTTHREAD)
 #define MINI_SEM_STORAGE_SIZE 44U
 #elif defined(CONFIG_OS_FREERTOS)

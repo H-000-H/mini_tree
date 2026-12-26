@@ -127,7 +127,8 @@ __weak void PendSV_Handler(void) { }
 
 - **裸机队列池（仅 OS_BARE）**：`CONFIG_OS_BARE_MAX_QUEUES` 为**基础队列数**（默认 0，不占内存）；开启 `CONFIG_EVENT_BUS` 时**自动 +1**（EventBus 需要一个队列）。手动用 `mini_queue_create` → 在 Kconfig 设基础数。单队列缓冲 `CONFIG_OS_BARE_QUEUE_BUF_SZ`（默认 2048 B）。
 - `CONFIG_OS_MUTEX_POOL_SIZE` 需覆盖 `DEV_ID_COUNT`（设备锁）及业务锁。
-- **RTOS 堆由 Kconfig 控制**：FreeRTOS 动态堆 `CONFIG_FREERTOS_HEAP_SIZE`（默认 8 KB）、RT-Thread 独立静态堆 `CONFIG_RTT_HEAP_SIZE`（默认 32 KB）；mini-os 堆来自链接脚本区（`__mini_os_heap_start`/`__mini_os_heap_end`，无 Kconfig 堆大小，**不计入 bss**，容量改链接脚本）。
+- **RTOS 堆由 Kconfig 控制**：FreeRTOS 动态堆 `CONFIG_FREERTOS_HEAP_SIZE`（默认 8 KB）、RT-Thread 独立静态堆 `CONFIG_RTT_HEAP_SIZE`（默认 32 KB）；mini-os 采用 O(1) 23 级分箱空闲链表 + 边界标记相邻合并，堆区来自链接脚本（`__mini_os_heap_start`/`__mini_os_heap_end`，无 Kconfig 堆大小，**不计入 bss**，仅全局池头 `s_system_memory` 占 `264 B` UP / `280 B` SMP，容量直接改链接脚本）。
+- **mini-os 单核（UP）vs 多核（SMP）底座开销**：单核最简内核仅约 `7.0–7.7 KB Flash / 1.0–1.1 KB 静态 RAM`（全特性含 MPU 约 `26.1 KB / 2.9 KB`）；开启 `CONFIG_MINI_OS_SMP=y`（2 核）增加约 `+3.1–4.5 KB Flash / +1.0–1.3 KB RAM`，之后每增加 1 核约增加 `~892 B` 静态 RAM（详见 [mini-os.md](../../lib/mini-os/docs/mini-os.md) §9 与 [memory_footprint.md](memory_footprint.md)）。
 - 任务栈大小随后端栈开销变化，切换后重测水位。
 
 ---

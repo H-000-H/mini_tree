@@ -201,7 +201,8 @@ config OS_BARE_MINI_OS_MEM
       裸机下 mini_malloc/calloc/free 的内存来源开关:
       关闭 (默认): 走 libc malloc/calloc/free (newlib 堆, 依赖 _sbrk);
       开启: 转发到随仓自研内核 lib/mini-os 的内存模块 (memory.c 单文件,
-            first-fit + 相邻合并 + magic 双值防 double-free, 无调度器依赖),
+            O(1) 23 级分箱空闲链表 + 边界标记相邻合并 + magic 双值防 double-free,
+            全局描述符在 .bss 占 264 B, 无调度器依赖),
             堆区由链接脚本提供 __mini_os_heap_start/__mini_os_heap_end
             (可 INCLUDE lib/mini-os/mini-os-heap.ld, 或板级脚本自行定义),
             首次分配时惰性初始化, 无需启动遍历 .init_array。
@@ -213,9 +214,10 @@ config OS_BARE_MINI_OS_MEM
       Memory source for bare-metal mini_malloc/calloc/free:
       off (default): libc malloc/calloc/free (newlib heap, needs _sbrk);
       on: forwards to the in-tree mini-os memory module (memory.c single
-          file, first-fit + adjacent coalescing + magic double-free guard,
-          no scheduler dependency). The heap zone is provided by the linker
-          script via __mini_os_heap_start/__mini_os_heap_end (INCLUDE
+          file, O(1) 23-bin segregated free list + boundary-tag adjacent
+          coalescing + magic double-free guard; 264 B static descriptor in
+          .bss, no scheduler dependency). The heap zone is provided by the
+          linker script via __mini_os_heap_start/__mini_os_heap_end (INCLUDE
           lib/mini-os/mini-os-heap.ld or define the symbols in the board
           script); lazy init on the first allocation, no .init_array
           traversal required.
@@ -824,13 +826,16 @@ config MINI_OS_SMP
     help
       开启多核 SMP 调度: 为每个核心维护独立就绪位图/时间轮, 支持线程
       亲和性绑定、负载均衡 Push/Pull 迁移、IPI 核间唤醒及层级分片自旋锁
-      (critical.h / spinlock.h 统一自旋锁模型)。关闭时零开销退化为单核
-      可重入开关中断。
+      (critical.h / spinlock.h 统一自旋锁模型)。相比单核 UP 约增 ~3.1-4.5 KB
+      Flash 及 ~1.0-1.3 KB 静态 RAM (2 核基线, 之后每增加 1 核约 +892 B
+      RAM); 关闭时零开销退化为单核可重入开关中断。
 
       Enable symmetric multiprocessing (SMP) scheduling with per-core ready
       queues/time wheels, CPU affinity, push/pull load balancing, IPI
       wakeups, and hierarchical striped spinlocks (unified critical.h /
-      spinlock.h). Collapses cleanly to single-core IRQ masking when off.
+      spinlock.h). Adds ~3.1-4.5 KB Flash and ~1.0-1.3 KB static RAM for
+      2 cores (~892 B RAM per additional core); collapses cleanly to
+      single-core IRQ masking when off.
 
 config MINI_OS_CPU_NUM
     int "mini-os SMP 核心数 (2..16)"
@@ -931,15 +936,16 @@ choice
     default MINI_OS_SLAB_NONE
     help
       mini-os 内存分配器对小对象请求的分级加速策略 (三选一, 编译期互斥):
-        · 纯空闲链表 (默认): 全部分配走 first-fit 空闲链表 + 相邻合并;
+        · 纯分箱空闲链表 (默认): 全部分配走 O(1) 23 级分箱空闲链表 + 边界标记相邻合并;
         · 堆内切分 Slab (OPEN_SLAB): 初始化时从堆头部一次性切出若干页作为
-          16/32/64/128/256[/512] B 分级槽, 耗尽回退空闲链表;
+          16/32/64/128/256[/512] B 分级槽, 耗尽回退分箱链表;
         · 独立静态 Slab (MINI_OS_SLAB_STATIC): 使用独立静态数组承载小对象分级槽,
-          100% 保留原堆空间给大块空闲链表, 耗尽回退空闲链表。
+          100% 保留原堆空间给大块分配, 耗尽回退分箱链表。
 
       Small-object allocation mode of mini-os memory manager:
-      free-list only (default), heap-carved slab (CONFIG_OPEN_SLAB), or
-      independent static slab array (CONFIG_MINI_OS_SLAB_STATIC).
+      23-bin segregated free list + boundary-tag coalescing (default),
+      heap-carved slab (CONFIG_OPEN_SLAB), or independent static slab
+      array (CONFIG_MINI_OS_SLAB_STATIC).
 
 config MINI_OS_SLAB_NONE
     bool "纯空闲链表 (默认, 不启用 Slab) / Free-list only"

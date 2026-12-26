@@ -185,7 +185,7 @@
 | 项 | 默认/实测 | 调整方式 |
 | :--- | :--- | :--- |
 | 设备表 `devices` | 44 B × 节点数（`DEV_LC_NONE` 32 B / `VFS_LOCK_NONE` 40 B / 双空实现 28 B） | DTS `status = "disabled"` 后节点直接被 dtc-lite 裁剪；或在 Kconfig 切换 `DEV_LC_NONE` / `VFS_LOCK_NONE`（无并发保护，见 §11） |
-| 设备锁 `device_lock_storage` | 按后端：bare 12 B / mini-os 默认 64 B（= `MINI_OS_SEMAPHORE_NAME_LEN` + 32，开按名注册再加 16）/ RT-Thread 56 B / FreeRTOS 76 B × 锁槽；仅 okay、非 direct 且绑定驱动的节点占槽 | 禁用节点/减少驱动设备；mini-os 调名字长度/关按名注册可缩小；FreeRTOS 锁已去掉冗余句柄字段；或 Kconfig 选 `VFS_LOCK_NONE` 整块移除（无并发保护，见 §11） |
+| 设备锁 `device_lock_storage` | 按后端：bare 12 B（AMP 16 B）/ mini-os 默认 64 B（`FIND_BY_NAME=0, PERMISSION=0, MPU=0`；开按名注册 80 B，再开 `PERMISSION` / `MPU` 最高 100 B）/ RT-Thread 56 B / FreeRTOS 76 B × 锁槽；仅 okay、非 direct 且绑定驱动的节点占槽 | 禁用节点/减少驱动设备；mini-os 可调短 `SEMAPHORE_NAME_LEN` 或关闭 `FIND_BY_NAME`/`PERMISSION`/`MPU`；FreeRTOS 锁已去掉冗余句柄字段；或 Kconfig 选 `VFS_LOCK_NONE` 整块移除（无并发保护，见 §11） |
 | 外设 VFS/总线池 | 随 `DTC_GEN_COUNT_*` 缩放；UART host 736 B（收环 512）、ADC 约 992 B/节点、DAC 480 B/节点、USB VFS client 池约 376 B/客户端 | 只保留实际使用的 DTS 节点；大缓冲用 `-D` 调小（`DMA_BUFFER_SIZE`/`DAC_DMA_BUFFER_SIZE` 默认 64、`HAL_UART_RX_RING_SIZE` 默认 512） |
 | mini-log | 控制台环 512 + 故障区 176 + flash 落盘约 778（环 512 + 单帧 138 + 行 128 + 帧头） | 关闭 flash 落盘省约 0.6 KB；`MINI_LOG_RING_SIZE` / `MINI_LOG_FLASH_RING_SIZE` 可调小；CRC 默认逐位法（省 1 KB 表） |
 | EventBus / 下半部 | S3 中 `bus` 648 + `s_wq` 188，约 0.8 KB | 新项目默认关闭（ESP-IDF 路径同样只有显式 `=y` 才编入） |
@@ -350,7 +350,7 @@ pahole -H 1 fw.elf
 
 1. **大资源 + LVGL UI 场景下整包差距有限**：`LVGL + UI 页面 + mbedTLS` 本身占据 **~430 KB Flash、~42 KB RAM**；因此 F407 整包下 `mini-tree + mini-os`（`506.5 KB`）与 100% 原生 `RT-Thread`（`547.1 KB`）处于同一量级。
 2. **纯底座（「OS + 驱动框架 + HAL」，不含 UI/mbedTLS/工具链）对比**：
-   - **`mini-tree + mini-os` 底座**：**`45,729 B` Flash / `11,941 B` 静态 RAM**（其中 `mini-os` 内核仅 `6,914 B` Flash / `634 B` 静态 RAM）；
+   - **`mini-tree + mini-os` 底座**：**`45,729 B` Flash / `11,941 B` 静态 RAM**（其中当年早期单核最简 `mini-os` 内核为 `6,914 B` Flash / `634 B` 静态 RAM；当前演进至 O(1) 23 级分箱分配器与多核 SMP 后的最新单核/多核分项基线见下文 §12）；
    - **100% 原生 `RT-Thread` 底座**：**`60,745 B` Flash / `3,819 B` 静态 RAM**（Flash 多 **`15,016 B`**，主要来自完整内核 `31.4 KB` + 设备框架 `8.0 KB` + FinSH `6.2 KB`）。
 3. **静态 vs 动态 RAM 账面差异**：`mini-tree` 将 `uart_hosts`、`mini-log` 环、设备锁槽等缓冲显式静态分配在 `.bss` 中，编译期即可精确看到 RAM 上限；原生 `RT-Thread` 的 `tshell`（`4 KB`）、`sys_work`（`2 KB`）、`main`（`2 KB`）等线程栈及设备对象在启动时从堆动态申请，`.bss` 账面更小，但上电后实际消耗的 SRAM 与 `mini-tree` 相近（均约 `12 KB` 底座开销）。
 4. **跨后端切换代价**：在同套工程中仅把 OS 从 `mini-os` 切到 `RT-Thread`（未改上层架构），Flash 仅增加 `4,500 B`，RAM 差异几乎完全来自 `mini_backend_rtthread.c` 默认预留的 `RTT_HEAP_SIZE = 8,192 B` 静态堆。
@@ -378,3 +378,31 @@ pahole -H 1 fw.elf
 | **三文件合计（text / bss）** | **6,089 / 3,608 B** | 5,359 / 3,345 B | 5,357 / 1,632 B | **4,591 / 1,369 B** | **-1,498 / -2,239 B** |
 
 > 说明：`vfs-usb.o` 在四档下均含 `data = 4 B`。单核非抢占裸机（`CONFIG_OS_BARE && !CONFIG_XTASK_PREEMPT`）原本已自动省略 `VFS` 锁，再叠加 `DEV_LC_NONE` 可继续省去每个设备节点 12 B 与 `dev_lifecycle.o` 550 B 代码。
+
+---
+
+## 12. `mini-os` 单核（UP）与多核（SMP）内核占用实测更新
+
+> 随着 `mini-os` 引入 **SMP 多核调度**（每核独立队列/时间轮 + IPI + 层级分片自旋锁）、**Per-Core 无锁 Workqueue**、**权限白名单与硬件 MPU 沙箱**、**O(1) 23 级分箱内存分配器（`bin_bitmap` + 尾标合并）** 及 **Event O(popcount) 引用计数**，早年单核最简态（`6,914 B` / `634 B`）已不能代表当前多配置内存占用。
+> 以下为当前 `arm-none-eabi-gcc 16.2.0`（`-Os -ffunction-sections -fdata-sections --specs=nano.specs -nostartfiles`）下，独立编译并经 `--gc-sections` 裁剪后的**全特性启用固件**实测数据（内核堆仍位于链接脚本区，**不计入 `.bss`**，完整分模块明细见 [mini-os.md](../../lib/mini-os/docs/mini-os.md) §9）：
+
+| 构建配置 | 归档 `libmini-os.a` (`text / data / bss`) | 全活跃固件 (`text / data / bss`) | Flash / 静态 RAM | 对比单核/前代主要变化 |
+| :--- | :--- | :--- | :--- | :--- |
+| `M0 UP` 最简核心（`TICK_WHEEL_OPT=0`，无可选模块） | `12199 / 8 / 958` | `6964 / 8 / 960` | `6,972 B / 968 B` | 23 级分箱 `s_system_memory` 占 `264 B`（+180 B） |
+| `M0 UP` 默认核心（`TICK_WHEEL_OPT=1`，无可选模块） | `12987 / 8 / 1086` | `7676 / 8 / 1088` | `7,684 B / 1,096 B` | 含 31 槽质数时间轮 cache |
+| `M3 UP` 全特性（`MPU=0`，开 Timer/Event/IPC/WQ） | `31811 / 32 / 2641` | `21240 / 32 / 2668` | `21,272 B / 2,700 B` | 软定时器服务线程与轮占 `timer.c` `.bss 1,409 B` |
+| `M4F UP` 全特性 + `MPU` | `36605 / 40 / 2794` | `25668 / 40 / 2824` | `25,708 B / 2,864 B` | 硬件 MPU + `.mini_os_syscalls` SVC 门约增 `4.4 KB` Flash |
+| `M7 UP` 最简核心（可选模块关） | `12681 / 12 / 1086` | `7544 / 12 / 1088` | `7,556 B / 1,100 B` | 与 M0 默认同级 RAM，含 M7 Cache/FPU port |
+| `M7 UP` 全特性 + `MPU` | `37011 / 40 / 2794` | `26080 / 40 / 2824` | `26,120 B / 2,864 B` | QEMU 内核验证套件配置 |
+| `M7 SMP` 2 核最简核心（可选模块关） | `16747 / 12 / 2186` | `10676 / 12 / 2104` | `10,688 B / 2,116 B` | 较 `M7 UP` 最简增 **`+3,132 B Flash / +1,016 B RAM`** |
+| `M7 SMP` 2 核全特性 + `MPU`（硬件一致） | `42799 / 40 / 4119` | `30576 / 40 / 4128` | `30,616 B / 4,168 B` | 较 `M7 UP Full` 增 **`+4,496 B Flash / +1,304 B RAM`** |
+| `M7 SMP` 4 核全特性 + `MPU`（硬件一致） | `42759 / 40 / 5913` | `30508 / 40 / 5912` | `30,548 B / 5,952 B` | 2→4 核多 **`+1,784 B RAM`**（约 `~892 B/核`），Flash 不增 |
+| `M7 SMP` 4 核全特性 + `MPU`（`SMP_CACHE_COHERENT=0`） | `43047 / 40 / 5913` | `30728 / 40 / 5912` | `30,768 B / 5,952 B` | 显式跨核 M7 D-Cache 维护增 `+220 B` Flash / `0 B` RAM |
+
+### 关键结构与配额影响速查
+- **内存分配器描述符（`mini_os_memory_t`）**：从地址链表升级为 O(1) 23 级分箱后，单池头/全局 `s_system_memory` 为 **`264 B`（UP）/ `280 B`（SMP）**（较前代 `+180 B`）；开启 `OS_BARE_MINI_OS_MEM` 时裸机也会引入该 `264 B` 全局头。
+- **单核 vs SMP 核心调度状态**：`g_cpu_sched[c]` 单核元素 **`652 B`（最简）/ `688 B`（全特性）**；每增加 1 颗 SMP 核心固定增加 `g_cpu_sched`（`688 B`）+ 工作队列 `s_wq`（`172 B`）+ 调度自旋锁/IPI 槽位共约 **`~892 B` `.bss`**。
+- **同步与 IPC 实例尺寸（堆或静态存储估算）**：
+  - `mini_os_thread_t`（TCB）：最简 **`156 B`（UP）/ `172 B`（SMP）**；全特性含 MPU **`368 B`（UP）/ `380 B`（SMP）**。
+  - `mini_os_event_t`：**`96 B`**（含用于 O(popcount) 位图退订的 `uint16_t bit_refs[32]` `+64 B`）。
+  - `mini_os_mutex_t` / `mini_os_semaphore_t`：默认 `64 B / 48 B`；开 `FIND_BY_NAME` 为 `80 B / 56 B`；全开 `PERMISSION` + `MPU` + `FIND_BY_NAME` 为 **`100 B / 64 B`**（`core/include/mini_backend.h` 已按三层宏精确适配）。

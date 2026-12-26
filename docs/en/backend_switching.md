@@ -104,7 +104,8 @@ Don't link or call RTOS scheduler entry points under a NULL configuration.
 
 - **Bare-metal queue pool (OS_BARE only)**: `CONFIG_OS_BARE_MAX_QUEUES` is the **base queue count** (default 0, no RAM); enabling `CONFIG_EVENT_BUS` **auto-adds 1** (EventBus needs a queue). Manual `mini_queue_create` → set the base in Kconfig. Per-queue buffer `CONFIG_OS_BARE_QUEUE_BUF_SZ` (2048 B).
 - `CONFIG_OS_MUTEX_POOL_SIZE` must cover `DEV_ID_COUNT` (device locks) plus business locks.
-- **RTOS heaps are Kconfig-gated**: FreeRTOS dynamic heap `CONFIG_FREERTOS_HEAP_SIZE` (8 KB), RT-Thread static heap `CONFIG_RTT_HEAP_SIZE` (32 KB); the mini-os heap comes from a linker region (`__mini_os_heap_start`/`__mini_os_heap_end`, no Kconfig heap size, **does not count into bss**, resize via the linker script).
+- **RTOS heaps are Kconfig-gated**: FreeRTOS dynamic heap `CONFIG_FREERTOS_HEAP_SIZE` (8 KB), RT-Thread static heap `CONFIG_RTT_HEAP_SIZE` (32 KB); mini-os uses an O(1) 23-bin segregated allocator with boundary-tag coalescing whose heap comes from a linker region (`__mini_os_heap_start`/`__mini_os_heap_end`, no Kconfig heap size, **does not count into bss** — only the `s_system_memory` descriptor uses `264 B` UP / `280 B` SMP; resize via the linker script).
+- **mini-os UP vs SMP footprint scaling**: minimal single-core builds need `~7.0–7.7 KB Flash / 1.0–1.1 KB Static RAM` (`~26.1 KB / 2.9 KB` Full + MPU); enabling `CONFIG_MINI_OS_SMP=y` (2 cores) adds `~3.1–4.5 KB Flash / ~1.0–1.3 KB Static RAM`, and each additional core adds `~892 B` Static RAM (see [mini-os.md](../../lib/mini-os/docs/mini-os.md) §9 and [memory_footprint.md](memory_footprint.md)).
 - Task stack size varies with backend stack overhead; re-measure headroom after switching.
 
 ---
