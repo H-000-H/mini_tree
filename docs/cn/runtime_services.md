@@ -74,7 +74,7 @@
   → 回调 fn(arg)（可 device_ioctl / EventBus / 协议）
 ```
 
-这是一套**静态节点 + 优先级位图 + FIFO** 的实现。
+这是一套**静态节点 + 优先级位图 + FIFO** 的实现；当后端选择 `CONFIG_OS_MINI_OS` 时，`CONFIG_BH_WORK_QUEUE` 自动 `select MINI_OS_WORKQUEUE`，`bh/work_queue.h` 内联转发至 `mini-os` 内核每核无锁 MPSC 工作队列（`src/workqueue.c`，不再编入 `bh/work_queue.c`）。
 
 | API | 说明 |
 | :--- | :--- |

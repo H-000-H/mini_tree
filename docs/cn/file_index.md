@@ -118,7 +118,7 @@
 > 只经 `device_ioctl(DISPLAY_CMD_*)` 触显示硬件，零第三方库依赖。
 > 其它库由板级 `mini_tree_register(LIB ...)` 注册；中间件不感知 UI 层的存在。
 
-> `lib/` 现状：只剩 **mini-os** 与 **mini-ota** 两个 git 子模块；FreeRTOS、RT-Thread、TinyUSB、lwIP 及其它库全部由板级 `mini_tree_register(LIB ...)` 注册本地路径。
+> `lib/` 现状：包含 **mini-os**、**mini-ota**、**sys_cmd** 等子模块（`coreHTTP`/`coreMQTT` 按需接入）；FreeRTOS、RT-Thread、TinyUSB、lwIP 及其它库全部由板级 `mini_tree_register(LIB ...)` 注册本地路径。
 
 ---
 

@@ -179,7 +179,9 @@ Kconfig 菜单：Platform、Multi-core/AMP、OS 后端、Spinlock、System Log�
 `bh/work_queue.h`（开关 `CONFIG_BH_WORK_QUEUE`，默认关闭）：
 
 - **上半部**：平台 ISR 只做读/清硬件标志、无锁取数，然后 `bh_work_queue_submit(handle)`。
-- **下半部**：静态节点 + 优先级位图 + FIFO；裸机由 `mini_tree_system_loop()` 调 `bh_work_queue_poll()`，RTOS 由下半部线程唤醒。
+- **下半部**：
+  - 裸机 / FreeRTOS / RT-Thread：使用 `bh/work_queue.c` 静态节点 + CLZ 优先级位图 + FIFO；裸机由 `mini_tree_system_loop()` 调 `bh_work_queue_poll()`，RTOS 由下半部线程唤醒。
+  - **mini-os 后端 (`CONFIG_OS_MINI_OS`)**：启用 `CONFIG_BH_WORK_QUEUE` 时自动 `select MINI_OS_WORKQUEUE`，`bh/work_queue.h` 内联零开销转发到内核内置的**每核无锁 MPSC 工作队列**（`src/workqueue.c`，支持同核/跨核 IPI 唤醒 `MINI_OS_IPI_OP_WORK`），`CMakeLists.txt` 自动跳过编译 `bh/work_queue.c`。
 - **编译门控**：打开 `CONFIG_BH_WORK_QUEUE`，且不是「裸机 + `CONFIG_XTASK_NONE`」——没有调度器又没主循环则无人推进。
 - **红线**：ISR 内禁止 printf / 长时间锁 / 无界工作（见 [fast_path.md](fast_path.md)）。
 

@@ -74,7 +74,7 @@ HW IRQ
   → callback fn(arg) (device_ioctl / EventBus / protocol)
 ```
 
-This is a static-node + priority-bitmap + FIFO implementation.
+This is a static-node + priority-bitmap + FIFO implementation; under `CONFIG_OS_MINI_OS`, enabling `CONFIG_BH_WORK_QUEUE` automatically selects `MINI_OS_WORKQUEUE` and `bh/work_queue.h` forwards inline to the `mini-os` kernel per-core lock-free MPSC workqueue (`src/workqueue.c`, while `bh/work_queue.c` is omitted from compilation).
 
 | API | Notes |
 | :--- | :--- |

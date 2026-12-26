@@ -118,7 +118,7 @@ Also: `hal/amp`, `hal/rng`, `hal/crc`, `hal/opa`, `hal/eth`, `hal/system`, `hal/
 > `ui/lvgl/`, touching display hardware only through `device_ioctl(DISPLAY_CMD_*)`.
 > Other libraries are registered by the board with `mini_tree_register(LIB ...)`; the middleware is not aware of the UI layer.
 
-> `lib/` status: only **mini-os, FreeRTOS, RT-Thread** are vendored, plus the in-tree **mini-ota** OTA/bootloader (`CONFIG_MINI_OTA`); **TinyUSB / lwIP** are fetched at config time, all other bricks at link time.
+> `lib/` status: keeps **mini-os**, **mini-ota**, and **sys_cmd** submodules (`coreHTTP`/`coreMQTT` opted in as needed); FreeRTOS, RT-Thread (including Nano), TinyUSB, lwIP and other third-party libraries are all registered locally by the board with `mini_tree_register(LIB ...)`.
 
 ---
 

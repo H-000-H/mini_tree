@@ -67,7 +67,7 @@ Under `CONFIG_OS_BARE`, use `mini_tree_system_loop` + the bare-metal scheduler (
 
 ### Priority behavior is inverted after switching RTOS
 
-See [backend_switching.md](backend_switching.md): FreeRTOS and RT-Thread have opposite numeric priority semantics.
+See [backend_switching.md](backend_switching.md): both **mini-os** and **RT-Thread** treat lower numbers as higher priority (opposite of FreeRTOS); under `CONFIG_MINI_OS_SMP=y`, never use thread priorities as mutual exclusion (see [backend_switching.md](backend_switching.md) §4).
 
 ### Fails after reset, works after power-on
 

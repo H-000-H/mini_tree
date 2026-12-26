@@ -179,7 +179,9 @@ Key `mini_tree_register` arguments: `DTS`, `DTSI`, `LIB`, `VENDOR_INC_DIRS`, `VE
 `bh/work_queue.h` (gated by `CONFIG_BH_WORK_QUEUE`, default off):
 
 - **Top half**: the platform ISR only reads/clears hardware flags, captures data lock-free, then calls `bh_work_queue_submit(handle)`.
-- **Bottom half**: static nodes + priority bitmap + FIFO; bare metal calls `bh_work_queue_poll()` from `mini_tree_system_loop()`, RTOS wakes a worker thread.
+- **Bottom half**:
+  - Bare-metal / FreeRTOS / RT-Thread: backed by `bh/work_queue.c` static nodes + CLZ priority bitmap + FIFO; bare metal calls `bh_work_queue_poll()` from `mini_tree_system_loop()`, RTOS wakes a worker thread.
+  - **mini-os backend (`CONFIG_OS_MINI_OS`)**: enabling `CONFIG_BH_WORK_QUEUE` automatically selects `MINI_OS_WORKQUEUE`, `bh/work_queue.h` forwards inline zero-overhead to the kernel's **per-core lock-free MPSC workqueue** (`src/workqueue.c`, supporting cross-core `MINI_OS_IPI_OP_WORK` wakeups), and `CMakeLists.txt` skips `bh/work_queue.c`.
 - **Build gate**: `CONFIG_BH_WORK_QUEUE` on, and not "bare metal + `CONFIG_XTASK_NONE`" — without a scheduler or main loop nothing drives the queue.
 - **Red line**: no printf / long-held locks / unbounded work inside ISRs (see [fast_path.md](fast_path.md)).
 

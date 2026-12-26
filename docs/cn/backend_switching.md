@@ -81,6 +81,7 @@
 
 - 只使用 `mini_backend.h` 中标明可用于 ISR 的 API（若有）；不确定则假设 **不可** 在 ISR 拿 mutex。
 - mini-os 自旋锁由 `inc/critical.h` / `inc/spinlock.h` 统一实现，行为随 `CONFIG_MINI_OS_SMP` 自动切换（单核退化为可重入开关中断，SMP 开启后为关中断 + 同核可重入原子 CAS 自旋锁）；AMP 裸机核间共享数据仍应使用 `MINI_ATOMIC_*`。
+- **严禁在多核 SMP 下用“优先级 / 同级不抢占 / 仅关本核中断”做隐式互斥（优先级互斥）**：多核上不同优先级的线程会并发运行且 SMP 默认开启时间片轮转（`MINI_OS_TIME_SLICE`），靠优先级差保护共享资源在多核语义下本身就是错误的。请统一通过 `mini_mutex_*`、`mini_sem_*`、`mini_os_spinlock_*`、`MINI_OS_ENTER_CRITICAL[_STRICT]()` 或 `MINI_ATOMIC_*` 显式同步；若需无痛兼容未改造的遗留单核 UP 代码（强依赖单核优先级串行化），须将其整组相关线程通过 `mini_os_thread_create_affinity[_static]` / `mini_os_thread_set_affinity` 绑定到同一核心并配合 `mini_os_thread_set_timeslice(thread, 0)` 关闭时间片。
 - 禁止业务直接 `#include` `semphr.h` / `rthw.h`。
 
 ### 4.1 FreeRTOS 接管 SVC / PendSV 中断与 CubeMX 代码的冲突（STM32 实测）

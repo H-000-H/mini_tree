@@ -71,7 +71,7 @@ FreeRTOS 经 `FreeRTOSConfig.h` 的 `vPortSVCHandler` / `xPortPendSVHandler` 宏
 
 ### 切 RTOS 后优先级行为相反
 
-见 [backend_switching.md](backend_switching.md)：FreeRTOS 与 RT-Thread 优先级数值语义相反。
+见 [backend_switching.md](backend_switching.md)：**mini-os** 与 **RT-Thread** 数值越小优先级越高，与 FreeRTOS 相反；开启 `CONFIG_MINI_OS_SMP=y` 多核调度时禁止用优先级代替互斥锁（详见 [backend_switching.md](backend_switching.md) §4）。
 
 ### 复位后异常、上电正常
 

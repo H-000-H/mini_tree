@@ -95,8 +95,8 @@ AMP 属于**可选积木**（与安全类模块同类，见 [runtime_services.md
 
 ## 5. 后端 / 同步
 
-- `CONFIG_OS_BARE` 下，`CPU_CORES>1`（AMP）时互斥等原语走 **原子 CAS**（`MINI_ATOMIC_CAS`）；单核退化为关中断 + 普通访问。OS 后端下从核没有内核调度器（`core/src/mini_backend_freertos.c` 会把请求 Core 1 的任务回退到 Core 0 并告警），AMP 实际只对裸机后端有意义。
-- Spinlock：mini-os 统一自旋锁随 `CONFIG_MINI_OS_SMP` 在单核开关中断与 SMP 原子自旋之间自动切换（旧 `CONFIG_MINI_OS_SPINLOCK*` 开关已移除）；AMP 异构共享数据仍应走原子原语与 `hal_amp`，见 [backend_switching.md](backend_switching.md)。
+- `CONFIG_OS_BARE` 下，`CPU_CORES>1`（AMP）时互斥等原语走 **原子 CAS**（`MINI_ATOMIC_CAS`）；单核退化为关中断 + 普通访问。异构 AMP 模式下从核没有 OS 调度器（`core/src/mini_backend_freertos.c` 会把请求 Core 1 的任务回退到 Core 0 并告警）；若是同构对称多核且运行 `mini-os`，可启用 `CONFIG_MINI_OS_SMP=y` 让内核原生调度所有核心。
+- Spinlock：mini-os 统一自旋锁随 `CONFIG_MINI_OS_SMP` 在单核开关中断与 SMP 原子自旋之间自动切换（旧 `CONFIG_MINI_OS_SPINLOCK*` 开关已移除）；AMP 异构共享数据仍应走原子原语与 `hal_amp`，另在 SMP 下切忌用线程优先级替代互斥锁，见 [backend_switching.md](backend_switching.md) §4。
 - **不要**假设另一核上的 `device_*` 锁对你可见；跨核只走明确的共享对象。
 
 ---

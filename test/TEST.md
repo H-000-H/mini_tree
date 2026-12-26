@@ -205,7 +205,7 @@ test/
 | 14 | `event-bus` | **事件总线**（用 `event_bus_start_poll` 手动推进，不建分发任务，四后端一致）：区间订阅两个范围、投递命中区间且单轮只消费 1 条、参数与 ID 原样传递、另一区间不被打扰、无人订阅的 ID 被消费但不算丢弃、队列打满后继续投递返回 `NOSPC` 且丢弃计数增长、一次 poll 排空整队、封表后订阅被拒。 |
 
 **17 `bottom-half` / 18 `net-api` / 20 `disproof` / 21 `bug-regress`**（运行时与回归组补充）：
-17 走 `bh/work_queue` 的无界 FIFO + `CLZ` 优先级 + 执行期补跑/抢占；18 在 `CONFIG_LWIP` 配置下跑 TCP 回环 echo，并在 net/net-* 配置追加 `ethif` 与 `usbethif` 的 ARP 解析、链式 pbuf 发送回归；20 校验各类非法输入/状态被干净拒绝；21 是 `mini_slot` 越界写 / 裸机多队列位图等历史 Bug 回归。
+17 走 `bh/work_queue` 的无界 FIFO + `CLZ` 优先级 + 执行期补跑/抢占（`mini_os` 后端下内联转发到内核 `src/workqueue.c`）；18 在 `CONFIG_LWIP` 配置下跑 TCP 回环 echo，并在 net/net-* 配置追加 `ethif` 与 `usbethif` 的 ARP 解析、链式 pbuf 发送回归；20 校验各类非法输入/状态被干净拒绝；21 是 `mini_slot` 越界写 / 裸机多队列位图等历史 Bug 回归。
 
 **没有覆盖的部分**（都是已知留白，不是漏跑）：UART/SPI/I2C 的中断与 DMA 路径（实现返回
 `NOTSUPP`，用例只断言"干净地拒绝"）、CAN 的 RX FIFO1、RTC 闹钟中断派发、`pppif`（4G 模组）、
