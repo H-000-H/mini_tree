@@ -204,8 +204,9 @@ if(MINI_OS_DEFINE STREQUAL "CONFIG_OS_BARE" AND _bare_mini_os_mem)
     target_include_directories(mini_tree PUBLIC "${MINI_TREE_ROOT}/lib/mini-os/inc")
 endif()
 
-# Interrupt bottom half needs a scheduler unless the app polls itself.
-if(MINI_TREE_BH_WORK_QUEUE AND NOT (MINI_OS_DEFINE STREQUAL "CONFIG_OS_BARE" AND NOT MINI_TREE_XTASK))
+# Interrupt bottom half needs a scheduler unless the app polls itself;
+# under mini-os, bh/work_queue.h forwards directly to mini-os's native per-core workqueue.
+if(MINI_TREE_BH_WORK_QUEUE AND NOT (MINI_OS_DEFINE STREQUAL "CONFIG_OS_BARE" AND NOT MINI_TREE_XTASK) AND NOT (MINI_OS_DEFINE STREQUAL "CONFIG_OS_MINI_OS"))
     target_sources(mini_tree PRIVATE "${MINI_TREE_ROOT}/bh/work_queue.c")
 endif()
 

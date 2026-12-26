@@ -1,5 +1,16 @@
 ## [Unreleased] / 未发布
 
+### Sync `lib/mini-os` Submodule: SMP Multi-Core Scheduler, Per-Core Workqueue & Kernel Optimizations
+
+- **Submodule (`lib/mini-os` -> `a062711`, including workqueue & SMP integration)**:
+  - **SMP multi-core scheduling & IPI**: added per-core ready bitmaps/time wheels (`g_cpu_sched[MINI_OS_CPU_NUM]`), CPU affinity APIs, cooldown- and DL-bandwidth-gated Push/Pull migration, idle core stealing, IPI mailboxes/resched/D-cache/fault shootdown, and hierarchical Level 1–5 domain + striped waitlist spinlocks (`src/critical_internal.h`, `inc/ipi.h`).
+  - **Unified critical sections & spinlocks (`inc/critical.h`, `inc/spinlock.h`)**: collapsed split `MINI_OS_SPINLOCK*` options into a single spinlock model (reentrant IRQ masking when `MINI_OS_SMP=0`; local IRQ mask + same-core recursive CAS spinning when `MINI_OS_SMP=1`) and hid internal domain locks from public headers.
+  - **Native per-core MPSC workqueue (`inc/workqueue.h`, `src/workqueue.c`)**: integrated into `mini-os` and forwarded zero-overhead from `bh/work_queue.h` under `CONFIG_OS_MINI_OS` (`CMakeLists.txt` skips `bh/work_queue.c` when `OS_MINI_OS` is active).
+  - **Scheduler & allocator optimizations**: uniform `MINI_OS_DEFAULT_TIME_SLICE` (default `5` ticks on SMP; skipped yield when no same-priority peer is queued), O(1) EDF/DL head/tail fast paths, CTZ bitmaps (`idle_pull`, `pick_core`, `tickless_step`), single-pass merged mutex PI/DI propagation & sorted relink, address-sorted `memory.c` freelist, and compact active `permission.c` whitelist. Verified in `mini-os` on QEMU (`221 pass, 0 fail`) and Renode SMP (`42 pass, 0 fail`).
+- **Kconfig, configs & docs (`Kconfig.mini_tree`, `test/board/config/{mini_os,net-mini_os}.config`, `docs/{cn,en}/{amp,backend_switching}.md`)**:
+  - Added `MINI_OS_WORKQUEUE` (selected by `BH_WORK_QUEUE if OS_MINI_OS`), `MINI_OS_DEFAULT_TIME_SLICE` (plus `default y if MINI_OS_SMP` on `MINI_OS_TIME_SLICE`), `MINI_OS_SMP`, `MINI_OS_CPU_NUM`, `MINI_OS_SMP_MIGRATE_COOLDOWN_TICKS`, `MINI_OS_SMP_DL_MIGRATE_THRESHOLD_PCT`, `MINI_OS_SMP_PER_CORE_SYSTICK`, `MINI_OS_SMP_CACHE_COHERENT`, and `MINI_OS_WAIT_LOCK_BUCKETS`; removed legacy `MINI_OS_SPINLOCK*` symbols.
+  - Verified on STM32H743 Renode (`test/run.sh`): `--os mini_os` (`880 pass, 0 fail`), `--os net-mini_os` (`911 pass, 0 fail`), and `--os bare` (`931 pass, 0 fail`).
+
 ### Sync `lib/mini-os` Submodule: ARMv7-M Hardware MPU Sandbox, SVC Gate & MemManage Isolation
 
 - **Submodule (`lib/mini-os` -> `4f4160a`)**:

@@ -19,6 +19,74 @@
 extern "C" {
 #endif
 
+/**
+ * @brief 判断当前是否在中断上下文
+ */
+MINI_STATIC_INLINE bool bh_work_queue_in_isr(void)
+{
+	return hal_is_in_isr() != 0;
+}
+
+#if defined(CONFIG_OS_MINI_OS) && (defined(CONFIG_BH_WORK_QUEUE) || defined(CONFIG_MINI_OS_WORKQUEUE))
+
+/* mini-os 后端直接复用内核原生的 per-core 无锁 workqueue, 此处仅做零开销类型与内联转发 */
+#include "workqueue.h"
+
+typedef mini_os_work_fn_t     bh_work_queue_fn_t;
+typedef mini_os_work_token_t  bh_work_queue_token_t;
+typedef mini_os_work_handle_t bh_work_queue_handle_t;
+typedef mini_os_work_t	      bh_work_queue_node_t;
+
+#define BH_WORK_QUEUE_PRIO_LEVELS ((uint32_t)MINI_OS_WORKQUEUE_PRIO_LEVELS)
+#define BH_WORK_QUEUE_PRIO_DEFAULT ((uint32_t)MINI_OS_WORK_PRIO_DEFAULT)
+#define BH_WORK_QUEUE_PRIO_HIGHEST ((uint32_t)MINI_OS_WORK_PRIO_HIGHEST)
+#define BH_WORK_QUEUE_TASK_STACK_SIZE ((uint32_t)MINI_OS_WORKQUEUE_TASK_STACK_SIZE)
+#define BH_WORK_QUEUE_TASK_PRIORITY ((uint32_t)MINI_OS_WORKQUEUE_TASK_PRIORITY)
+#ifndef BH_WORK_QUEUE_TASK_NAME
+#define BH_WORK_QUEUE_TASK_NAME "work_queue"
+#endif
+
+MINI_STATIC_INLINE void bh_work_queue_init(void)
+{
+	mini_os_workqueue_init();
+}
+
+MINI_STATIC_INLINE mt_err_t bh_work_queue_start(void)
+{
+	return (mt_err_t)mini_os_workqueue_start();
+}
+
+MINI_STATIC_INLINE bh_work_queue_handle_t bh_work_queue_bind(bh_work_queue_node_t *node,
+							       bh_work_queue_fn_t    fn, void *arg,
+							       uint8_t prio)
+{
+	return mini_os_work_bind(node, fn, arg, prio);
+}
+
+MINI_STATIC_INLINE bh_work_queue_handle_t bh_work_queue_bind_default(bh_work_queue_node_t *node,
+								       bh_work_queue_fn_t    fn,
+								       void		    *arg)
+{
+	return mini_os_work_bind(node, fn, arg, (uint8_t)BH_WORK_QUEUE_PRIO_DEFAULT);
+}
+
+MINI_STATIC_INLINE mt_err_t bh_work_queue_submit(bh_work_queue_handle_t handle)
+{
+	return (mt_err_t)mini_os_work_submit(handle);
+}
+
+MINI_STATIC_INLINE bool bh_work_queue_inited(void)
+{
+	return mini_os_workqueue_inited() != 0;
+}
+
+MINI_STATIC_INLINE void bh_work_queue_poll(void)
+{
+	mini_os_workqueue_poll();
+}
+
+#else /* 非 mini-os 后端 (FreeRTOS / RT-Thread / 裸机 xtask) 或未启用时保持原样 */
+
 /**< 工作队列回调函数类型 */
 typedef void (*bh_work_queue_fn_t)(void *arg);
 
@@ -89,14 +157,6 @@ typedef struct bh_work_queue_node {
 	MINI_ATOMIC_UINT8	 state; /**< 原子状态机 (纯 CAS 流转) */
 } bh_work_queue_node_t;
 
-/**
- * @brief 判断当前是否在中断上下文
- */
-MINI_STATIC_INLINE bool bh_work_queue_in_isr(void)
-{
-	return hal_is_in_isr() != 0;
-}
-
 /* -------------------------------------------------------------------------- */
 /*                              工作队列对外 API                              */
 /* -------------------------------------------------------------------------- */
@@ -147,6 +207,8 @@ bool bh_work_queue_inited(void);
  * @brief 手动按优先级从高到低 (同级 FIFO) 排空待执行工作
  */
 void bh_work_queue_poll(void);
+
+#endif /* CONFIG_OS_MINI_OS && (CONFIG_BH_WORK_QUEUE || CONFIG_MINI_OS_WORKQUEUE) */
 
 #ifdef __cplusplus
 }

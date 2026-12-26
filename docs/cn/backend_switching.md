@@ -80,7 +80,7 @@
 ## 4. 同步与 ISR
 
 - 只使用 `mini_backend.h` 中标明可用于 ISR 的 API（若有）；不确定则假设 **不可** 在 ISR 拿 mutex。
-- Spinlock 实现由 `CONFIG_MINI_OS_SPINLOCK` / `ATOMIC` 选择；AMP 下倾向 atomic。
+- mini-os 自旋锁由 `inc/critical.h` / `inc/spinlock.h` 统一实现，行为随 `CONFIG_MINI_OS_SMP` 自动切换（单核退化为可重入开关中断，SMP 开启后为关中断 + 同核可重入原子 CAS 自旋锁）；AMP 裸机核间共享数据仍应使用 `MINI_ATOMIC_*`。
 - 禁止业务直接 `#include` `semphr.h` / `rthw.h`。
 
 ### 4.1 FreeRTOS 接管 SVC / PendSV 中断与 CubeMX 代码的冲突（STM32 实测）

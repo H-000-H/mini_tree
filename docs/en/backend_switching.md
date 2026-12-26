@@ -80,7 +80,7 @@ The same business constants **must** be re-mapped when switching backends, or yo
 ## 4. Synchronization and ISR
 
 - Only use APIs in `mini_backend.h` marked ISR-safe (if any); when in doubt, assume mutexes are **not** safe in ISRs.
-- The spinlock implementation is selected by `CONFIG_MINI_OS_SPINLOCK` / `ATOMIC`; prefer atomic under AMP.
+- mini-os spinlocks are unified under `inc/critical.h` / `inc/spinlock.h` and switch automatically with `CONFIG_MINI_OS_SMP` (reentrant IRQ masking on single-core; local IRQ mask + recursive atomic CAS lock under SMP); bare-metal AMP shared data still uses `MINI_ATOMIC_*`.
 - Business code must not `#include` `semphr.h` / `rthw.h` directly.
 - Switching to the mini-os backend needs the same board-wiring care: `SysTick_Handler` forwards to `mini_os_systick_handler()`, `PendSV_Handler` to `pendsv_handler()` (lowercase, symbol in port.S), and the linker script must include `lib/mini-os/mini-os-heap.ld`.
 

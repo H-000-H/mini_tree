@@ -96,7 +96,7 @@ This repo does **not** ship an inter-core message protocol; use EventBus (local 
 ## 5. the unified interface & Synchronization
 
 - Under `CONFIG_OS_BARE`, `CPU_CORES>1` (AMP) drives mutex-like primitives to **atomic CAS** (`MINI_ATOMIC_CAS`); single-core falls back to IRQ-lock + plain access. On OS backends the secondary core has no kernel scheduler (`core/src/mini_backend_freertos.c` logs a warning and falls tasks requesting Core 1 back to Core 0), so AMP is in practice a bare-metal-backend feature.
-- Spinlock: `MINI_OS_SPINLOCK` vs `ATOMIC` — prefer atomic for multi-core shared data, see [backend_switching.md](backend_switching.md).
+- Spinlock: mini-os unified spinlocks switch automatically with `CONFIG_MINI_OS_SMP` between single-core IRQ masking and SMP atomic spinning (legacy `CONFIG_MINI_OS_SPINLOCK*` toggles have been removed); bare-metal AMP shared data still uses atomics and `hal_amp`, see [backend_switching.md](backend_switching.md).
 - **Never** assume `device_*` locks on the other core are visible to you; cross-core traffic goes through explicit shared objects.
 
 ---

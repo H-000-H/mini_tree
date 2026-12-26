@@ -481,13 +481,31 @@ config MINI_OS_TIMER_THREAD_PRIORITY
 
 config MINI_OS_TIME_SLICE
     bool "mini-os 同优先级时间片轮转"
+    default y if MINI_OS_SMP
     default n
     depends on OS_MINI_OS
     help
-      同优先级线程间的时间片轮转 (默认关, 严格优先级调度)。
+      同优先级线程间的时间片轮转 (单核默认关, 严格优先级调度;
+      开启 MINI_OS_SMP 后默认开, 配合默认时间片防止同级饥饿)。
 
-      Round-robin time slicing among equal-priority threads
-      (off by default: strict priority scheduling).
+      Round-robin time slicing among equal-priority NORMAL threads
+      (off by default on single-core: strict priority scheduling;
+      enabled by default when MINI_OS_SMP is set).
+
+config MINI_OS_DEFAULT_TIME_SLICE
+    int "mini-os 默认时间片 (tick, 0 = 仅按显式线程配额轮转)"
+    range 0 65535
+    default 5 if MINI_OS_SMP
+    default 0
+    depends on OS_MINI_OS && MINI_OS_TIME_SLICE
+    help
+      普通非空闲线程创建时的统一默认时间片 (tick); 设 0 表示仅对
+      显式调用 mini_os_thread_set_time_slice() 的线程轮转。SMP 下
+      默认 5 tick。
+
+      Uniform default per-thread quantum in ticks across non-idle
+      priorities (0 = FIFO unless configured per thread via
+      mini_os_thread_set_time_slice(); defaults to 5 ticks on SMP).
 
 config MINI_OS_EVENT
     bool "mini-os 位图事件对象 (32 位标志)"
@@ -707,6 +725,18 @@ config MINI_OS_MPU_REGION_SLOTS
       Number of dynamic hardware MPU region slots cached per unprivileged
       thread (occupies hardware regions 3..7, default 5).
 
+config MINI_OS_WORKQUEUE
+    bool "mini-os 每核无锁中断下半部工作队列"
+    default n
+    depends on OS_MINI_OS
+    help
+      在 mini-os 内核启用每核 MPSC 无锁中断下半部工作队列 (src/workqueue.c)。
+      打开 BH_WORK_QUEUE 时在 mini-os 后端自动选中并由 bh/work_queue.h 零开销转发。
+
+      Enable mini-os native per-core lock-free MPSC interrupt bottom-half
+      workqueue (src/workqueue.c). Automatically selected by BH_WORK_QUEUE under
+      OS_MINI_OS.
+
 config MINI_OS_IRQ_USE_BASEPRI
     bool "mini-os 临界区使用 BASEPRI 阈值屏蔽 (M3/M4/M7)"
     default n
@@ -787,69 +817,91 @@ config MINI_OS_USE_FPU
       Not visible on CM3 / CM0 (MINI_OS_ARCH_HAS_FPU is 0 there, so
       enabling it would have no effect anyway).
 
-config MINI_OS_SPINLOCK
-    bool "mini-os 自旋锁"
-    default y
+config MINI_OS_SMP
+    bool "mini-os SMP 对称多核调度"
+    default n
     depends on OS_MINI_OS
     help
-      编译 inc/spinlock.h 的内核自旋锁实现 (header-only; 关闭时该头
-      不定义任何实体)。裸机与内核的等锁原语共用该实现, 因此选了
-      mini-os 后端就应该保持开启。关闭后失去 is_locked 查询与原子
-      模式 (SMP) 能力。
+      开启多核 SMP 调度: 为每个核心维护独立就绪位图/时间轮, 支持线程
+      亲和性绑定、负载均衡 Push/Pull 迁移、IPI 核间唤醒及层级分片自旋锁
+      (critical.h / spinlock.h 统一自旋锁模型)。关闭时零开销退化为单核
+      可重入开关中断。
 
-      Compile the in-kernel spinlock (inc/spinlock.h, header-only;
-      the header defines nothing when off). Bare-metal and kernel
-      locking primitives share this implementation, so keep this on
-      whenever the mini-os backend is selected. Turning it off loses
-      is_locked and the atomic (SMP) mode.
+      Enable symmetric multiprocessing (SMP) scheduling with per-core ready
+      queues/time wheels, CPU affinity, push/pull load balancing, IPI
+      wakeups, and hierarchical striped spinlocks (unified critical.h /
+      spinlock.h). Collapses cleanly to single-core IRQ masking when off.
 
-config MINI_OS_SPINLOCK_ATOMIC
-    bool "mini-os 自旋锁原子模式 (SMP)"
-    default n
-    depends on OS_MINI_OS && MINI_OS_SPINLOCK
+config MINI_OS_CPU_NUM
+    int "mini-os SMP 核心数 (2..16)"
+    range 1 32
+    default 2
+    depends on OS_MINI_OS && MINI_OS_SMP
     help
-      原子 test-and-set 忙等自旋锁: TAS 失败后 mini_os_pause() 延迟并
-      mini_os_schedule_yield() 让出 CPU, 避免饿死持锁者。仅适合 SMP;
-      单核请用关中断模式 (本项关闭), 该模式可重入 (嵌套计数)。
-      原子模式不可重入, 递归加锁会自锁; 持锁时间必须极短。
+      参与 SMP 调度的同构核心总数 (建议 2..16, 上限 32 受 32 位
+      cpu_affinity 位图约束)。
 
-      Atomic test-and-set spinlock: on TAS failure it delays with
-      mini_os_pause() and yields via mini_os_schedule_yield() so the
-      holder is not starved. SMP only; single-core should keep this
-      off and use the IRQ-masking mode, which is reentrant (nesting
-      counter). The atomic mode is not reentrant - recursive locking
-      deadlocks - and the hold time must be very short.
+      Number of symmetric CPU cores managed by the scheduler (recommended
+      2..16; bounded to 32 by the 32-bit cpu_affinity bitmask).
 
-config MINI_OS_SPINLOCK_YIELD
-    bool "mini-os 自旋锁有界轮询循环"
-    default n
-    depends on OS_MINI_OS && MINI_OS_SPINLOCK_ATOMIC
+config MINI_OS_SMP_MIGRATE_COOLDOWN_TICKS
+    int "mini-os SMP 自动迁移冷却期 (tick, 0 = 关闭)"
+    range 0 1000
+    default 2
+    depends on OS_MINI_OS && MINI_OS_SMP
     help
-      在两次 schedule_yield 之间插入有界轮询循环 (MINI_OS_SPINLOCK_NUM
-      次 "读锁 + pause"), 锁一旦释放立即回到 TAS 重试, 减少切换开销。
-      默认关闭: 每次重试只做一次纯延迟 (pause) + 一次 yield。
-      仅在 MINI_OS_SPINLOCK_ATOMIC 开启时有意义。
+      线程刚经历一次自动 Push/Pull 迁移后禁止再次被自动迁移的冷却窗口
+      (单位: tick; 0 = 关闭冷却)。
 
-      Insert a bounded polling loop (MINI_OS_SPINLOCK_NUM iterations
-      of "load + pause") between schedule_yield retries, so a released
-      lock is picked up without going through the scheduler again.
-      Off by default: each retry is one pure delay (pause) plus one
-      yield. Only meaningful with MINI_OS_SPINLOCK_ATOMIC.
+      Cooldown window in ticks after automatic Push/Pull migration during
+      which further auto re-migration is blocked (0 = disabled).
 
-config MINI_OS_SPINLOCK_NUM
-    int "mini-os 自旋锁轮询次数"
-    range 1 4096
-    default 256
-    depends on OS_MINI_OS && MINI_OS_SPINLOCK_YIELD
+config MINI_OS_SMP_DL_MIGRATE_THRESHOLD_PCT
+    int "mini-os SMP DEADLINE 自动迁移最小带宽阈值 (%, 100 = 禁止)"
+    range 0 100
+    default 50
+    depends on OS_MINI_OS && MINI_OS_SMP && MINI_OS_THREAD_DEADLINE
     help
-      有界轮询循环的迭代次数 (每次为 "读锁 + pause"), 跑满仍未拿到锁
-      才 schedule_yield。值越大越倾向忙等 (省切换开销, 但耗电/占 CPU),
-      越小越倾向让出。
+      允许对 SCHED_DEADLINE 线程执行自动 Push/Pull 迁移的源核最低准入
+      带宽占比 (%); 设为 100 表示永不自动迁移 DL 线程。
 
-      Iterations of the bounded polling loop (each one a "load +
-      pause") before falling back to schedule_yield. Larger favours
-      busy-waiting (cheaper switches, more CPU/power), smaller favours
-      yielding.
+      Minimum admitted bandwidth (%) on a core before SCHED_DEADLINE
+      auto-migration is permitted (100 = never auto-migrate DL threads).
+
+config MINI_OS_SMP_PER_CORE_SYSTICK
+    bool "mini-os SMP 从核使用独立本地 SysTick (否则由 Core 0 IPI 分发 tick)"
+    default y
+    depends on OS_MINI_OS && MINI_OS_SMP
+    help
+      开启 (默认): 从核在 mini_os_schedule_start_secondary() 中启动各自
+      本地 SysTick; 关闭时由 Core 0 每次 tick 通过 IPI 驱动从核步进。
+
+      On (default): secondary cores initialize local SysTick in
+      mini_os_schedule_start_secondary(); off: Core 0 fans ticks via IPI.
+
+config MINI_OS_SMP_CACHE_COHERENT
+    bool "mini-os SMP 硬件保证 D-Cache 一致性 (M7 非一致系统请关闭)"
+    default y
+    depends on OS_MINI_OS && MINI_OS_SMP
+    help
+      开启 (默认): 认为硬件已保证多核 D-Cache 一致或无 D-Cache; Cortex-M7
+      非一致性多核系统请关闭以在跨核交接时显式 clean/invalidate D-Cache。
+
+      On (default): assume hardware D-cache coherency or no D-cache. Turn
+      off on non-coherent Cortex-M7 SMP designs to perform explicit
+      D-cache clean/invalidate on cross-core handoff.
+
+config MINI_OS_WAIT_LOCK_BUCKETS
+    int "mini-os SMP 等待链表/ACL 分片自旋锁桶数 (必须为 2 的幂)"
+    range 1 64
+    default 16
+    depends on OS_MINI_OS && MINI_OS_SMP
+    help
+      信号量/互斥锁/队列/事件/topic/mbox 等待链表与 ACL 共享的静态分片
+      自旋锁桶数量 (必须为 2 的幂, 编译期 _Static_assert 校验)。
+
+      Power-of-2 static spinlock stripe count shared across sync object
+      waitlists and ACLs in SMP mode (checked at compile time).
 
 menu "mini-os 内存池与 Slab 分配器"
     depends on OS_MINI_OS || OS_BARE_MINI_OS_MEM
@@ -1986,6 +2038,7 @@ config BH_WORK_QUEUE
     bool "Work queue (interrupt bottom-half deferred worker)"
     default n
     depends on !XTASK_NONE
+    select MINI_OS_WORKQUEUE if OS_MINI_OS
     help
       工作队列（中断下半部延迟执行器）总开关，默认关闭（纯裸机 XTASK_NONE 下不启用）。
       基于 Kconfig 可配优先级桶 + 同级纯 CAS 无锁 FIFO 单链表 + CLZ 寻优 +
