@@ -2,9 +2,9 @@
 
 ### Sync `lib/mini-os` Submodule: Remote PI Preemption & Documentation Catch-Up
 
-- **Submodule (`lib/mini-os` -> `e00d4ad`)**:
+- **Submodule (`lib/mini-os` -> `5e9ee3c`)**:
   - **Immediate cross-core PI preemption (`src/thread.c`)**: `mini_os_thread_sched_attrs_apply()` and `mini_os_thread_set_deadline()` now capture relinked runnable remote threads under the scheduler lock and invoke `mini_os_schedule_preempt_core(target_core)` after releasing locks, eliminating up-to-1-tick cross-core priority inversion when a boosted mutex holder is `READY` behind an intermediate-priority thread while keeping local `mutex_unlock()` handoffs intact.
-  - **Documentation & SMP test catch-up**: added Renode sub-tick remote IPI preemption check in `case_mutex_pi_chain_smp` (`45 pass, 0 fail`), brought `lib/mini-os/{README.md,docs/mini-os.md,test/README.md,CHANGELOG.md}` up to date with SMP scheduling, Permission/Topic/Mbox IPC, ARMv7-M hardware MPU sandbox, per-core MPSC workqueue, IPI mailboxes, `aligned` allocation, and current QEMU (`221 pass`) / Renode (`45 pass`) test suites.
+  - **Documentation & SMP test catch-up**: added Renode sub-tick remote IPI preemption check in `case_mutex_pi_chain_smp` (`45 pass, 0 fail`), brought `lib/mini-os/{README.md,docs/mini-os.md,test/README.md,CHANGELOG.md}` up to date and standardized all `lib/mini-os` docs, tests, linker comments, and config files in English (QEMU `221 pass`, Renode SMP `45 pass`).
 - **Docs & Portal (`docs/{cn,en}/{architecture,runtime_services,backend_switching,amp,faq,file_index,README}.md`, `test/TEST.md`, `docs/index.html`)**:
   - Explicitly documented why priority-based mutual exclusion fails under multi-core SMP (plus proper explicit sync APIs vs. single-core affinity pinning + `timeslice = 0` for unmodified legacy UP code).
   - Updated `architecture.md`, `runtime_services.md`, `amp.md`, `faq.md`, `file_index.md`, and `test/TEST.md` to reflect `CONFIG_OS_MINI_OS` zero-overhead inline workqueue forwarding (`src/workqueue.c`), native SMP vs. heterogeneous AMP distinction, and priority semantics across all four backends, and rebuilt offline portal `docs/index.html`.
